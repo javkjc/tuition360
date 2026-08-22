@@ -1,0 +1,35 @@
+{
+  "scenario": "REV-J",
+  "surface": "desktop 1280x900",
+  "invocation": "On Reviews table click row for Student J; confirm Student 360 selection; open drawer and return to Reviews; inspect comparison.",
+  "student360": {
+    "bodyHasStudent": true,
+    "heading": "Student J"
+  },
+  "reviewState": {
+    "ariaChart": "Progress comparison for Student J: screening 61, mid review 58, final review 76.",
+    "chartPoints": [
+      "61",
+      "58",
+      "76"
+    ],
+    "comparison": "Progress comparison · Student J",
+    "context": [
+      "CurriculumFoundation Development Programme",
+      "Review pointMid Review · after Lesson 6",
+      "Due 21 Aug"
+    ],
+    "heading": "Reviews",
+    "scoreRows": [
+      "Communication58+16",
+      "Recognition55+11",
+      "Attention60+14"
+    ],
+    "scrollWidth": 1280,
+    "viewport": {
+      "height": 900,
+      "width": 1280
+    }
+  },
+  "capturedAt": "2026-08-21T15:30:54.708Z"
+}

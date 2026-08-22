@@ -1,0 +1,34 @@
+{
+  "scenario": "NAV-02",
+  "surface": "phone 390x844",
+  "invocation": "Set viewport 390x844; click Open navigation; inspect settled drawer and screenshot; close with backdrop.",
+  "state": {
+    "backdrop": {
+      "className": "drawer-backdrop is-open",
+      "opacity": "1",
+      "pointerEvents": "auto"
+    },
+    "expanded": "true",
+    "focus": "Close navigation",
+    "mainInert": true,
+    "sidebar": {
+      "className": "sidebar is-open",
+      "pointerEvents": "auto",
+      "rect": {
+        "bottom": 844,
+        "height": 844,
+        "left": 0,
+        "right": 304,
+        "top": 0,
+        "width": 304,
+        "x": 0,
+        "y": 0
+      }
+    },
+    "viewport": {
+      "height": 844,
+      "width": 390
+    }
+  },
+  "capturedAt": "2026-08-21T15:29:32.040Z"
+}

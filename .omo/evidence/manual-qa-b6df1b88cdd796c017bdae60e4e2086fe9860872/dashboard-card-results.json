@@ -1,0 +1,48 @@
+{
+  "scenario": "DASH-02",
+  "surface": "desktop 1280x720",
+  "invocation": "Click each dashboard metric button by exact accessible name; assert target heading; return via drawer Dashboard.",
+  "results": [
+    {
+      "id": "students",
+      "expected": "Students",
+      "state": {
+        "breadcrumb": "Students",
+        "heading": "Students",
+        "url": "http://localhost:3001/"
+      },
+      "pass": true
+    },
+    {
+      "id": "screenings",
+      "expected": "Screening",
+      "state": {
+        "breadcrumb": "Screening",
+        "heading": "Communication Assessment",
+        "url": "http://localhost:3001/"
+      },
+      "pass": false
+    },
+    {
+      "id": "lessons",
+      "expected": "Lessons",
+      "state": {
+        "breadcrumb": "Lessons",
+        "heading": "Lessons",
+        "url": "http://localhost:3001/"
+      },
+      "pass": true
+    },
+    {
+      "id": "reviews",
+      "expected": "Reviews",
+      "state": {
+        "breadcrumb": "Reviews",
+        "heading": "Reviews",
+        "url": "http://localhost:3001/"
+      },
+      "pass": true
+    }
+  ],
+  "capturedAt": "2026-08-21T15:28:46.409Z"
+}

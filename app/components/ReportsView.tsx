@@ -1,0 +1,30 @@
+import { useState } from "react";
+import type { ReportSnapshot, ReportType, StudentRecord } from "../lib/demoData";
+import { reportRows } from "../lib/demoData";
+import { PageHeader } from "./AppShell";
+import { Button, Icon, Panel, ScoreBar, StatusPill } from "./ui";
+
+export function ReportsView({ students, onOpenParent }: {
+  students: StudentRecord[];
+  onOpenParent: (studentId?: string, reportType?: ReportType, reportDate?: string, reportSnapshot?: ReportSnapshot) => void;
+}) {
+  const [reportType, setReportType] = useState("All report types");
+  const [selectedReport, setSelectedReport] = useState(reportRows[0]);
+  const visibleReports = reportRows.filter((report) => reportType === "All report types" || report.type === reportType);
+  const selectedStudent = students.find((student) => student.id === selectedReport.id) ?? students[0];
+  const reportSnapshot = getReportSnapshot(selectedReport);
+  const reportProgramme = reportSnapshot.curriculum;
+  const reportLessons = reportSnapshot.lessons;
+  const onOpenSelectedParent = selectedReport.status === "Superseded" ? undefined : () => onOpenParent(selectedReport.id, selectedReport.type, selectedReport.date, selectedReport.snapshot);
+
+  return <div className="page-stack">
+    <PageHeader eyebrow="Workspace / Reports" title="Reports" description="Publish, share, and review historical snapshots of student progress." action={<Button variant="primary"><Icon glyph="+" /> Create report</Button>} />
+    <div className="filter-bar filter-bar-panel"><label className="search-field"><Icon glyph="⌕" /><span className="sr-only">Search reports</span><input placeholder="Search student or report" /></label><label className="select-field"><span className="sr-only">Report type</span><select value={reportType} onChange={(event) => setReportType(event.target.value)}><option>All report types</option><option>Screening Evaluation</option><option>Mid-Curriculum Progress</option><option>Curriculum Completion</option></select><Icon glyph="⌄" /></label><Button variant="secondary"><Icon glyph="≡" /> More filters</Button></div>
+    <Panel className="table-panel"><div className="responsive-table-wrap"><table className="data-table"><caption className="sr-only">Reports and parent decisions</caption><thead><tr><th>Student</th><th>Report type</th><th>Date</th><th>Status</th><th>Parent decision</th><th /></tr></thead><tbody>{visibleReports.map((report) => <tr className={`clickable-row ${selectedReport === report ? "is-selected" : ""}`} key={`${report.id}-${report.type}`} tabIndex={0} onClick={() => setSelectedReport(report)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setSelectedReport(report); } }}><td data-label="Student"><div className="student-cell"><div className="avatar avatar-tiny">{report.student}</div><div><strong>Student {report.student}</strong><span>{report.id}</span></div></div></td><td data-label="Report type">{report.type}</td><td data-label="Date">{report.date}</td><td data-label="Status"><StatusPill tone={report.status === "Sent" ? "amber" : report.status === "Superseded" ? "neutral" : "teal"}>{report.status}</StatusPill></td><td data-label="Parent decision">{report.decision}</td><td className="row-action"><Button variant="ghost" size="compact" aria-label={`Open ${report.type} for Student ${report.student}`} onClick={(event) => { event.stopPropagation(); setSelectedReport(report); }}><Icon glyph="›" /></Button></td></tr>)}</tbody></table></div></Panel>
+    <div className="report-detail-layout"><Panel title={`${selectedReport.type} · Student ${selectedReport.student}`} eyebrow="Report detail" action={<Button variant="secondary" onClick={onOpenSelectedParent}>Open parent preview</Button>}><div className="report-detail-header"><div className="report-detail-score"><span>Overall score</span><strong>{reportSnapshot.overall ?? "—"}<small>/ 100</small></strong><StatusPill tone={selectedStudent.tier ? "teal" : "neutral"}>{selectedStudent.tier ?? "Not recorded"}</StatusPill></div><div className="report-detail-copy"><h3>{reportProgramme}</h3><p>{selectedReport.type} · {reportSnapshot.curriculumCode} · {reportLessons} lessons · published {selectedReport.date}</p><span>Guardian access: {selectedReport.status === "Superseded" ? "Revoked" : "Shared · expires 20 Sep 2026"}</span></div></div><div className="report-breakdown"><ScoreBar label="Communication" value={reportSnapshot.categories?.communication ?? null} /><ScoreBar label="Recognition" value={reportSnapshot.categories?.recognition ?? null} /><ScoreBar label="Attention" value={reportSnapshot.categories?.attention ?? null} /><ScoreBar label="Motor skills" value={reportSnapshot.categories?.motorSkills ?? null} /></div><div className="report-comment"><span className="overline">Teacher summary</span><p>{selectedStudent.notes}</p></div><div className="report-actions"><Button variant="secondary"><Icon glyph="↓" /> Download PDF</Button><Button variant="secondary" onClick={onOpenSelectedParent}><Icon glyph="↗" /> Share report</Button><Button variant="ghost">More actions <Icon glyph="⌄" /></Button></div></Panel><Panel title="Share record" eyebrow="Parent access"><div className="share-record"><div className="share-record-row"><span>Guardian</span><strong>guardian.{selectedReport.student.toLowerCase()}@example.com</strong></div><div className="share-record-row"><span>Sent</span><strong>{selectedReport.date} · 9:42 AM</strong></div><div className="share-record-row"><span>First viewed</span><strong>{selectedReport.status === "Viewed" ? "20 Aug 2026 · 7:52 PM" : "Not yet viewed"}</strong></div><div className="share-record-row"><span>Decision</span><StatusPill tone={selectedReport.decision === "Accepted" ? "teal" : "amber"}>{selectedReport.decision}</StatusPill></div></div><div className="panel-footer-action"><Button variant="secondary" onClick={onOpenSelectedParent}>Simulate parent access</Button><Button variant="ghost">Copy link</Button></div></Panel></div>
+  </div>;
+}
+
+function getReportSnapshot(report: { snapshot: ReportSnapshot }): ReportSnapshot {
+  return report.snapshot;
+}

@@ -1,0 +1,13 @@
+{
+  "slug": "desktop-dashboard",
+  "url": "http://127.0.0.1:3000/",
+  "title": "EduTrack · Student journey operations",
+  "viewport": {
+    "height": 968,
+    "scrollHeight": 1045,
+    "scrollWidth": 1548,
+    "width": 1548
+  },
+  "consoleErrors": 0,
+  "timestamp": "2026-08-21T16:42:59.808Z"
+}

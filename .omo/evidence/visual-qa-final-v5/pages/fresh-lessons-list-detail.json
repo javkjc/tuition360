@@ -1,0 +1,19 @@
+{
+  "surface": "browser fresh dev server localhost:4173 default 1280x720",
+  "invocation": "Drawer Lessons -> first lesson row -> inspect detail",
+  "freshLessonList": {
+    "viewport": {
+      "h": 720,
+      "w": 1280
+    },
+    "rows": 48,
+    "recordsText": "Showing 48 of 48 lesson records\nSelect a row to open the lesson record",
+    "first": "J\nStudent J\nSTU-0001\n\t\nLesson 1\nBaseline Communication\n\t\nFoundation Development Programme\nFDP-B\n\tcompleted\t7 / 10\t\nLesson 6 completed · 18 Aug\n\t\n›"
+  },
+  "freshLessonDetail": {
+    "hasStudent": true,
+    "hasObservation": true,
+    "hasObjectives": true,
+    "back": 1
+  }
+}

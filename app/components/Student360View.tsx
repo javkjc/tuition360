@@ -1,0 +1,495 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import type { ReactNode } from "react";
+import { formatDelta } from "../lib/domain/scoring";
+import type { CriterionResult, PlacementTier } from "../lib/domain/types";
+import {
+  activeEnrolment,
+  activityDisplayDate,
+  buildJourneyTimeline,
+  completedScreening,
+  draftScreening,
+  enrolmentsForStudent,
+  findStudent,
+  reportsForStudent,
+  staffName,
+  studentActivities,
+} from "../data/selectors";
+import { useEduTrackDatabase, useEduTrackService } from "../hooks/edu-track";
+import { BackButton, PageHeader } from "./AppShell";
+import { NotFoundView } from "./not-found-view";
+import { Button, Icon, Panel, ProgressBar, ScoreBar, StatusPill } from "./ui";
+
+type StudentTab = "Overview" | "Journey" | "Assessments" | "Curriculum" | "Reviews" | "Reports" | "Activity";
+
+function tierLabel(tier: PlacementTier | null): string {
+  return tier ? tier.replace("tier_", "Tier ") : "—";
+}
+
+export function Student360View({ studentId }: { studentId: string }) {
+  const db = useEduTrackDatabase();
+  const service = useEduTrackService();
+  const router = useRouter();
+  const [tab, setTab] = useState<StudentTab>("Overview");
+
+  const student = findStudent(db, studentId);
+  if (!student) {
+    return <NotFoundView title="Student not found" description={`No student exists with id ${studentId}.`} backHref="/students" backLabel="Back to students" />;
+  }
+
+  const detail = activeEnrolment(db, studentId);
+  const screening = completedScreening(db, studentId);
+  const draft = draftScreening(db, studentId);
+  const guardian = db.guardians.find((item) => item.studentId === studentId) ?? null;
+  const share = guardian
+    ? db.reportShares.find(
+        (item) =>
+          item.guardianId === guardian.id &&
+          item.status !== "revoked" &&
+          db.reportVersions.find((report) => report.id === item.reportVersionId)?.status === "current",
+      )
+    : null;
+
+  const startScreening = () => {
+    if (draft) {
+      router.push(`/students/${studentId}/screenings/${draft.id}`);
+      return;
+    }
+    const sessionId = service.startScreening(studentId, student.assignedTeacherId);
+    router.push(`/students/${studentId}/screenings/${sessionId}`);
+  };
+
+  const startDelivery = () => {
+    if (!detail) return;
+    service.startEnrolment(detail.enrolment.id);
+    router.push(`/students/${studentId}/enrolments/${detail.enrolment.id}`);
+  };
+
+  const lessonHref = continueLessonHref(db, studentId);
+
+  const headerAction = (() => {
+    if (draft || !screening) {
+      return <Button variant="primary" onClick={startScreening}>{draft ? "Continue screening" : "Start screening"} <Icon glyph="→" /></Button>;
+    }
+    if (detail?.enrolment.status === "parent_accepted") {
+      return <Button variant="primary" onClick={startDelivery}>Start delivery <Icon glyph="→" /></Button>;
+    }
+    return (
+      <div className="header-actions">
+        {share ? <Link href={`/parent/report/${share.token}`} className="button button-secondary">Open parent preview</Link> : null}
+        {lessonHref ? <Link href={lessonHref} className="button button-primary">Continue lesson <Icon glyph="→" /></Link> : null}
+      </div>
+    );
+  })();
+
+  return (
+    <div className="page-stack">
+      <div className="back-row"><BackButton label="Back to students" href="/students" /></div>
+      <PageHeader
+        eyebrow="Student 360"
+        title={`Student ${student.initial}`}
+        description={`${student.id} · ${db.schools.find((school) => school.id === student.schoolId)?.name ?? ""}`}
+        action={headerAction}
+      />
+      <div className="student-summary-strip">
+        <SummaryItem label="Current programme" value={detail?.curriculumDefinition?.name ?? (screening ? "Recommendation ready" : "Not assigned")} detail={detail ? `${detail.curriculumDefinition?.code ?? ""} · v${detail.curriculumVersion.versionNumber}` : "—"} />
+        <SummaryItem label="Assigned teacher" value={staffName(db, student.assignedTeacherId)} detail="Lead teacher" />
+        <SummaryItem label="Current status" value={<StatusPill tone={stageTone(detail)}>{stageLabelOf(detail, Boolean(screening), Boolean(draft))}</StatusPill>} detail={student.status.replace("_", " ")} />
+        <SummaryItem label="Guardian" value={guardian ? guardian.relationship : "None on file"} detail={guardian ? "Contact details protected" : "Add a guardian to share reports"} />
+      </div>
+      <div className="tab-bar" role="tablist" aria-label="Student 360 sections">
+        {(["Overview", "Journey", "Assessments", "Curriculum", "Reviews", "Reports", "Activity"] as StudentTab[]).map((item) => (
+          <button type="button" role="tab" aria-selected={tab === item} className={tab === item ? "is-active" : ""} key={item} onClick={() => setTab(item)}>{item}</button>
+        ))}
+      </div>
+      {tab === "Overview" ? <OverviewTab studentId={studentId} /> : null}
+      {tab === "Journey" ? (
+        <Panel title="Chronological journey" eyebrow="History">
+          <Timeline items={buildJourneyTimeline(db, studentId)} />
+        </Panel>
+      ) : null}
+      {tab === "Assessments" ? <AssessmentsTab studentId={studentId} /> : null}
+      {tab === "Curriculum" ? <CurriculumTab studentId={studentId} /> : null}
+      {tab === "Reviews" ? <ReviewsTab studentId={studentId} /> : null}
+      {tab === "Reports" ? <ReportsTab studentId={studentId} /> : null}
+      {tab === "Activity" ? <ActivityListPanel studentId={studentId} /> : null}
+    </div>
+  );
+}
+
+function stageLabelOf(detail: ReturnType<typeof activeEnrolment>, screened: boolean, hasDraft: boolean): string {
+  if (hasDraft && !screened) return "Screening in progress";
+  if (!screened) return "Awaiting screening";
+  switch (detail?.enrolment.status) {
+    case "in_progress": return "In progress";
+    case "completed": return "Curriculum completed";
+    case "parent_accepted": return "Ready to start";
+    case "recommended": return "Awaiting parent decision";
+    default: return "Active journey";
+  }
+}
+
+function stageTone(detail: ReturnType<typeof activeEnrolment>): "teal" | "blue" | "amber" | "neutral" {
+  switch (detail?.enrolment.status) {
+    case "in_progress": return "blue";
+    case "completed": return "teal";
+    case "recommended":
+    case "parent_accepted": return "amber";
+    default: return "neutral";
+  }
+}
+
+function continueLessonHref(db: ReturnType<typeof useEduTrackDatabase>, studentId: string): string | null {
+  const current = db.lessonSessions.find((session) => session.studentId === studentId && session.status === "current");
+  return current ? `/students/${studentId}/enrolments/${current.enrolmentId}/lessons/${current.id}` : null;
+}
+
+function SummaryItem({ label, value, detail }: { label: string; value: ReactNode; detail: string }) {
+  return <div className="summary-item"><span>{label}</span><strong>{value}</strong><small>{detail}</small></div>;
+}
+
+function OverviewTab({ studentId }: { studentId: string }) {
+  const db = useEduTrackDatabase();
+  const detail = activeEnrolment(db, studentId);
+  const screening = completedScreening(db, studentId);
+
+  const latestReviewSession =
+    db.assessmentSessions
+      .filter((session) => session.studentId === studentId && session.kind !== "screening" && session.status === "completed")
+      .sort((a, b) => (b.completedAt ?? "").localeCompare(a.completedAt ?? ""))[0] ?? null;
+  const baseline = screening?.criterionResults ?? null;
+  const latest: Array<CriterionResult> = latestReviewSession?.criterionResults ?? baseline ?? [];
+  const deltaOf = (label: string): string | null => {
+    if (!baseline || !latestReviewSession) return null;
+    const before = baseline.find((item) => item.label === label)?.score ?? null;
+    const after = latest.find((item) => item.label === label)?.score ?? null;
+    if (before === null || after === null) return null;
+    return formatDelta(after - before);
+  };
+
+  const nextLesson = detail?.lessons.find((lesson) => lesson.status === "current") ?? null;
+  const nextReview = detail?.reviews.find((review) => review.status !== "completed") ?? null;
+  const reviewLink = latestReviewSession
+    ? db.reviews.find((review) => review.sessionId === latestReviewSession.id)
+    : null;
+
+  return (
+    <>
+      <div className="student-grid student-grid-top">
+        <Panel
+          title="Current programme"
+          action={
+            detail && detail.enrolment.status === "in_progress" ? (
+              <Link href={`/students/${studentId}/enrolments/${detail.enrolment.id}`} className="button button-ghost button-compact">Open lessons <Icon glyph="→" /></Link>
+            ) : undefined
+          }
+        >
+          {!detail ? (
+            <div className="empty-inline">
+              <StatusPill>Not assigned</StatusPill>
+              <strong>No curriculum yet</strong>
+              <p>{screening ? "A recommendation is ready — awaiting parent decision." : "Start with a screening to generate a recommendation."}</p>
+            </div>
+          ) : (
+            <>
+              <div className="programme-heading">
+                <div>
+                  <span className="overline">{detail.curriculumDefinition?.code}</span>
+                  <h3>{detail.curriculumDefinition?.name}</h3>
+                </div>
+                <StatusPill tone={detail.enrolment.status === "in_progress" ? "blue" : "teal"}>
+                  v{detail.curriculumVersion.versionNumber}
+                </StatusPill>
+              </div>
+              <div className="programme-progress">
+                <ProgressBar value={detail.progressPercent} label={`${detail.lessons.filter((lesson) => lesson.status === "completed").length} of ${detail.lessons.length} lessons`} />
+                <strong>{detail.progressPercent}%</strong>
+              </div>
+              <div className="programme-meta">
+                <div><span>Started</span><strong>{detail.enrolment.startDate ?? "Not started"}</strong></div>
+                <div><span>Next lesson</span><strong>{nextLesson ? `Lesson ${nextLesson.lessonOrder}` : detail.enrolment.status === "completed" ? "Programme complete" : "Pending start"}</strong></div>
+                <div><span>Next review</span><strong>{nextReview ? `After lesson ${nextReview.dueAfterLessonOrder}` : "—"}</strong></div>
+              </div>
+            </>
+          )}
+        </Panel>
+        <Panel
+          title="Latest progress"
+          action={
+            reviewLink ? (
+              <Link href={`/students/${studentId}/reviews/${reviewLink.id}`} className="button button-ghost button-compact">View review <Icon glyph="→" /></Link>
+            ) : undefined
+          }
+        >
+          <div className="score-list">
+            {latest.map((result) => (
+              <ScoreBar
+                key={result.criterionId}
+                label={result.label}
+                value={result.score}
+                delta={deltaOf(result.label) ?? (!latestReviewSession && baseline ? "Baseline" : undefined)}
+              />
+            ))}
+            {latest.length === 0 ? <p className="table-secondary">No category scores recorded.</p> : null}
+          </div>
+          <div className="progress-note">
+            <Icon glyph="↗" />
+            <span>{latestReviewSession ? "Latest recorded review" : screening ? "Baseline recorded from screening" : "No category scores recorded"}</span>
+          </div>
+        </Panel>
+      </div>
+      <div className="student-grid student-grid-bottom">
+        <Panel title="Student journey">
+          <ol className="journey-timeline is-compact">
+            {buildJourneyTimeline(db, studentId).map((entry) => (
+              <li className={`journey-item journey-${entry.status}`} key={entry.key}>
+                <div className="journey-marker">{entry.status === "completed" ? "✓" : entry.status === "current" ? "●" : "○"}</div>
+                <div><strong>{entry.label}</strong><span>{entry.detail}</span></div>
+              </li>
+            ))}
+          </ol>
+        </Panel>
+        <RecentActivityPanel studentId={studentId} limit={4} />
+      </div>
+      <OriginalScreeningPanel studentId={studentId} />
+    </>
+  );
+}
+
+function OriginalScreeningPanel({ studentId }: { studentId: string }) {
+  const db = useEduTrackDatabase();
+  const screening = completedScreening(db, studentId);
+  if (!screening) {
+    return (
+      <Panel title="Original screening">
+        <div className="empty-inline">
+          <strong>No screening recorded</strong>
+          <p>Start the screening workflow to establish a baseline and generate the first recommendation.</p>
+        </div>
+      </Panel>
+    );
+  }
+  const report = db.reportVersions.find(
+    (item) => item.sessionId === screening.id && item.type === "screening_evaluation",
+  );
+  const assessmentVersion = db.assessmentVersions.find((version) => version.id === screening.assessmentVersionId);
+  const rubricVersion = db.rubricVersions.find((version) => version.id === screening.rubricVersionId);
+  return (
+    <Panel
+      title="Original screening"
+      action={
+        report ? (
+          <Link href={`/reports/${report.id}`} className="button button-secondary button-compact">View report <Icon glyph="→" /></Link>
+        ) : undefined
+      }
+    >
+      <div className="screening-summary">
+        <div className="screening-score">
+          <span>Overall score</span>
+          <strong>{screening.overallScore}<small>/100</small></strong>
+          <StatusPill tone="teal">{tierLabel(screening.tierResult)}</StatusPill>
+        </div>
+        <div className="screening-details">
+          <div><span>Assessment</span><strong>Communication Assessment v{assessmentVersion?.versionNumber ?? "?"}</strong></div>
+          <div><span>Rubric</span><strong>Placement v{rubricVersion?.versionNumber ?? "?"}</strong></div>
+          <div><span>Completed</span><strong>{screening.completedAt?.slice(0, 10) ?? "—"}</strong></div>
+          <p>{screening.observations}</p>
+        </div>
+      </div>
+    </Panel>
+  );
+}
+
+function RecentActivityPanel({ studentId, limit }: { studentId: string; limit?: number }) {
+  const db = useEduTrackDatabase();
+  return (
+    <Panel title="Recent activity">
+      <ActivityRows records={studentActivities(db, studentId, limit)} emptyText="No recorded activity yet." />
+    </Panel>
+  );
+}
+
+function ActivityListPanel({ studentId }: { studentId: string }) {
+  const db = useEduTrackDatabase();
+  return (
+    <Panel title="Activity history" eyebrow="Recorded events">
+      <ActivityRows records={studentActivities(db, studentId)} emptyText="No recorded activity yet." />
+    </Panel>
+  );
+}
+
+function ActivityRows({ records, emptyText }: { records: ReturnType<typeof studentActivities>; emptyText: string }) {
+  if (records.length === 0) return <p className="table-secondary">{emptyText}</p>;
+  return (
+    <div className="activity-list activity-list-student">
+      {records.map((record) => (
+        <div className="activity-row" key={record.id}>
+          <span className={`activity-dot dot-${record.tone}`} />
+          <div><strong>{record.summary}</strong><span>{activityDisplayDate(record)}</span></div>
+          <Icon glyph="›" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Timeline({ items }: { items: Array<{ key: string; label: string; detail: string; status: string }> }) {
+  return (
+    <ol className="journey-timeline">
+      {items.map((item, index) => (
+        <li className={`journey-item journey-${item.status}`} key={item.key}>
+          <div className="journey-marker">{item.status === "completed" ? "✓" : item.status === "current" ? index + 1 : "○"}</div>
+          <div><strong>{item.label}</strong><span>{item.detail}</span></div>
+          {index < items.length - 1 ? <span className="journey-connector" /> : null}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function AssessmentsTab({ studentId }: { studentId: string }) {
+  const db = useEduTrackDatabase();
+  const sessions = db.assessmentSessions
+    .filter((session) => session.studentId === studentId && session.status === "completed")
+    .sort((a, b) => (b.completedAt ?? "").localeCompare(a.completedAt ?? ""));
+  const assessmentVersion = db.assessmentVersions[0];
+  return (
+    <div className="student-grid student-grid-top">
+      <Panel title="Assessment record">
+        {sessions.length === 0 ? (
+          <div className="empty-inline"><strong>No assessments recorded</strong><p>Complete a screening to create the first record.</p></div>
+        ) : (
+          sessions.map((session) => (
+            <div className="record-grid" key={session.id}>
+              <div><span>Session</span><strong>{session.kind === "screening" ? "Screening" : session.kind === "mid_review" ? "Mid review" : "Final review"}</strong></div>
+              <div><span>Overall</span><strong>{session.overallScore} / 100 · {tierLabel(session.tierResult)}</strong></div>
+              <div><span>Pinned assessment</span><strong>v{db.assessmentVersions.find((v) => v.id === session.assessmentVersionId)?.versionNumber ?? "?"}</strong></div>
+              <div><span>Pinned rubric</span><strong>v{db.rubricVersions.find((v) => v.id === session.rubricVersionId)?.versionNumber ?? "?"}</strong></div>
+            </div>
+          ))
+        )}
+      </Panel>
+      <Panel title="Version history">
+        <div className="version-row">
+          <span className="version-stamp">v{assessmentVersion?.versionNumber ?? "?"}</span>
+          <div><strong>{db.assessmentDefinitions[0]?.name}</strong><span>All historical sessions pin this exact version</span></div>
+          <StatusPill tone="teal">Published</StatusPill>
+        </div>
+        <div className="version-row">
+          <span className="version-stamp">RUB v{db.rubricVersions[0]?.versionNumber ?? "?"}</span>
+          <div><strong>{db.rubricDefinitions[0]?.name}</strong><span>Tier thresholds frozen per completed session</span></div>
+          <StatusPill tone="teal">Published</StatusPill>
+        </div>
+      </Panel>
+    </div>
+  );
+}
+
+function CurriculumTab({ studentId }: { studentId: string }) {
+  const db = useEduTrackDatabase();
+  const service = useEduTrackService();
+  const router = useRouter();
+  const details = enrolmentsForStudent(db, studentId);
+
+  return (
+    <Panel title="Curriculum history">
+      {details.length === 0 ? (
+        <div className="empty-inline"><strong>No curricula yet</strong><p>Every curriculum a student takes appears here as its own record.</p></div>
+      ) : (
+        <div className="curriculum-history">
+          {details.map((detail) => {
+            const status = detail.enrolment.status;
+            return (
+              <div className={`history-card ${status === "in_progress" ? "is-current" : ""}`} key={detail.enrolment.id}>
+                <div className="history-index">{status === "completed" ? "✓" : status === "in_progress" ? "●" : "○"}</div>
+                <div>
+                  <strong>{detail.curriculumDefinition?.name}</strong>
+                  <span>{detail.curriculumDefinition?.code} · v{detail.curriculumVersion.versionNumber}</span>
+                  <small>
+                    {detail.lessons.filter((lesson) => lesson.status === "completed").length} of {detail.lessons.length} lessons
+                    {detail.enrolment.startDate ? ` · ${detail.enrolment.startDate}` : ""}
+                    {detail.enrolment.completedAt ? ` – ${detail.enrolment.completedAt.slice(0, 10)}` : ""}
+                  </small>
+                </div>
+                {status === "parent_accepted" ? (
+                  <Button
+                    variant="primary"
+                    size="compact"
+                    onClick={() => {
+                      service.startEnrolment(detail.enrolment.id);
+                      router.push(`/students/${studentId}/enrolments/${detail.enrolment.id}`);
+                    }}
+                  >
+                    Start delivery
+                  </Button>
+                ) : (
+                  <StatusPill tone={status === "completed" ? "teal" : status === "in_progress" ? "blue" : "amber"}>
+                    {status.replace("_", " ")}
+                  </StatusPill>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </Panel>
+  );
+}
+
+function ReviewsTab({ studentId }: { studentId: string }) {
+  const db = useEduTrackDatabase();
+  const reviews = db.reviews.filter((review) => review.studentId === studentId);
+  return (
+    <Panel title="Reviews">
+      {reviews.length === 0 ? (
+        <div className="empty-inline"><strong>No reviews yet</strong><p>Reviews appear once a curriculum reaches its review points.</p></div>
+      ) : (
+        <div className="review-summary-grid">
+          {reviews.map((review) => {
+            const session = review.sessionId ? db.assessmentSessions.find((item) => item.id === review.sessionId) : null;
+            return (
+              <Link key={review.id} href={`/students/${studentId}/reviews/${review.id}`} className="review-row">
+                <div className={`review-icon ${review.status === "completed" ? "icon-teal" : "icon-blue"}`}>◫</div>
+                <div className="row-copy">
+                  <strong>{review.kind === "mid_review" ? "Mid Review" : "Final Review"}</strong>
+                  <span>{session?.overallScore != null ? `${session.overallScore} / 100` : `Due after lesson ${review.dueAfterLessonOrder}`}</span>
+                </div>
+                <StatusPill tone={review.status === "completed" ? "teal" : review.status === "due" ? "amber" : "neutral"}>{review.status}</StatusPill>
+              </Link>
+            );
+          })}
+        </div>
+      )}
+    </Panel>
+  );
+}
+
+function ReportsTab({ studentId }: { studentId: string }) {
+  const db = useEduTrackDatabase();
+  const reports = reportsForStudent(db, studentId);
+  return (
+    <Panel title="Reports">
+      {reports.length === 0 ? (
+        <div className="empty-inline"><strong>No reports published</strong><p>Published reports become immutable snapshots parents can view.</p></div>
+      ) : (
+        <div className="report-card-stack">
+          {reports.map((report) => (
+            <div className="report-card" key={report.id}>
+              <div>
+                <span className="overline">{report.displayType} · v{report.versionNumber}</span>
+                <h3>Published {report.publishedAt.slice(0, 10)}</h3>
+              </div>
+              <div className="report-card-actions">
+                <StatusPill tone={report.status === "current" ? "teal" : "neutral"}>{report.status}</StatusPill>
+                <Link href={`/reports/${report.id}`} className="button button-primary button-compact">Open report</Link>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </Panel>
+  );
+}

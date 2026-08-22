@@ -1,0 +1,76 @@
+{
+  "scenario": "RESP-01",
+  "surface": "tablet 1024x768",
+  "invocation": "Set browser viewport to 1024x768; inspect dashboard DOM/layout and screenshot.",
+  "state": {
+    "backdrop": {
+      "opacity": "0",
+      "pointerEvents": "none"
+    },
+    "bodyScrollWidth": 1024,
+    "cards": [
+      {
+        "bottom": 285.484375,
+        "height": 106.59375,
+        "left": 16,
+        "right": 255,
+        "top": 178.890625,
+        "width": 239,
+        "x": 16,
+        "y": 178.890625
+      },
+      {
+        "bottom": 285.484375,
+        "height": 106.59375,
+        "left": 267,
+        "right": 506,
+        "top": 178.890625,
+        "width": 239,
+        "x": 267,
+        "y": 178.890625
+      },
+      {
+        "bottom": 285.484375,
+        "height": 106.59375,
+        "left": 518,
+        "right": 757,
+        "top": 178.890625,
+        "width": 239,
+        "x": 518,
+        "y": 178.890625
+      },
+      {
+        "bottom": 285.484375,
+        "height": 106.59375,
+        "left": 769,
+        "right": 1008,
+        "top": 178.890625,
+        "width": 239,
+        "x": 769,
+        "y": 178.890625
+      }
+    ],
+    "clientWidth": 1024,
+    "scrollWidth": 1024,
+    "sidebar": {
+      "ariaHidden": "true",
+      "pointerEvents": "none",
+      "rect": {
+        "bottom": 768,
+        "height": 768,
+        "left": -304,
+        "right": 0,
+        "top": 0,
+        "width": 304,
+        "x": -304,
+        "y": 0
+      },
+      "transform": "matrix(1, 0, 0, 1, -304, 0)"
+    },
+    "viewport": {
+      "height": 768,
+      "width": 1024
+    }
+  },
+  "capturedAt": "2026-08-21T15:29:02.855Z"
+}

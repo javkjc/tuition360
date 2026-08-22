@@ -1,0 +1,158 @@
+- link "Skip to main content":
+  - /url: "#main-content"
+- complementary:
+  - generic: ET
+  - strong: EduTrack
+  - generic: Teacher workspace
+  - button:
+    - generic: ×
+  - generic: Workspace
+  - navigation:
+    - button:
+      - generic: ⌂
+      - generic: Dashboard
+    - button:
+      - generic: ♙
+      - generic: Students
+    - button:
+      - generic: ◌
+      - generic: Screening
+    - button:
+      - generic: ▦
+      - generic: Curriculum
+    - button:
+      - generic: ▤
+      - generic: Lessons
+    - button:
+      - generic: ◫
+      - generic: Reviews
+    - button:
+      - generic: ▱
+      - generic: Reports
+    - button:
+      - generic: ▥
+      - generic: Communication
+    - button:
+      - generic: ⚙
+      - generic: Administration
+  - button:
+    - generic: ⚙
+    - generic: Settings
+  - generic: MT
+  - strong: Ms. Tan
+  - generic: Administrator
+  - generic: ⌄
+- button
+- main:
+  - button "Open navigation" [active]:
+    - generic: ☰
+  - generic: Workspace
+  - generic: /
+  - strong: Reviews
+  - button "Parent preview":
+    - generic: ▱
+    - text: Parent preview
+  - button "View notifications":
+    - generic: ◍
+  - generic: MT
+  - generic: Workspace / Reviews
+  - heading "Reviews" [level=1]
+  - paragraph: Compare measurable progress at the moments that matter in each curriculum.
+  - button "Schedule review":
+    - generic: +
+    - text: Schedule review
+  - generic: ⌕
+  - generic: Search reviews
+  - textbox "Search reviews":
+    - /placeholder: Search student or review
+  - generic: Review type
+  - combobox "Review type":
+    - option "All review types" [selected]
+    - option "Mid Review"
+    - option "Final Review"
+    - option "Parent decision"
+  - generic: ⌄
+  - button "Filters":
+    - generic: ≡
+    - text: Filters
+  - table "Upcoming reviews and decisions":
+    - caption: Upcoming reviews and decisions
+    - rowgroup:
+      - row "Student Curriculum Review type Due date Status":
+        - columnheader "Student"
+        - columnheader "Curriculum"
+        - columnheader "Review type"
+        - columnheader "Due date"
+        - columnheader "Status"
+        - columnheader
+    - rowgroup:
+      - row "J Student J STU-0001 Curriculum B Mid Review 21 Aug 2026 Due Open review for Student J":
+        - cell "J Student J STU-0001":
+          - generic: J
+          - strong: Student J
+          - text: STU-0001
+        - cell "Curriculum B"
+        - cell "Mid Review"
+        - cell "21 Aug 2026"
+        - cell "Due":
+          - generic: Due
+        - cell "Open review for Student J":
+          - button "Open review for Student J":
+            - generic: ›
+      - row "K Student K STU-0004 Advanced Communication Final Review 26 Aug 2026 Scheduled Open review for Student K":
+        - cell "K Student K STU-0004":
+          - generic: K
+          - strong: Student K
+          - text: STU-0004
+        - cell "Advanced Communication"
+        - cell "Final Review"
+        - cell "26 Aug 2026"
+        - cell "Scheduled":
+          - generic: Scheduled
+        - cell "Open review for Student K":
+          - button "Open review for Student K":
+            - generic: ›
+      - row "M Student M STU-0002 Screening follow-up Parent decision 28 Aug 2026 Waiting Open review for Student M":
+        - cell "M Student M STU-0002":
+          - generic: M
+          - strong: Student M
+          - text: STU-0002
+        - cell "Screening follow-up"
+        - cell "Parent decision"
+        - cell "28 Aug 2026"
+        - cell "Waiting":
+          - generic: Waiting
+        - cell "Open review for Student M":
+          - button "Open review for Student M":
+            - generic: ›
+  - generic: Selected review
+  - heading "Progress comparison · Student M" [level=2]
+  - generic: Curriculum
+  - strong: Foundation Development Programme
+  - generic: Review point
+  - strong: Parent decision
+  - generic: Due 28 Aug
+  - 'img "Progress comparison for Student M: screening 61, mid review not recorded, final review not recorded."':
+    - generic: "61"
+    - generic: —
+    - generic: —
+    - generic: Screening
+    - generic: Mid review
+    - generic: Final review
+  - generic: Communication
+  - strong: "58"
+  - generic: Baseline
+  - generic: Recognition
+  - strong: "64"
+  - generic: Baseline
+  - generic: Attention
+  - strong: "60"
+  - generic: Baseline
+  - generic: Progress summary
+  - textbox "Progress summary": Student is progressing steadily. Continue focus on sentence sequencing and independent response in the remaining lessons.
+  - button "Save review"
+  - button "Generate progress report":
+    - text: Generate progress report
+    - generic: →
+- button "Copy element":
+- button "Collapse toolbar" [expanded]:

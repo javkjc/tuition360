@@ -1,0 +1,181 @@
+- link "Skip to main content":
+  - /url: "#main-content"
+- complementary "Staff navigation":
+  - generic: ET
+  - strong: EduTrack
+  - generic: Teacher workspace
+  - button "Close navigation" [active]:
+    - generic: ×
+  - generic: Workspace
+  - navigation:
+    - button "Dashboard":
+      - generic: ⌂
+      - generic: Dashboard
+    - button "Students":
+      - generic: ♙
+      - generic: Students
+    - button "Screening":
+      - generic: ◌
+      - generic: Screening
+    - button "Curriculum":
+      - generic: ▦
+      - generic: Curriculum
+    - button "Lessons":
+      - generic: ▤
+      - generic: Lessons
+    - button "Reviews":
+      - generic: ◫
+      - generic: Reviews
+    - button "Reports":
+      - generic: ▱
+      - generic: Reports
+    - button "Communication":
+      - generic: ▥
+      - generic: Communication
+    - button "Administration":
+      - generic: ⚙
+      - generic: Administration
+  - button "Settings":
+    - generic: ⚙
+    - generic: Settings
+  - generic: MT
+  - strong: Ms. Tan
+  - generic: Administrator
+  - generic: ⌄
+- button "Close navigation"
+- main:
+  - button "Close navigation" [expanded]:
+    - generic: ☰
+  - generic: Workspace
+  - generic: /
+  - strong: Dashboard
+  - button "Parent preview":
+    - generic: ▱
+    - text: Parent preview
+  - button "View notifications":
+    - generic: ◍
+  - generic: MT
+  - generic: Friday, 21 August 2026
+  - heading "Good morning, Ms. Tan" [level=1]
+  - paragraph: Here’s what needs your attention today.
+  - button "Open date and timezone settings. Current timezone GMT+8 · Singapore":
+    - generic: ◷
+    - text: Today, 21 Aug
+    - generic: GMT+8 Singapore
+  - 'button "Total students: Open students"':
+    - generic: Total students
+    - strong: "4"
+    - generic: 2 active journeys
+    - generic: →
+  - 'button "Screenings: Open screenings"':
+    - generic: Screenings
+    - strong: "23"
+    - generic: 3 due this week
+    - generic: →
+  - 'button "Lessons completed: Open lessons"':
+    - generic: Lessons completed
+    - strong: "76"
+    - generic: 12 this week
+    - generic: →
+  - 'button "Pending reviews: Open reviews"':
+    - generic: Pending reviews
+    - strong: "15"
+    - generic: 2 awaiting feedback
+    - generic: →
+  - heading "Today’s lessons" [level=2]
+  - button "View all":
+    - text: View all
+    - generic: →
+  - time: 9:00 AM
+  - generic: J
+  - strong: Student J
+  - generic: Curriculum B · Lesson 6
+  - button "Start lesson"
+  - time: 10:30 AM
+  - generic: M
+  - strong: Student M
+  - generic: Curriculum A · Lesson 1
+  - button "Start lesson"
+  - time: 1:30 PM
+  - generic: K
+  - strong: Student K
+  - generic: Advanced Communication · Lesson 2
+  - button "Start lesson"
+  - heading "Upcoming reviews" [level=2]
+  - button "View all":
+    - text: View all
+    - generic: →
+  - button "◫ Student J Mid Review 21 Aug":
+    - generic: ◫
+    - strong: Student J
+    - generic: Mid Review
+    - time: 21 Aug
+    - generic: ›
+  - button "◫ Student K Final Review 26 Aug":
+    - generic: ◫
+    - strong: Student K
+    - generic: Final Review
+    - time: 26 Aug
+    - generic: ›
+  - button "◫ Student M Screening follow-up 28 Aug":
+    - generic: ◫
+    - strong: Student M
+    - generic: Screening follow-up
+    - time: 28 Aug
+    - generic: ›
+  - heading "Screening attention" [level=2]
+  - button "View all":
+    - text: View all
+    - generic: →
+  - button "◌ Awaiting screening 1":
+    - generic: ◌
+    - generic: Awaiting screening
+    - strong: "1"
+    - generic: ›
+  - button "◌ Screening in progress 2":
+    - generic: ◌
+    - generic: Screening in progress
+    - strong: "2"
+    - generic: ›
+  - button "◌ Completed · awaiting report 18":
+    - generic: ◌
+    - generic: Completed · awaiting report
+    - strong: "18"
+    - generic: ›
+  - heading "Recent activity" [level=2]
+  - button "View all activity":
+    - text: View all activity
+    - generic: →
+  - strong: Screening report sent for Student M
+  - generic: 20 Aug 2026 · 9:42 AM
+  - generic: ›
+  - strong: Lesson 6 completed for Student J
+  - generic: 18 Aug 2026 · 10:15 AM
+  - generic: ›
+  - strong: Parent accepted Student K's recommendation
+  - generic: 16 Aug 2026 · 8:32 PM
+  - generic: ›
+  - strong: Final review completed for Student K
+  - generic: 12 Aug 2026 · 4:05 PM
+  - generic: ›
+  - heading "Student overview" [level=2]
+  - button "Open list":
+    - text: Open list
+    - generic: →
+  - generic: "4"
+  - strong: Current cohort
+  - generic: Students across active stages
+  - generic: On track
+  - strong: 2 (50%)
+  - generic: In progress
+  - strong: 1 (25%)
+  - generic: Needs attention
+  - strong: 1 (25%)
+  - generic: Attention queue
+  - heading "2 records need a next step." [level=2]
+  - paragraph: Review parent decisions and start the next screening before the end of the day.
+  - button "Open attention queue":
+    - text: Open attention queue
+    - generic: →
+- button "Copy element":
+- button "Collapse toolbar" [expanded]:

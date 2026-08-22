@@ -1,0 +1,47 @@
+{
+  "scenario": "DASH-01",
+  "surface": "desktop 1280x720",
+  "invocation": "Fresh browser load at http://localhost:3001/; dismissed dev overlay; read DOM and screenshot.",
+  "state": {
+    "backdrop": {
+      "className": "drawer-backdrop ",
+      "display": "block"
+    },
+    "bodyOverflow": "visible",
+    "dateButtonText": "◷ Today, 21 Aug GMT+8 Singapore",
+    "eyebrow": "Friday, 21 August 2026",
+    "menuExpanded": "false",
+    "metricButtons": [
+      {
+        "aria": "Total students: Open students",
+        "tag": "BUTTON",
+        "text": "Total students42 active journeys→"
+      },
+      {
+        "aria": "Screenings: Open screenings",
+        "tag": "BUTTON",
+        "text": "Screenings233 due this week→"
+      },
+      {
+        "aria": "Lessons completed: Open lessons",
+        "tag": "BUTTON",
+        "text": "Lessons completed7612 this week→"
+      },
+      {
+        "aria": "Pending reviews: Open reviews",
+        "tag": "BUTTON",
+        "text": "Pending reviews152 awaiting feedback→"
+      }
+    ],
+    "sidebar": {
+      "ariaHidden": "true",
+      "className": "sidebar ",
+      "display": "flex"
+    },
+    "viewport": {
+      "height": 720,
+      "width": 1280
+    }
+  },
+  "capturedAt": "2026-08-21T15:27:23.077Z"
+}

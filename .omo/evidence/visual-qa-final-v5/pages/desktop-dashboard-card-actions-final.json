@@ -1,0 +1,34 @@
+{
+  "surface": "browser desktop 1440x900",
+  "invocation": "Click each dashboard metric-card button by accessible name; verify destination heading and content signal; return via Dashboard drawer item",
+  "results": [
+    {
+      "name": "Total students: Open students",
+      "heading": "Students",
+      "expected": "Students",
+      "signalFound": true,
+      "pass": true
+    },
+    {
+      "name": "Screenings: Open screenings",
+      "heading": "Communication Assessment",
+      "expected": "Communication Assessment",
+      "signalFound": true,
+      "pass": true
+    },
+    {
+      "name": "Lessons completed: Open lessons",
+      "heading": "Lessons",
+      "expected": "Lessons",
+      "signalFound": false,
+      "pass": false
+    },
+    {
+      "name": "Pending reviews: Open reviews",
+      "heading": "Reviews",
+      "expected": "Reviews",
+      "signalFound": true,
+      "pass": true
+    }
+  ]
+}

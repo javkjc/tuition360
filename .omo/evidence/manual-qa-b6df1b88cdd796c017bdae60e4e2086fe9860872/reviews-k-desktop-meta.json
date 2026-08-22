@@ -1,0 +1,35 @@
+{
+  "scenario": "REV-K",
+  "surface": "desktop 1280x900",
+  "invocation": "On Reviews table click row for Student K; confirm Student 360 selection; open drawer and return to Reviews; inspect comparison.",
+  "student360": {
+    "bodyHasStudent": true,
+    "heading": "Student K"
+  },
+  "reviewState": {
+    "ariaChart": "Progress comparison for Student K: screening 74, mid review not recorded, final review 82.",
+    "chartPoints": [
+      "74",
+      "—",
+      "82"
+    ],
+    "comparison": "Progress comparison · Student K",
+    "context": [
+      "CurriculumAdvanced Communication Programme",
+      "Review pointFinal Review · after programme completion",
+      "Scheduled 26 Aug"
+    ],
+    "heading": "Reviews",
+    "scoreRows": [
+      "Communication74+8",
+      "Recognition79+11",
+      "Attention82+12"
+    ],
+    "scrollWidth": 1280,
+    "viewport": {
+      "height": 900,
+      "width": 1280
+    }
+  },
+  "capturedAt": "2026-08-21T15:30:56.098Z"
+}

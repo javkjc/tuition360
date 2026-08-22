@@ -1,0 +1,24 @@
+{
+  "surface": "browser desktop 1440x900",
+  "invocation": "Dashboard default -> drawer Administration -> select UTC -> Dashboard; reset Singapore",
+  "dashSG": {
+    "eyebrow": "FRIDAY, 21 AUGUST 2026",
+    "dateButton": "◷\nToday, 21 Aug\nGMT+8 Singapore"
+  },
+  "adminSG": {
+    "select": {
+      "selected": "GMT+8 · Singapore",
+      "value": "Asia/Singapore"
+    }
+  },
+  "adminUTC": {
+    "selected": "GMT+0 · UTC",
+    "value": "UTC"
+  },
+  "dashUTC": {
+    "eyebrow": "FRIDAY, 21 AUGUST 2026",
+    "dateButton": "◷\nToday, 21 Aug\nGMT+0 UTC"
+  },
+  "reset": "Asia/Singapore",
+  "dateReference": "System date supplied by environment: 21 Aug 2026"
+}

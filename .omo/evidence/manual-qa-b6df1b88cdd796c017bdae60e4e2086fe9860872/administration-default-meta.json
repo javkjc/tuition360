@@ -1,0 +1,32 @@
+{
+  "scenario": "TZ-01",
+  "surface": "desktop 1280x900",
+  "invocation": "Open drawer and click Administration; inspect Timezone select options and default value.",
+  "state": {
+    "heading": "Administration",
+    "options": [
+      {
+        "label": "GMT+8 · Singapore",
+        "value": "Asia/Singapore"
+      },
+      {
+        "label": "GMT+0 · UTC",
+        "value": "UTC"
+      },
+      {
+        "label": "GMT+9 · Tokyo",
+        "value": "Asia/Tokyo"
+      },
+      {
+        "label": "GMT+10 · Sydney",
+        "value": "Australia/Sydney"
+      }
+    ],
+    "timezone": "Asia/Singapore",
+    "viewport": {
+      "height": 900,
+      "width": 1280
+    }
+  },
+  "capturedAt": "2026-08-21T15:31:47.835Z"
+}

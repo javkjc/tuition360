@@ -1,0 +1,12 @@
+{
+  "scenario": "DASH-01",
+  "url": "http://localhost:3001/",
+  "title": "EduTrack · Student journey operations",
+  "viewport": {
+    "devicePixelRatio": 2,
+    "height": 720,
+    "width": 1280
+  },
+  "capturedAt": "2026-08-21T15:27:01.556Z",
+  "notes": "Fresh browser load showed Unhandled Script Error hydration mismatch overlay."
+}

@@ -1,0 +1,26 @@
+{
+  "scenario": "REV-01",
+  "surface": "desktop 1280x900",
+  "invocation": "Open drawer, click Reviews, set viewport 1280x900; inspect default selected Student M comparison and screenshot.",
+  "state": {
+    "chartPoints": [
+      "61",
+      "—",
+      "—"
+    ],
+    "comparisonHeading": "Progress comparison · Student M",
+    "context": [
+      "Foundation Development Programme",
+      "Parent decision",
+      "Due 28 Aug"
+    ],
+    "heading": "Reviews",
+    "scores": [],
+    "scrollWidth": 1280,
+    "viewport": {
+      "height": 900,
+      "width": 1280
+    }
+  },
+  "capturedAt": "2026-08-21T15:30:23.432Z"
+}

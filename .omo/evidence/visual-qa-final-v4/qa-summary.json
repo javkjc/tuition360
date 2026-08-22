@@ -1,0 +1,34 @@
+{
+  "captureSet": "visual-qa-final-v4",
+  "captureMode": "viewport-only",
+  "sourceFormat": "PNG",
+  "desktopViewport": { "innerWidth": 1376, "innerHeight": 774, "screenshotWidth": 1376, "screenshotHeight": 774 },
+  "intermediateViewport": { "requestedWidth": 900, "innerWidth": 968, "innerHeight": 860, "bodyClientWidth": 968, "bodyScrollWidth": 968 },
+  "mobileViewport": { "requestedWidth": 390, "innerWidth": 419, "innerHeight": 907, "bodyClientWidth": 419, "bodyScrollWidth": 419, "devicePixelRatio": 0.9300000071525574, "noHorizontalOverflow": true },
+  "desktopCaptures": [
+    "01-dashboard", "02-students", "03-student-m-360", "04-screening", "05-curriculum", "06-lessons", "07-reviews", "08-reports", "09-content", "10-administration", "11-student-j-360", "12-parent-report", "13-parent-accepted", "14-staff-accepted", "15-lesson-one-planned", "16-lesson-one-edited", "17-lesson-two-isolated"
+  ],
+  "responsiveCaptures": ["18-dashboard-intermediate", "19-students-intermediate", "20-dashboard-mobile", "21-parent-report-mobile", "25-reviews-mobile", "26-reviews-mobile-iab", "27-dashboard-mobile-iab", "28-parent-report-mobile-iab"],
+  "keyboardCapture": "29-lesson-one-toggle-focus-latest",
+  "mobileCaptureDetails": {
+    "26-reviews-mobile-iab": { "innerWidth": 419, "innerHeight": 907, "bodyClientWidth": 419, "bodyScrollWidth": 419, "rowActionDisplay": "flex", "screenshotWidth": 419, "screenshotHeight": 907 },
+    "27-dashboard-mobile-iab": { "innerWidth": 419, "innerHeight": 907, "bodyClientWidth": 419, "bodyScrollWidth": 419, "screenshotWidth": 419, "screenshotHeight": 907 },
+    "28-parent-report-mobile-iab": { "innerWidth": 419, "bodyClientWidth": 419, "bodyScrollWidth": 419, "parentReportWidth": 395.3545, "screenshotWidth": 451, "screenshotHeight": 975, "note": "In-app browser raster output is wider than the CSS viewport on this overlay; DOM geometry remains full-width with no horizontal overflow." }
+  },
+  "workflow": [
+    { "name": "parent_acceptance", "observed": true },
+    { "name": "staff_accepted", "observed": true },
+    { "name": "lesson_1_planned_with_edits", "observed": true },
+    { "name": "lesson_1_completed_lesson_2_isolated", "observed": true }
+  ],
+  "accessibility": {
+    "mobileNavButtonsHaveAriaLabels": true,
+    "takeHomeToggleHasVisibleFocusRing": true
+  },
+  "captureIntegrity": {
+    "allPngSignaturesVerified": true,
+    "fullPageStitching": false,
+    "desktopScreenshot": "native browser viewport (1376x774 output)",
+    "mobileScreenshot": "390px requested; browser reported 419px CSS width; DPR recorded; DOM geometry matches full viewport and has no horizontal overflow"
+  }
+}

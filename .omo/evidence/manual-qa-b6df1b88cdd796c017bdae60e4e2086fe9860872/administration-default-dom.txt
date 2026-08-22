@@ -1,0 +1,128 @@
+- link "Skip to main content":
+  - /url: "#main-content"
+- complementary:
+  - generic: ET
+  - strong: EduTrack
+  - generic: Teacher workspace
+  - button:
+    - generic: ×
+  - generic: Workspace
+  - navigation:
+    - button:
+      - generic: ⌂
+      - generic: Dashboard
+    - button:
+      - generic: ♙
+      - generic: Students
+    - button:
+      - generic: ◌
+      - generic: Screening
+    - button:
+      - generic: ▦
+      - generic: Curriculum
+    - button:
+      - generic: ▤
+      - generic: Lessons
+    - button:
+      - generic: ◫
+      - generic: Reviews
+    - button:
+      - generic: ▱
+      - generic: Reports
+    - button:
+      - generic: ▥
+      - generic: Communication
+    - button:
+      - generic: ⚙
+      - generic: Administration
+  - button:
+    - generic: ⚙
+    - generic: Settings
+  - generic: MT
+  - strong: Ms. Tan
+  - generic: Administrator
+  - generic: ⌄
+- button
+- main:
+  - button "Open navigation" [active]:
+    - generic: ☰
+  - generic: Workspace
+  - generic: /
+  - strong: Administration
+  - button "Parent preview":
+    - generic: ▱
+    - text: Parent preview
+  - button "View notifications":
+    - generic: ◍
+  - generic: MT
+  - generic: Administration
+  - heading "Administration" [level=1]
+  - paragraph: Keep roles, people, and operational definitions clear without adding enterprise overhead.
+  - button "Invite user":
+    - generic: +
+    - text: Invite user
+  - generic: Staff users
+  - strong: "8"
+  - generic: 3 administrators
+  - generic: Active teachers
+  - strong: "6"
+  - generic: All assigned
+  - generic: Published content
+  - strong: "14"
+  - generic: 2 new this month
+  - heading "Users and roles" [level=2]
+  - button "Manage roles"
+  - generic: MT
+  - strong: Ms. Tan
+  - generic: Administrator
+  - generic: Active
+  - button "Open Ms. Tan":
+    - generic: ›
+  - generic: ML
+  - strong: Mr. Lim
+  - generic: Teacher
+  - generic: Active
+  - button "Open Mr. Lim":
+    - generic: ›
+  - generic: SA
+  - strong: Sarah Ang
+  - generic: Teacher
+  - generic: Active
+  - button "Open Sarah Ang":
+    - generic: ›
+  - generic: JW
+  - strong: Jia Wei
+  - generic: Teacher
+  - generic: Invited
+  - button "Open Jia Wei":
+    - generic: ›
+  - heading "Operational definitions" [level=2]
+  - generic: Saved on this device
+  - generic: Student statuses
+  - strong: Active · Awaiting action · Completed
+  - generic: ›
+  - generic: Guardian status
+  - strong: Active · Pending verification · Revoked
+  - generic: ›
+  - generic: Tier thresholds
+  - strong: Tier A 70–100 · Tier B 40–69 · Tier C 0–39
+  - generic: ›
+  - generic: Report expiry
+  - strong: 30 days after first share
+  - generic: ›
+  - generic: Timezone
+  - combobox "Timezone":
+    - option "GMT+8 · Singapore" [selected]
+    - option "GMT+0 · UTC"
+    - option "GMT+9 · Tokyo"
+    - option "GMT+10 · Sydney"
+  - generic: Administration audit
+  - heading "Activity history" [level=2]
+  - strong: Communication Assessment v2 published
+  - generic: 18 Aug 2026 · Ms. Tan
+  - generic: ›
+  - strong: Mr. Lim assigned to Student K
+  - generic: 01 Aug 2026 · Administration
+  - generic: ›
+- button "Copy element":
+- button "Collapse toolbar" [expanded]:
