@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-async function render(path = "/") {
+async function render(path = "/", requestHeaders = {}) {
   const workerUrl = new URL("../dist/server/index.js", import.meta.url);
   workerUrl.searchParams.set("test", `${process.pid}-${Date.now()}`);
   const { default: worker } = await import(workerUrl.href);
 
   return worker.fetch(
-    new Request(new URL(path, "http://localhost"), { headers: { accept: "text/html" } }),
+    new Request(new URL(path, "http://localhost"), { headers: { accept: "text/html", ...requestHeaders } }),
     {
       ASSETS: { fetch: async () => new Response("Not found", { status: 404 }) },
       waitUntil() {},
@@ -125,10 +125,25 @@ test("curriculum library deep links resolve published definitions", async () => 
 });
 
 test("index routes for screenings, lessons, reviews, reports, content and administration render", async () => {
-  for (const path of ["/screenings", "/lessons", "/reviews", "/reports", "/content", "/administration"]) {
+  for (const path of ["/screenings", "/lessons", "/reviews", "/reports", "/content"]) {
     const response = await render(path);
     assert.equal(response.status, 200, `${path} failed`);
     const html = await response.text();
     assert.doesNotMatch(html, /Your site is taking shape/i, `${path} rendered starter copy`);
   }
+
+  const administration = await render("/administration", {
+    "oai-authenticated-user-id": "test-owner",
+    "oai-authenticated-user-email": "jyejavier@hotmail.com",
+  });
+  assert.equal(administration.status, 200, "/administration failed for the owner");
+  assert.doesNotMatch(await administration.text(), /Your site is taking shape/i);
+});
+
+test("administration rejects a different ChatGPT account", async () => {
+  const response = await render("/administration", {
+    "oai-authenticated-user-id": "test-other-user",
+    "oai-authenticated-user-email": "other@example.com",
+  });
+  assert.equal(response.status, 307);
 });

@@ -1,15 +1,9 @@
-"use client";
+import { requireOwner } from "../lib/auth/owner";
+import { AdministrationClient } from "./AdministrationClient";
 
-import { useSyncExternalStore } from "react";
-import { AppShell } from "../components/AppShell";
-import { AdminView } from "../components/AdminView";
-import { getServerTimezone, getStoredTimezone, saveTimezone, subscribeToTimezone } from "../lib/timezone";
+export const dynamic = "force-dynamic";
 
-export default function AdministrationPage() {
-  const timezone = useSyncExternalStore(subscribeToTimezone, getStoredTimezone, getServerTimezone);
-  return (
-    <AppShell>
-      <AdminView timezone={timezone} onTimezoneChange={saveTimezone} />
-    </AppShell>
-  );
+export default async function AdministrationPage() {
+  await requireOwner("/administration");
+  return <AdministrationClient />;
 }
