@@ -56,11 +56,14 @@ export function enrolmentsForStudent(db: EduTrackDatabase, studentId: string): E
 }
 
 export function enrolmentDetail(db: EduTrackDatabase, enrolment: Enrolment): EnrolmentDetail {
-  const curriculumVersion =
-    db.curriculumVersions.find((version) => version.id === enrolment.curriculumVersionId) ??
-    ({} as CurriculumVersion);
+  const curriculumVersion = db.curriculumVersions.find(
+    (version) => version.id === enrolment.curriculumVersionId,
+  );
+  if (!curriculumVersion) {
+    throw new Error(`Curriculum version ${enrolment.curriculumVersionId} missing for enrolment ${enrolment.id}`);
+  }
   const curriculumDefinition =
-    db.curriculumDefinitions.find((definition) => definition.id === curriculumVersion?.definitionId) ?? null;
+    db.curriculumDefinitions.find((definition) => definition.id === curriculumVersion.definitionId) ?? null;
   const lessons = db.lessonSessions
     .filter((session) => session.enrolmentId === enrolment.id)
     .sort((a, b) => a.lessonOrder - b.lessonOrder);
@@ -176,6 +179,9 @@ export function buildJourneyTimeline(db: EduTrackDatabase, studentId: string): A
   }
   return entries;
 }
+
+/** In-progress first, then pending parent action, else most recent; null when none. */
+export function activeEnrolment(db: EduTrackDatabase, studentId: string): EnrolmentDetail | null {
   const details = enrolmentsForStudent(db, studentId);
   return (
     details.find((detail) => detail.enrolment.status === "in_progress") ??
@@ -304,7 +310,7 @@ export function buildStudentRows(db: EduTrackDatabase): StudentRowModel[] {
     } else if (detail?.enrolment.status === "recommended") {
       stageLabel = "Awaiting parent decision";
       stageTone = "amber";
-    } else if (detail?.enrolment.status === "completed" && !screeningHasPendingWork(db, student)) {
+    } else if (detail?.enrolment.status === "completed" && !screeningHasPendingWork(db, student.id)) {
       stageLabel = "Curriculum completed";
       stageTone = "teal";
     }

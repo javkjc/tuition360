@@ -1,49 +1,269 @@
-import { useState } from "react";
-import { getProgrammeForTier, getTierForScore, type PlacementTier, type ScoreProfile, type StudentRecord } from "../lib/demoData";
-import { Button, Icon, Panel, ScoreBar, StatusPill } from "./ui";
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useMemo, useState } from "react";
+import type { CriterionResult } from "../lib/domain/types";
+import { TIER_PROFILES, type PlacementTier } from "../lib/domain/types";
+import { TIER_CURRICULUM_RECOMMENDATION } from "../lib/domain/config";
+import { computeOverallScore, parseScore, resolveTier } from "../lib/domain/scoring";
+import { completedScreening, draftScreening, staffName } from "../data/selectors";
+import { useEduTrackDatabase, useEduTrackService } from "../hooks/edu-track";
 import { PageHeader } from "./AppShell";
+import { NotFoundView } from "./not-found-view";
+import { Button, Icon, Panel, ScoreBar, StatusPill } from "./ui";
 
 const steps = ["Select assessment", "Conduct assessment", "Enter scores", "Review result", "Recommendation", "Parent report"];
-const categories = [
-  { label: "Communication", score: 58, weight: "30%", criteria: "Follows instructions, verbal response, vocabulary usage" },
-  { label: "Recognition", score: 64, weight: "25%", criteria: "Object recognition, category matching, associations" },
-  { label: "Attention", score: 60, weight: "20%", criteria: "Sustained attention, task transitions, response time" },
-  { label: "Motor skills", score: 62, weight: "25%", criteria: "Fine-motor control, coordination, task completion" },
-];
 
-export function ScreeningView({ students, selectedStudent, onOpenStudent, onOpenParent, onComplete }: { students: StudentRecord[]; selectedStudent: StudentRecord; onOpenStudent: (id: string) => void; onOpenParent: () => void; onComplete: (id: string, score: number, categories: ScoreProfile) => void }) {
-  const [step, setStep] = useState(selectedStudent.screeningScore ? 3 : 0);
-  const [scores, setScores] = useState(() => [selectedStudent.screeningCategories?.communication ?? categories[0].score, selectedStudent.screeningCategories?.recognition ?? categories[1].score, selectedStudent.screeningCategories?.attention ?? categories[2].score, selectedStudent.screeningCategories?.motorSkills ?? categories[3].score]);
-  const [observation, setObservation] = useState("Student engaged well with familiar objects and followed two-step instructions with occasional prompting.");
-  const [published, setPublished] = useState(false);
-  const overall = Math.round(scores.reduce((sum, score, index) => sum + score * [0.3, 0.25, 0.2, 0.25][index], 0));
-  const tier = getTierForScore(overall);
-  const programme = getProgrammeForTier(tier);
+export function ScreeningsIndexView() {
+  const db = useEduTrackDatabase();
+  const service = useEduTrackService();
+  const router = useRouter();
+  const [error, setError] = useState<string | null>(null);
+
+  const openOrStart = (studentId: string) => {
+    setError(null);
+    const draft = draftScreening(db, studentId);
+    if (draft) {
+      router.push(`/students/${studentId}/screenings/${draft.id}`);
+      return;
+    }
+    const student = db.students.find((item) => item.id === studentId);
+    if (!student) return;
+    try {
+      const sessionId = service.startScreening(studentId, student.assignedTeacherId);
+      router.push(`/students/${studentId}/screenings/${sessionId}`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not start screening");
+    }
+  };
+
   return (
     <div className="page-stack">
-      <PageHeader eyebrow="Screening / Assessment workflow" title="Communication Assessment" description={`A structured screening record for Student ${selectedStudent.initial}. Historical version locked to v1.`} action={<Button variant="secondary" onClick={() => onOpenStudent(selectedStudent.id)}><Icon glyph="←" /> Student 360</Button>} />
-      <div className="workflow-bar"><div className="workflow-context"><div className="avatar avatar-small">{selectedStudent.initial}</div><div><strong>Student {selectedStudent.initial}</strong><span>{selectedStudent.id} · {selectedStudent.age}</span></div></div><div className="workflow-version"><span>Assessment version</span><strong>Communication Assessment v1</strong></div></div>
-      <ol className="stepper" aria-label="Screening progress">{steps.map((label, index) => <li className={`${index < step ? "is-complete" : ""} ${index === step ? "is-current" : ""}`} key={label}><span>{index < step ? "✓" : index + 1}</span><strong>{label}</strong></li>)}</ol>
-      {step === 0 ? <SelectAssessment onNext={() => setStep(1)} /> : null}
-      {step === 1 ? <ConductAssessment onNext={() => setStep(2)} /> : null}
-      {step === 2 ? <EnterScores scores={scores} onScore={(index, value) => setScores((current) => current.map((score, scoreIndex) => scoreIndex === index ? value : score))} observation={observation} onObservation={setObservation} onNext={() => setStep(3)} /> : null}
-      {step === 3 ? <ResultReview overall={overall} scores={scores} observation={observation} tier={tier} onBack={() => setStep(2)} onNext={() => setStep(4)} /> : null}
-      {step === 4 ? <Recommendation overall={overall} tier={tier} programme={programme.name} lessons={programme.lessons} onBack={() => setStep(3)} onNext={() => setStep(5)} /> : null}
-      {step === 5 ? <ParentReport overall={overall} scores={scores} tier={tier} programme={programme.name} lessons={programme.lessons} published={published} onPublish={() => { setPublished(true); onComplete(selectedStudent.id, overall, { communication: scores[0], recognition: scores[1], attention: scores[2], motorSkills: scores[3] }); }} onOpenParent={onOpenParent} /> : null}
-      <div className="workflow-footer"><span>Autosaved locally · This is a demo record</span><Button variant="ghost" size="compact" onClick={() => onOpenStudent(selectedStudent.id)}>Exit workflow</Button></div>
-      <Panel title="Other screening records" className="screening-queue"><div className="queue-list">{students.filter((student) => student.id !== selectedStudent.id).map((student) => <button type="button" className="queue-row" key={student.id} onClick={() => onOpenStudent(student.id)}><div className="avatar avatar-tiny">{student.initial}</div><div><strong>Student {student.initial}</strong><span>{student.stage}</span></div><StatusPill tone={student.stageTone}>{student.screeningScore ? `${student.screeningScore} / 100` : "Not started"}</StatusPill><Icon glyph="›" /></button>)}</div></Panel>
+      <PageHeader eyebrow="Screening / Assessment workflow" title="Screening" description="Start or continue a structured screening record for any student." />
+      {error ? <p role="alert" className="table-secondary">{error}</p> : null}
+      <Panel title="Students" eyebrow="Screening records" className="screening-queue">
+        <div className="queue-list">
+          {db.students.map((student) => {
+            const completed = completedScreening(db, student.id);
+            const draft = draftScreening(db, student.id);
+            const detail = !completed && draft ? "Draft in progress" : completed ? "Completed" : "Not started";
+            return (
+              <button type="button" className="queue-row" key={student.id} onClick={() => openOrStart(student.id)}>
+                <div className="avatar avatar-tiny">{student.initial}</div>
+                <div><strong>Student {student.initial}</strong><span>{student.id} · {detail}</span></div>
+                {draft && !completed ? (
+                  <StatusPill tone="blue">Continue</StatusPill>
+                ) : (
+                  <StatusPill tone={completed ? "teal" : "amber"}>
+                    {completed ? `${completed.overallScore} / 100` : "Start screening"}
+                  </StatusPill>
+                )}
+                <Icon glyph="›" />
+              </button>
+            );
+          })}
+        </div>
+      </Panel>
     </div>
   );
 }
 
-function SelectAssessment({ onNext }: { onNext: () => void }) { return <Panel title="Select assessment" eyebrow="Step 1 of 6"><div className="selection-grid"><button type="button" className="assessment-option is-selected" onClick={onNext}><div className="option-check">✓</div><div><strong>Communication Assessment</strong><span>Baseline screening · 4 weighted categories · 1–5 scoring</span></div><StatusPill tone="teal">v1 Published</StatusPill></button><button type="button" className="assessment-option"><div className="option-check">○</div><div><strong>Early Learning Readiness</strong><span>Draft · unavailable for student screening</span></div><StatusPill>Draft</StatusPill></button></div><div className="panel-footer-action"><Button variant="primary" onClick={onNext}>Use this assessment <Icon glyph="→" /></Button></div></Panel>; }
+export function ScreeningSessionView({ studentId, screeningId }: { studentId: string; screeningId: string }) {
+  const db = useEduTrackDatabase();
+  const session = db.assessmentSessions.find((item) => item.id === screeningId);
+  if (!session || session.studentId !== studentId || session.kind !== "screening") {
+    return <NotFoundView title="Screening not found" description={`No screening ${screeningId} exists for this student.`} backHref={`/students/${studentId}`} backLabel="Back to student" />;
+  }
+  const assessmentVersion = db.assessmentVersions.find((version) => version.id === session.assessmentVersionId);
+  const rubricVersion = db.rubricVersions.find((version) => version.id === session.rubricVersionId);
+  if (!assessmentVersion || !rubricVersion) {
+    return <NotFoundView title="Screening unavailable" description="The pinned assessment or rubric version is missing." backHref={`/students/${studentId}`} backLabel="Back to student" />;
+  }
 
-function ConductAssessment({ onNext }: { onNext: () => void }) { return <Panel title="Conduct assessment" eyebrow="Step 2 of 6"><div className="assessment-instructions"><div className="instruction-index">01</div><div><h3>Set up a quiet baseline session</h3><p>Use the same assessment version for all four categories. Record what the student can do independently before offering prompts.</p><ul><li>Have five familiar objects available.</li><li>Allow up to 10 minutes per category.</li><li>Note prompts and observations as they occur.</li></ul></div></div><div className="session-fields"><label className="field"><span>Assessment date</span><input type="date" defaultValue="2026-08-20" /></label><label className="field"><span>Session teacher</span><select defaultValue="Ms. Tan"><option>Ms. Tan</option><option>Mr. Lim</option></select></label></div><div className="panel-footer-action"><Button variant="primary" onClick={onNext}>Start scoring <Icon glyph="→" /></Button></div></Panel>; }
+  if (session.status === "completed") {
+    const report = db.reportVersions.find((item) => item.sessionId === session.id && item.type === "screening_evaluation");
+    const share = report ? db.reportShares.find((item) => item.reportVersionId === report.id && item.status !== "revoked") : undefined;
+    const studentInitial = db.students.find((item) => item.id === studentId)?.initial ?? "?";
+    return (
+      <div className="page-stack">
+        <SessionHeader studentInitial={studentInitial} studentId={studentId} assessmentName={`Communication Assessment v${assessmentVersion.versionNumber}`} />
+        <FrozenResult overall={session.overallScore} tier={session.tierResult} results={session.criterionResults} observations={session.observations} maxCriterionScore={assessmentVersion.maxCriterionScore} rubricVersionNumber={rubricVersion.versionNumber} />
+        <Panel title="Published record" eyebrow="Historical artifact">
+          {report ? (
+            <div className="panel-footer-action">
+              <StatusPill tone="teal">Report published</StatusPill>
+              <Link href={`/reports/${report.id}`} className="button button-secondary">View report <Icon glyph="→" /></Link>
+              {share ? <Link href={`/parent/report/${share.token}`} className="button button-primary">Open parent preview <Icon glyph="→" /></Link> : null}
+            </div>
+          ) : (
+            <p className="table-secondary">No published report references this screening yet.</p>
+          )}
+        </Panel>
+      </div>
+    );
+  }
+  return <DraftWizard studentId={studentId} screeningId={screeningId} />;
+}
 
-function EnterScores({ scores, onScore, observation, onObservation, onNext }: { scores: number[]; onScore: (index: number, value: number) => void; observation: string; onObservation: (value: string) => void; onNext: () => void }) { return <Panel title="Enter scores and observations" eyebrow="Step 3 of 6"><div className="score-entry-list">{categories.map((category, index) => <div className="score-entry" key={category.label}><div><strong>{category.label}</strong><span>{category.criteria}</span></div><div className="score-input-wrap"><label><span className="sr-only">{category.label} score out of 100</span><input type="number" min="0" max="100" value={scores[index]} onChange={(event) => onScore(index, Math.min(100, Math.max(0, Number(event.target.value))))} /></label><span>/ 100</span></div><span className="weight">{category.weight}</span></div>)}</div><label className="field field-wide"><span>Teacher observations</span><textarea value={observation} onChange={(event) => onObservation(event.target.value)} rows={4} /></label><div className="panel-footer-action"><Button variant="primary" onClick={onNext}>Review calculated result <Icon glyph="→" /></Button></div></Panel>; }
+function SessionHeader({ studentInitial, studentId, assessmentName }: { studentInitial: string; studentId: string; assessmentName: string }) {
+  return (
+    <>
+      <PageHeader
+        eyebrow="Screening / Assessment workflow"
+        title="Communication Assessment"
+        description={`A structured screening record for Student ${studentInitial}. Historical versions are pinned per session.`}
+        action={<Link href={`/students/${studentId}`} className="button button-secondary"><Icon glyph="←" /> Student 360</Link>}
+      />
+      <div className="workflow-bar">
+        <div className="workflow-context"><div className="avatar avatar-small">{studentInitial}</div><div><strong>Student {studentInitial}</strong><span>{studentId}</span></div></div>
+        <div className="workflow-version"><span>Assessment version</span><strong>{assessmentName || "Pinned version"}</strong></div>
+      </div>
+    </>
+  );
+}
 
-function ResultReview({ overall, scores, observation, tier, onBack, onNext }: { overall: number; scores: number[]; observation: string; tier: PlacementTier; onBack: () => void; onNext: () => void }) { return <Panel title="Review calculated result" eyebrow="Step 4 of 6"><div className="result-hero"><div><span>Overall score</span><strong>{overall}<small>/ 100</small></strong></div><div><span>Calculated tier</span><StatusPill tone="blue">{tier}</StatusPill><small>Placement tier calculated from weighted category scores</small></div></div><div className="score-list score-list-result">{categories.map((category, index) => <ScoreBar key={category.label} label={category.label} value={scores[index]} delta={category.weight} />)}</div><div className="observation-callout"><span className="overline">Teacher observations</span><p>{observation}</p></div><div className="panel-footer-action"><Button variant="secondary" onClick={onBack}>Edit scores</Button><Button variant="primary" onClick={onNext}>Review recommendation <Icon glyph="→" /></Button></div></Panel>; }
+function FrozenResult({ overall, tier, results, observations, maxCriterionScore, rubricVersionNumber }: { overall: number | null; tier: PlacementTier | null; results: Array<CriterionResult>; observations: string; maxCriterionScore: number; rubricVersionNumber: number }) {
+  return (
+    <Panel title="Recorded result" eyebrow="Frozen at completion">
+      <div className="result-hero">
+        <div><span>Overall score</span><strong>{overall ?? "—"}<small>/ 100</small></strong></div>
+        <div><span>Calculated tier</span><StatusPill tone="blue">{tier ? TIER_PROFILES[tier].label : "—"}</StatusPill><small>{`Rubric v${rubricVersionNumber} thresholds`}</small></div>
+      </div>
+      <div className="score-list score-list-result">
+        {results.map((result) => (
+          <ScoreBar key={result.criterionId} label={`${result.label} · ${Math.round(result.weight * 100)}%`} value={result.score} delta={`of ${maxCriterionScore}`} />
+        ))}
+        {results.length === 0 ? <p className="table-secondary">No criterion scores recorded.</p> : null}
+      </div>
+      <div className="observation-callout"><span className="overline">Teacher observations</span><p>{observations || "—"}</p></div>
+    </Panel>
+  );
+}
 
-function Recommendation({ overall, tier, programme, lessons, onBack, onNext }: { overall: number; tier: PlacementTier; programme: string; lessons: number; onBack: () => void; onNext: () => void }) { return <Panel title="Curriculum recommendation" eyebrow="Step 5 of 6"><div className="recommendation-layout"><div className="recommendation-score"><span>Result</span><strong>{overall}<small>/100</small></strong><StatusPill tone="blue">{tier}</StatusPill></div><div className="recommendation-copy"><span className="overline">Recommended programme</span><h3>{programme}</h3><p>{lessons} lessons · approximately {lessons} weeks · communication and recognition foundations.</p><div className="why-recommended"><strong>Why this was recommended</strong><p>The weighted result falls within the {tier} threshold. The curriculum sequence starts with recognition and guided response before moving into independent sentence development.</p></div></div></div><div className="override-row"><label className="field"><span>Teacher decision</span><select defaultValue="Use calculated recommendation"><option>Use calculated recommendation</option><option>Adjust to Foundation Communication Programme</option><option>Hold for discussion</option></select></label><span className="helper-text">Any manual adjustment is recorded in the screening history.</span></div><div className="panel-footer-action"><Button variant="secondary" onClick={onBack}>Back to result</Button><Button variant="primary" onClick={onNext}>Generate parent report <Icon glyph="→" /></Button></div></Panel>; }
+function DraftWizard({ studentId, screeningId }: { studentId: string; screeningId: string }) {
+  const db = useEduTrackDatabase();
+  const service = useEduTrackService();
+  const router = useRouter();
+  const [step, setStep] = useState(2);
+  const [rawScores, setRawScores] = useState<string[]>([]);
+  const [observation, setObservation] = useState("Student engaged well with familiar objects and followed two-step instructions with occasional prompting.");
+  const [error, setError] = useState<string | null>(null);
 
-function ParentReport({ overall, scores, tier, programme, lessons, published, onPublish, onOpenParent }: { overall: number; scores: number[]; tier: PlacementTier; programme: string; lessons: number; published: boolean; onPublish: () => void; onOpenParent: () => void }) { return <Panel title="Generate parent report" eyebrow="Step 6 of 6"><div className="report-preview-mini"><div className="report-mini-header"><div className="report-mini-mark">ET</div><div><strong>Screening Evaluation</strong><span>Student record · 20 Aug 2026</span></div><StatusPill tone="blue">Draft v1</StatusPill></div><div className="report-mini-score"><div><span>Overall score</span><strong>{overall} <small>/ 100</small></strong></div><div><span>Recommended programme</span><strong>{programme}</strong></div></div><div className="report-mini-grid"><ScoreBar label="Communication" value={scores[0]} /><ScoreBar label="Recognition" value={scores[1]} /><ScoreBar label="Attention" value={scores[2]} /><ScoreBar label="Motor skills" value={scores[3]} /></div><div className="report-mini-tier"><span>Calculated placement</span><strong>{tier} · {lessons} lessons</strong></div></div><div className="panel-footer-action">{published ? <><StatusPill tone="teal">Published and ready to share</StatusPill><Button variant="primary" onClick={onOpenParent}>Open parent preview <Icon glyph="→" /></Button></> : <Button variant="primary" onClick={onPublish}>Publish and share report <Icon glyph="→" /></Button>}</div></Panel>; }
+  const session = db.assessmentSessions.find((item) => item.id === screeningId);
+  const assessmentVersion = session
+    ? db.assessmentVersions.find((version) => version.id === session.assessmentVersionId)
+    : undefined;
+  const rubricVersion = session ? db.rubricVersions.find((version) => version.id === session.rubricVersionId) : undefined;
+  const criteria = assessmentVersion?.criteria ?? [];
+  const seededResults = session?.criterionResults ?? [];
+  const scores = useMemo(
+    () =>
+      criteria.map((criterion, index) => {
+        const existing = rawScores[index];
+        if (existing !== undefined) return existing;
+        const seeded = seededResults.find((result) => result.criterionId === criterion.id);
+        return seeded ? String(seeded.score) : "";
+      }),
+    [criteria, rawScores, seededResults],
+  );
+  if (!session || !assessmentVersion || !rubricVersion) {
+    return <NotFoundView title="Screening not found" description={`No screening ${screeningId} exists.`} backHref={`/students/${studentId}`} backLabel="Back to student" />;
+  }
+  const parsedScores = scores.map((raw) => parseScore(raw, assessmentVersion.maxCriterionScore));
+  const allValid = parsedScores.every((score) => score !== null);
+  const criterionResults: Array<CriterionResult> = allValid
+    ? criteria.map((criterion, index) => ({
+        criterionId: criterion.id,
+        label: criterion.label,
+        weight: criterion.weight,
+        score: parsedScores[index] as number,
+      }))
+    : [];
+  const overall = allValid ? computeOverallScore(assessmentVersion, criterionResults) : null;
+  const tier = overall !== null ? resolveTier(overall, rubricVersion) : null;
+  const recommendedDefinitionId = tier ? TIER_CURRICULUM_RECOMMENDATION[tier] : null;
+  const recommendedProgramme = recommendedDefinitionId
+    ? db.curriculumDefinitions.find((definition) => definition.id === recommendedDefinitionId)?.name ?? null
+    : null;
+
+  const setScore = (index: number, value: string) =>
+    setRawScores((current) => {
+      const next = [...current];
+      next[index] = value;
+      return next;
+    });
+
+  const publish = () => {
+    if (!allValid || overall === null) {
+      setError("Enter a valid score for every category before publishing.");
+      return;
+    }
+    try {
+      service.completeScreening(screeningId, scores, observation);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Publishing failed");
+      return;
+    }
+    router.push(`/students/${studentId}/screenings/${screeningId}`);
+  };
+
+  const student = db.students.find((item) => item.id === studentId);
+
+  return (
+    <>
+      <SessionHeader studentInitial={student?.initial ?? "?"} studentId={studentId} assessmentName={`Communication Assessment v${assessmentVersion.versionNumber}`} />
+      <ol className="stepper" aria-label="Screening progress">{steps.map((label, index) => <li className={`${index < step ? "is-complete" : ""} ${index === step ? "is-current" : ""}`} key={label}><span>{index < step ? "✓" : index + 1}</span><strong>{label}</strong></li>)}</ol>
+      {step === 0 ? (
+        <Panel title="Select assessment" eyebrow="Step 1 of 6"><div className="selection-grid"><button type="button" className="assessment-option is-selected" onClick={() => setStep(1)}><div className="option-check">✓</div><div><strong>Communication Assessment</strong><span>Baseline screening · {criteria.length} weighted categories · 1–{assessmentVersion.maxCriterionScore} scoring</span></div><StatusPill tone="teal">{`v${assessmentVersion.versionNumber} Published`}</StatusPill></button></div><div className="panel-footer-action"><Button variant="primary" onClick={() => setStep(1)}>Use this assessment <Icon glyph="→" /></Button></div></Panel>
+      ) : null}
+      {step === 1 ? (
+        <Panel title="Conduct assessment" eyebrow="Step 2 of 6"><div className="assessment-instructions"><div className="instruction-index">01</div><div><h3>Set up a quiet baseline session</h3><p>Use the same assessment version for all categories. Record what the student can do independently before offering prompts.</p><ul><li>Have five familiar objects available.</li><li>Allow up to 10 minutes per category.</li><li>Note prompts and observations as they occur.</li></ul></div></div><div className="session-fields"><label className="field"><span>Session teacher</span><input value={staffName(db, session.teacherId)} readOnly /></label></div><div className="panel-footer-action"><Button variant="primary" onClick={() => setStep(2)}>Start scoring <Icon glyph="→" /></Button></div></Panel>
+      ) : null}
+      {step === 2 ? (
+        <Panel title="Enter scores and observations" eyebrow="Step 3 of 6">
+          {error ? <p role="alert" className="table-secondary">{error}</p> : null}
+          <div className="score-entry-list">
+            {criteria.map((criterion, index) => {
+              const invalid = scores[index].trim() !== "" && parsedScores[index] === null;
+              return (
+                <div className="score-entry" key={criterion.id}>
+                  <div><strong>{criterion.label}</strong><span>{criterion.guidance}</span></div>
+                  <div className="score-input-wrap">
+                    <label><span className="sr-only">{`${criterion.label} score out of ${assessmentVersion.maxCriterionScore}`}</span><input type="number" min={0} max={assessmentVersion.maxCriterionScore} value={scores[index]} aria-invalid={invalid || undefined} onChange={(event) => setScore(index, event.target.value)} /></label>
+                    <span>/ {assessmentVersion.maxCriterionScore}</span>
+                  </div>
+                  <span className="weight">{Math.round(criterion.weight * 100)}%</span>
+                </div>
+              );
+            })}
+          </div>
+          <label className="field field-wide"><span>Teacher observations</span><textarea value={observation} onChange={(event) => setObservation(event.target.value)} rows={4} /></label>
+          <div className="panel-footer-action"><Button variant="primary" disabled={!allValid} onClick={() => setStep(3)}>Review calculated result <Icon glyph="→" /></Button>{!allValid ? <span className="helper-text">Every category needs a whole number between 0 and {assessmentVersion.maxCriterionScore}.</span> : null}</div>
+        </Panel>
+      ) : null}
+      {step === 3 ? (
+        <Panel title="Review calculated result" eyebrow="Step 4 of 6">
+          <div className="result-hero"><div><span>Overall score</span><strong>{overall ?? "—"}<small>/ 100</small></strong></div><div><span>Calculated tier</span><StatusPill tone="blue">{tier ? TIER_PROFILES[tier].label : "—"}</StatusPill><small>Placement tier calculated from weighted category scores</small></div></div>
+          <div className="score-list score-list-result">{criterionResults.map((result) => <ScoreBar key={result.criterionId} label={`${result.label} · ${Math.round(result.weight * 100)}%`} value={result.score} delta={`of ${assessmentVersion.maxCriterionScore}`} />)}</div>
+          <div className="observation-callout"><span className="overline">Teacher observations</span><p>{observation}</p></div>
+          <div className="panel-footer-action"><Button variant="secondary" onClick={() => setStep(2)}>Edit scores</Button><Button variant="primary" onClick={() => setStep(4)}>Review recommendation <Icon glyph="→" /></Button></div>
+        </Panel>
+      ) : null}
+      {step === 4 ? (
+        <Panel title="Curriculum recommendation" eyebrow="Step 5 of 6">
+          <div className="recommendation-layout"><div className="recommendation-score"><span>Result</span><strong>{overall}<small>/100</small></strong><StatusPill tone="blue">{tier ? TIER_PROFILES[tier].label : "—"}</StatusPill></div><div className="recommendation-copy"><span className="overline">Recommended programme</span><h3>{recommendedProgramme ?? "—"}</h3><p>The placement follows the shared tier-to-curriculum rule for the calculated result.</p><div className="why-recommended"><strong>Why this was recommended</strong><p>{`The weighted result falls within the ${tier ? TIER_PROFILES[tier].label : "—"} threshold of the pinned rubric v${rubricVersion.versionNumber}.`}</p></div></div></div>
+          <div className="panel-footer-action"><Button variant="secondary" onClick={() => setStep(3)}>Back to result</Button><Button variant="primary" onClick={() => setStep(5)}>Generate parent report <Icon glyph="→" /></Button></div>
+        </Panel>
+      ) : null}
+      {step === 5 ? (
+        <Panel title="Generate parent report" eyebrow="Step 6 of 6">
+          {error ? <p role="alert" className="table-secondary">{error}</p> : null}
+          <div className="report-preview-mini"><div className="report-mini-header"><div className="report-mini-mark">ET</div><div><strong>Screening Evaluation</strong><span>Draft snapshot · publishes as an immutable record</span></div><StatusPill tone="blue">Draft v1</StatusPill></div><div className="report-mini-score"><div><span>Overall score</span><strong>{overall} <small>/ 100</small></strong></div><div><span>Recommended programme</span><strong>{recommendedProgramme ?? "—"}</strong></div></div><div className="report-mini-grid">{criterionResults.map((result) => <ScoreBar key={result.criterionId} label={result.label} value={result.score} />)}</div><div className="report-mini-tier"><span>Calculated placement</span><strong>{tier ? TIER_PROFILES[tier].label : "—"}{recommendedProgramme ? ` · ${recommendedProgramme}` : ""}</strong></div></div>
+          <div className="panel-footer-action"><Button variant="primary" onClick={publish}>Publish and share report <Icon glyph="→" /></Button></div>
+        </Panel>
+      ) : null}
+      <div className="workflow-footer"><span>Draft screening · stored in this browser session</span><Link href={`/students/${studentId}`} className="button button-ghost button-compact">Exit workflow</Link></div>
+    </>
+  );
+}

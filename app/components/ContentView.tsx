@@ -1,3 +1,5 @@
+"use client";
+
 import { useState } from "react";
 import { PageHeader } from "./AppShell";
 import { Button, Icon, Panel, StatusPill } from "./ui";

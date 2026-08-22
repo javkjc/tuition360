@@ -1,0 +1,141 @@
+"use client";
+
+import Link from "next/link";
+import { enrolmentDetail, findStudent, staffName } from "../data/selectors";
+import { useEduTrackDatabase } from "../hooks/edu-track";
+import { BackButton, PageHeader } from "./AppShell";
+import { NotFoundView } from "./not-found-view";
+import { Icon, Panel, ProgressBar, StatusPill } from "./ui";
+
+const STATUS_TONES = {
+  recommended: "amber",
+  parent_accepted: "amber",
+  enrolled: "blue",
+  in_progress: "blue",
+  completed: "teal",
+  cancelled: "neutral",
+} as const;
+
+export function EnrolmentDetailView({ studentId, enrolmentId }: { studentId: string; enrolmentId: string }) {
+  const db = useEduTrackDatabase();
+  const student = findStudent(db, studentId);
+  const enrolment = db.enrolments.find((item) => item.id === enrolmentId);
+  if (!student || !enrolment || enrolment.studentId !== studentId) {
+    return (
+      <NotFoundView
+        title="Enrolment not found"
+        description={`No enrolment ${enrolmentId} exists for student ${studentId}.`}
+        backHref={`/students/${studentId}`}
+        backLabel="Back to student"
+      />
+    );
+  }
+  const detail = enrolmentDetail(db, enrolment);
+  const statusTone =
+    STATUS_TONES[detail.enrolment.status as keyof typeof STATUS_TONES] ?? "neutral";
+  const completedLessons = detail.lessons.filter((lesson) => lesson.status === "completed");
+
+  return (
+    <div className="page-stack">
+      <div className="back-row">
+        <BackButton label="Back to student" href={`/students/${studentId}`} />
+      </div>
+      <PageHeader
+        eyebrow="Enrolment"
+        title={detail.curriculumDefinition?.name ?? detail.curriculumVersion.id}
+        description={`${student.initial && `Student ${student.initial} · `}${detail.curriculumDefinition?.code ?? ""} · v${detail.curriculumVersion.versionNumber}`}
+      />
+      <div className="student-summary-strip">
+        <div className="summary-item">
+          <span>Status</span>
+          <strong>
+            <StatusPill tone={statusTone}>{detail.enrolment.status.replace("_", " ")}</StatusPill>
+          </strong>
+          <small>Assigned teacher · {staffName(db, detail.enrolment.teacherId)}</small>
+        </div>
+        <div className="summary-item">
+          <span>Progress</span>
+          <strong>{detail.progressPercent}%</strong>
+          <small>{completedLessons.length} of {detail.lessons.length} lessons completed</small>
+        </div>
+        <div className="summary-item">
+          <span>Start date</span>
+          <strong>{detail.enrolment.startDate ?? "Not started"}</strong>
+          <small>Expected completion · {detail.enrolment.expectedCompletionDate ?? "—"}</small>
+        </div>
+        {detail.enrolment.completedAt ? (
+          <div className="summary-item">
+            <span>Completed</span>
+            <strong>{detail.enrolment.completedAt.slice(0, 10)}</strong>
+            <small>Historical record preserved</small>
+          </div>
+        ) : null}
+      </div>
+      <Panel title="Lessons" eyebrow={`${detail.lessons.length} sessions`}>
+        <ProgressBar
+          value={detail.progressPercent}
+          label={`${completedLessons.length} of ${detail.lessons.length} lessons`}
+        />
+        <div className="curriculum-history">
+          {detail.lessons.map((lesson) => (
+            <Link
+              key={lesson.id}
+              href={`/students/${studentId}/enrolments/${enrolmentId}/lessons/${lesson.id}`}
+              className={`history-card ${lesson.status === "current" ? "is-current" : ""}`}
+            >
+              <div className="history-index">
+                {lesson.status === "completed" ? "✓" : lesson.status === "current" ? "●" : "○"}
+              </div>
+              <div>
+                <strong>{`Lesson ${lesson.lessonOrder}: ${lesson.title}`}</strong>
+                <span>
+                  {lesson.status === "completed" && lesson.conductedAt
+                    ? `Completed ${lesson.conductedAt.slice(0, 10)}`
+                    : lesson.status === "current"
+                      ? "Current lesson"
+                      : "Upcoming"}
+                </span>
+              </div>
+              <StatusPill tone={lesson.status === "completed" ? "teal" : lesson.status === "current" ? "blue" : "neutral"}>
+                {lesson.status}
+              </StatusPill>
+            </Link>
+          ))}
+          {detail.lessons.length === 0 ? (
+            <p className="table-secondary">No lesson sessions recorded yet.</p>
+          ) : null}
+        </div>
+      </Panel>
+      <Panel title="Reviews" eyebrow="Review points">
+        <div className="review-summary-grid">
+          {detail.reviews.map((review) => {
+            const session = review.sessionId
+              ? db.assessmentSessions.find((item) => item.id === review.sessionId)
+              : null;
+            return (
+              <Link
+                key={review.id}
+                href={`/students/${studentId}/reviews/${review.id}`}
+                className="review-row"
+              >
+                <div className={`review-icon ${review.status === "completed" ? "icon-teal" : "icon-blue"}`}>◫</div>
+                <div className="row-copy">
+                  <strong>{review.kind === "mid_review" ? "Mid Review" : "Final Review"}</strong>
+                  <span>
+                    {session?.overallScore != null
+                      ? `${session.overallScore} / 100`
+                      : `Due after lesson ${review.dueAfterLessonOrder}`}
+                  </span>
+                </div>
+                <Icon glyph="›" />
+              </Link>
+            );
+          })}
+          {detail.reviews.length === 0 ? (
+            <p className="table-secondary">No reviews scheduled for this enrolment.</p>
+          ) : null}
+        </div>
+      </Panel>
+    </div>
+  );
+}

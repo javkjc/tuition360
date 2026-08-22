@@ -19,6 +19,36 @@ npm run build
 
 This prototype does not use `wrangler.jsonc`.
 
+## Architecture
+
+The application is layered so that no UI code depends on a storage technology:
+
+```
+UI (app/components, app/*/page.tsx routes)
+  → Domain services (app/services/edu-track-service.ts — invariants, idempotency)
+    → Repository (app/data/repository.ts — lookups return null when missing)
+      → StorageAdapter (app/data/storage.ts)
+```
+
+- **Routing** — real file-system routes (`/dashboard`, `/students/[studentId]`,
+  `/students/[studentId]/enrolments/[enrolmentId]/lessons/[lessonId]`,
+  `/reports/[reportVersionId]`, `/parent/report/[token]`, …). Refresh,
+  Back/Forward, and deep links all work; there is no `useState` view switch.
+- **Domain model** — relational entities (`app/lib/domain/types.ts`): students,
+  guardians, staff, versioned assessment/rubric/curriculum definitions and
+  versions, enrolments, lesson sessions with planned-activity snapshots,
+  assessment sessions pinning exact content versions, immutable report
+  versions, report shares, parent decisions, and structured activity records.
+- **Versioning** — historical records reference exact published versions;
+  creating Rubric v2 / Curriculum v2 never mutates results or enrolments
+  pinned to v1. Report versions are frozen snapshots; corrections supersede.
+- **Persistence path** — the active adapter is `LocalSnapshotStorageAdapter`
+  (memory-speed reads, whole-database JSON snapshot write-through) chosen for
+  this milestone because the current hosting environment cannot bind D1. The
+  production target is Cloudflare D1: implement `StorageAdapter` against D1 +
+  Drizzle (`db/schema.ts`, `drizzle.config.ts` already scaffolded) and swap it
+  in `app/hooks/edu-track.tsx` — no UI or service changes required.
+
 ## Included Surface
 
 - dashboard, student list, Student 360, screening workflow, curriculum, lessons,

@@ -1,9 +1,9 @@
-import { randomToken, nextId, nowIso } from "../lib/domain/ids";
-import { buildCriterionResults, computeOverallScore, resolveTier } from "../lib/domain/scoring";
-import { TIER_CURRICULUM_RECOMMENDATION } from "../lib/domain/config";
-import { TIER_PROFILES, type PlacementTier, type ReportDisplayType, type ReportType } from "../lib/domain/types";
-import { EduTrackRepository } from "../data/repository";
-import type { EduTrackDatabase } from "../data/storage";
+import { randomToken, nextId, nowIso } from "../lib/domain/ids.ts";
+import { buildCriterionResults, computeOverallScore, resolveTier } from "../lib/domain/scoring.ts";
+import { TIER_CURRICULUM_RECOMMENDATION } from "../lib/domain/config.ts";
+import { TIER_PROFILES, type LessonSession, type PlacementTier, type ReportDisplayType, type ReportType } from "../lib/domain/types.ts";
+import { EduTrackRepository } from "../data/repository.ts";
+import type { EduTrackDatabase } from "../data/storage.ts";
 
 /** Typed domain failure — UI surfaces message; no silent fallbacks anywhere. */
 export class DomainError extends Error {

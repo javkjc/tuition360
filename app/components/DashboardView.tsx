@@ -1,3 +1,5 @@
+"use client";
+
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { ActivityRecord, Review, Student } from "../lib/domain/types";

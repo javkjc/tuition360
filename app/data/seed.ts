@@ -1,4 +1,4 @@
-import { DEFAULT_TIER_THRESHOLDS, DEFINITION_IDS } from "../lib/domain/config";
+import { DEFAULT_TIER_THRESHOLDS, DEFINITION_IDS } from "../lib/domain/config.ts";
 import type {
   ActivityRecord,
   AssessmentDefinition,

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import Script from "next/script";
+import { EduTrackProvider } from "./hooks/edu-track";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -32,13 +33,15 @@ export default function RootLayout({
       <body
         className={`${geistSans.variable} ${geistMono.variable} antialiased`}
       >
-        {process.env.NODE_ENV === "development" ? (
-          <>
-            <Script crossOrigin="anonymous" src="//unpkg.com/react-grab/dist/index.global.js" strategy="beforeInteractive" />
-            <Script crossOrigin="anonymous" src="//unpkg.com/react-scan/dist/auto.global.js" strategy="beforeInteractive" />
-          </>
-        ) : null}
-        {children}
+        <EduTrackProvider>
+          {process.env.NODE_ENV === "development" ? (
+            <>
+              <Script crossOrigin="anonymous" src="//unpkg.com/react-grab/dist/index.global.js" strategy="beforeInteractive" />
+              <Script crossOrigin="anonymous" src="//unpkg.com/react-scan/dist/auto.global.js" strategy="beforeInteractive" />
+            </>
+          ) : null}
+          {children}
+        </EduTrackProvider>
       </body>
     </html>
   );

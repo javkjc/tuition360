@@ -1,3 +1,5 @@
+"use client";
+
 import { PageHeader } from "./AppShell";
 import { isTimezoneId, timezoneOptions, type TimezoneId } from "../lib/timezone";
 import { Button, Icon, Panel, StatusPill } from "./ui";
