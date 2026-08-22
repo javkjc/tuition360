@@ -1,4 +1,4 @@
-import { AppShell } from "../../../../components/AppShell";
+import { AuthenticatedAppShell } from "../../../../components/AuthenticatedAppShell";
 import { ScreeningSessionView } from "../../../../components/ScreeningView";
 
 export default async function ScreeningSessionPage({
@@ -8,8 +8,8 @@ export default async function ScreeningSessionPage({
 }) {
   const { studentId, screeningId } = await params;
   return (
-    <AppShell>
+    <AuthenticatedAppShell returnTo={`/students/${studentId}/screenings/${screeningId}`}>
       <ScreeningSessionView studentId={studentId} screeningId={screeningId} />
-    </AppShell>
+    </AuthenticatedAppShell>
   );
 }

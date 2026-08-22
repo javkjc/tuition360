@@ -16,6 +16,15 @@ async function render(path = "/", requestHeaders = {}) {
   );
 }
 
+const ownerHeaders = {
+  "oai-authenticated-user-id": "test-owner",
+  "oai-authenticated-user-email": "jyejavier@hotmail.com",
+};
+
+async function renderWorkspace(path) {
+  return render(path, ownerHeaders);
+}
+
 test("the workspace root forwards to the dashboard route", async () => {
   const response = await render("/");
   assert.ok(
@@ -25,7 +34,7 @@ test("the workspace root forwards to the dashboard route", async () => {
 });
 
 test("dashboard renders derived workspace figures from seed records", async () => {
-  const response = await render("/dashboard");
+  const response = await renderWorkspace("/dashboard");
   assert.equal(response.status, 200);
   const html = await response.text();
   assert.match(html, /<title>EduTrack · Student journey operations<\/title>/i);
@@ -41,13 +50,13 @@ test("dashboard renders derived workspace figures from seed records", async () =
 });
 
 test("student list and student 360 render from relational records", async () => {
-  const students = await render("/students");
+  const students = await renderWorkspace("/students");
   assert.equal(students.status, 200);
   const studentsHtml = await students.text();
   assert.match(studentsHtml, /Students and current curriculum progress/);
   assert.match(studentsHtml, /STU-0001/);
 
-  const detail = await render("/students/STU-0001");
+  const detail = await renderWorkspace("/students/STU-0001");
   assert.equal(detail.status, 200);
   const detailHtml = await detail.text();
   assert.match(detailHtml, /Student J/);
@@ -55,7 +64,7 @@ test("student list and student 360 render from relational records", async () => 
 });
 
 test("unknown identifiers produce explicit not-found states — never another record", async () => {
-  const unknownStudent = await render("/students/STU-9999");
+  const unknownStudent = await renderWorkspace("/students/STU-9999");
   assert.equal(unknownStudent.status, 200);
   const unknownHtml = await unknownStudent.text();
   assert.match(unknownHtml, /Student not found/);
@@ -64,7 +73,7 @@ test("unknown identifiers produce explicit not-found states — never another re
 });
 
 test("deep-linked lesson sessions render for their owning enrolment", async () => {
-  const lesson = await render("/students/STU-0001/enrolments/ENR-j-2/lessons/ENR-j-2-LES-07");
+  const lesson = await renderWorkspace("/students/STU-0001/enrolments/ENR-j-2/lessons/ENR-j-2-LES-07");
   assert.equal(lesson.status, 200);
   const lessonHtml = await lesson.text();
   assert.match(lessonHtml, /Lesson 7/);
@@ -72,7 +81,7 @@ test("deep-linked lesson sessions render for their owning enrolment", async () =
 });
 
 test("a lesson requested under the wrong student is rejected, not substituted", async () => {
-  const wrong = await render("/students/STU-0002/enrolments/ENR-j-2/lessons/ENR-j-2-LES-07");
+  const wrong = await renderWorkspace("/students/STU-0002/enrolments/ENR-j-2/lessons/ENR-j-2-LES-07");
   assert.equal(wrong.status, 200);
   const html = await wrong.text();
   assert.match(html, /Lesson not found/);
@@ -80,7 +89,7 @@ test("a lesson requested under the wrong student is rejected, not substituted", 
 });
 
 test("enrolment pages render curriculum history with lessons and reviews", async () => {
-  const enrolment = await render("/students/STU-0001/enrolments/ENR-j-1");
+  const enrolment = await renderWorkspace("/students/STU-0001/enrolments/ENR-j-1");
   assert.equal(enrolment.status, 200);
   const html = await enrolment.text();
   assert.match(html, /Foundation Communication Programme/);
@@ -88,13 +97,13 @@ test("enrolment pages render curriculum history with lessons and reviews", async
 });
 
 test("report routes render frozen report versions and reject unknown ids", async () => {
-  const report = await render("/reports/RPV-j-scr-v1");
+  const report = await renderWorkspace("/reports/RPV-j-scr-v1");
   assert.equal(report.status, 200);
   const reportHtml = await report.text();
   assert.match(reportHtml, /Screening Evaluation/);
   assert.match(reportHtml, /Student J/);
 
-  const missing = await render("/reports/RPV-nope");
+  const missing = await renderWorkspace("/reports/RPV-nope");
   assert.equal(missing.status, 200);
   assert.match(await missing.text(), /Report not found/);
 });
@@ -115,9 +124,9 @@ test("parent share tokens render the standalone parent report; bad tokens are de
 });
 
 test("curriculum library deep links resolve published definitions", async () => {
-  const library = await render("/curriculum");
+  const library = await renderWorkspace("/curriculum");
   assert.equal(library.status, 200);
-  const definition = await render("/curriculum/CUR-fdp-b");
+  const definition = await renderWorkspace("/curriculum/CUR-fdp-b");
   assert.equal(definition.status, 200);
   const html = await definition.text();
   assert.match(html, /Foundation Development Programme/);
@@ -126,16 +135,13 @@ test("curriculum library deep links resolve published definitions", async () => 
 
 test("index routes for screenings, lessons, reviews, reports, content and administration render", async () => {
   for (const path of ["/screenings", "/lessons", "/reviews", "/reports", "/content"]) {
-    const response = await render(path);
+    const response = await renderWorkspace(path);
     assert.equal(response.status, 200, `${path} failed`);
     const html = await response.text();
     assert.doesNotMatch(html, /Your site is taking shape/i, `${path} rendered starter copy`);
   }
 
-  const administration = await render("/administration", {
-    "oai-authenticated-user-id": "test-owner",
-    "oai-authenticated-user-email": "jyejavier@hotmail.com",
-  });
+  const administration = await render("/administration", ownerHeaders);
   assert.equal(administration.status, 200, "/administration failed for the owner");
   assert.doesNotMatch(await administration.text(), /Your site is taking shape/i);
 });
@@ -146,4 +152,13 @@ test("administration rejects a different ChatGPT account", async () => {
     "oai-authenticated-user-email": "other@example.com",
   });
   assert.equal(response.status, 307);
+});
+
+test("a signed-in account without an active provision is denied the workspace", async () => {
+  const response = await render("/dashboard", {
+    "oai-authenticated-user-id": "test-other-user",
+    "oai-authenticated-user-email": "other@example.com",
+  });
+  assert.equal(response.status, 307);
+  assert.match(response.headers.get("location") ?? "", /access-denied/);
 });

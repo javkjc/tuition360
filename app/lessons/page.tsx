@@ -1,10 +1,10 @@
-import { AppShell } from "../components/AppShell";
+import { AuthenticatedAppShell } from "../components/AuthenticatedAppShell";
 import { LessonsView } from "../components/LessonsView";
 
 export default function LessonsPage() {
   return (
-    <AppShell>
+    <AuthenticatedAppShell returnTo="/lessons">
       <LessonsView />
-    </AppShell>
+    </AuthenticatedAppShell>
   );
 }

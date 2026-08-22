@@ -1,10 +1,10 @@
-import { AppShell } from "../components/AppShell";
+import { AuthenticatedAppShell } from "../components/AuthenticatedAppShell";
 import { CurriculumIndexView } from "../components/CurriculumView";
 
 export default function CurriculumPage() {
   return (
-    <AppShell>
+    <AuthenticatedAppShell returnTo="/curriculum">
       <CurriculumIndexView />
-    </AppShell>
+    </AuthenticatedAppShell>
   );
 }

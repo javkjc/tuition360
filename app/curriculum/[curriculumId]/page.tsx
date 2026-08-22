@@ -1,4 +1,4 @@
-import { AppShell } from "../../components/AppShell";
+import { AuthenticatedAppShell } from "../../components/AuthenticatedAppShell";
 import { CurriculumDetailView } from "../../components/CurriculumView";
 
 export default async function CurriculumDefinitionPage({
@@ -8,8 +8,8 @@ export default async function CurriculumDefinitionPage({
 }) {
   const { curriculumId } = await params;
   return (
-    <AppShell>
+    <AuthenticatedAppShell returnTo={`/curriculum/${curriculumId}`}>
       <CurriculumDetailView definitionId={curriculumId} />
-    </AppShell>
+    </AuthenticatedAppShell>
   );
 }

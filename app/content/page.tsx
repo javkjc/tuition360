@@ -1,10 +1,10 @@
-import { AppShell } from "../components/AppShell";
+import { AuthenticatedAppShell } from "../components/AuthenticatedAppShell";
 import { ContentView } from "../components/ContentView";
 
 export default function ContentPage() {
   return (
-    <AppShell>
+    <AuthenticatedAppShell returnTo="/content">
       <ContentView />
-    </AppShell>
+    </AuthenticatedAppShell>
   );
 }
