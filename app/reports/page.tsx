@@ -1,10 +1,10 @@
-import { AuthenticatedAppShell } from "../components/AuthenticatedAppShell";
+import { AppShell } from "../components/AppShell";
 import { ReportsIndexView } from "../components/ReportsView";
 
 export default function ReportsPage() {
   return (
-    <AuthenticatedAppShell returnTo="/reports">
+    <AppShell>
       <ReportsIndexView />
-    </AuthenticatedAppShell>
+    </AppShell>
   );
 }

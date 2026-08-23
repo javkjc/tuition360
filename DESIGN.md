@@ -225,5 +225,5 @@ All spacing derives from a base of 4px.
 
 | Item | Location | Why accepted | Owner / Exit |
 |------|----------|--------------|--------------|
-| Demo data is local in-memory state | app/lib/demoData.ts | Prototype must be explorable immediately without production auth or persistence | Replace with Sites storage when production architecture is approved |
+| Demo data is local in-memory state | app/data/seed.ts | Prototype must be explorable immediately without production auth or persistence | Replace with Cloudflare storage when production architecture is approved |
 | Parent preview is a simulated access boundary | app/page.tsx | Demonstrates the report journey without real email or OTP infrastructure | Add verified guardian access before production |

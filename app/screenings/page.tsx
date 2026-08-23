@@ -1,10 +1,10 @@
-import { AuthenticatedAppShell } from "../components/AuthenticatedAppShell";
+import { AppShell } from "../components/AppShell";
 import { ScreeningsIndexView } from "../components/ScreeningView";
 
 export default function ScreeningsPage() {
   return (
-    <AuthenticatedAppShell returnTo="/screenings">
+    <AppShell>
       <ScreeningsIndexView />
-    </AuthenticatedAppShell>
+    </AppShell>
   );
 }

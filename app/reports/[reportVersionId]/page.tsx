@@ -1,4 +1,4 @@
-import { AuthenticatedAppShell } from "../../components/AuthenticatedAppShell";
+import { AppShell } from "../../components/AppShell";
 import { ReportVersionDetailView } from "../../components/ReportsView";
 
 export default async function ReportVersionPage({
@@ -8,8 +8,8 @@ export default async function ReportVersionPage({
 }) {
   const { reportVersionId } = await params;
   return (
-    <AuthenticatedAppShell returnTo={`/reports/${reportVersionId}`}>
+    <AppShell>
       <ReportVersionDetailView reportVersionId={reportVersionId} />
-    </AuthenticatedAppShell>
+    </AppShell>
   );
 }

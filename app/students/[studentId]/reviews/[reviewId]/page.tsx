@@ -1,4 +1,4 @@
-import { AuthenticatedAppShell } from "../../../../components/AuthenticatedAppShell";
+import { AppShell } from "../../../../components/AppShell";
 import { ReviewDetailView } from "../../../../components/ReviewsView";
 
 export default async function ReviewPage({
@@ -8,8 +8,8 @@ export default async function ReviewPage({
 }) {
   const { studentId, reviewId } = await params;
   return (
-    <AuthenticatedAppShell returnTo={`/students/${studentId}/reviews/${reviewId}`}>
+    <AppShell>
       <ReviewDetailView studentId={studentId} reviewId={reviewId} />
-    </AuthenticatedAppShell>
+    </AppShell>
   );
 }

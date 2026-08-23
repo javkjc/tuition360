@@ -1,0 +1,6 @@
+{
+  "invocation": "browser.goto(https://zeren.app/administration); domSnapshot()",
+  "url": "https://zeren.app/administration",
+  "title": "Sign in required",
+  "dom": "- main:\n  - heading \"You’re almost in\" [level=1]\n  - paragraph: This site uses ChatGPT to securely sign you in\n  - link \"Continue with ChatGPT\":\n    - /url: https://zeren.app/signin-with-chatgpt?return_to=%2Fadministration\n    - text: Continue with ChatGPT\n  - text: You can review OpenAI's\n  - link \"Privacy Policy\":\n    - /url: https://openai.com/policies/privacy-policy"
+}

@@ -1,10 +1,10 @@
-import { AuthenticatedAppShell } from "../components/AuthenticatedAppShell";
+import { AppShell } from "../components/AppShell";
 import { DashboardClient } from "./DashboardClient";
 
 export default function DashboardPage() {
   return (
-    <AuthenticatedAppShell>
+    <AppShell>
       <DashboardClient />
-    </AuthenticatedAppShell>
+    </AppShell>
   );
 }

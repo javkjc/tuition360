@@ -1,4 +1,4 @@
-import { AuthenticatedAppShell } from "../../../../../../components/AuthenticatedAppShell";
+import { AppShell } from "../../../../../../components/AppShell";
 import { LessonSessionView } from "../../../../../../components/LessonView";
 
 export default async function LessonPage({
@@ -8,12 +8,12 @@ export default async function LessonPage({
 }) {
   const { studentId, enrolmentId, lessonId } = await params;
   return (
-    <AuthenticatedAppShell returnTo={`/students/${studentId}/enrolments/${enrolmentId}/lessons/${lessonId}`}>
+    <AppShell>
       <LessonSessionView
         studentId={studentId}
         enrolmentId={enrolmentId}
         lessonSessionId={lessonId}
       />
-    </AuthenticatedAppShell>
+    </AppShell>
   );
 }

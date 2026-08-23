@@ -16,13 +16,8 @@ async function render(path = "/", requestHeaders = {}) {
   );
 }
 
-const ownerHeaders = {
-  "oai-authenticated-user-id": "test-owner",
-  "oai-authenticated-user-email": "jyejavier@hotmail.com",
-};
-
 async function renderWorkspace(path) {
-  return render(path, ownerHeaders);
+  return render(path);
 }
 
 test("the workspace root forwards to the dashboard route", async () => {
@@ -141,24 +136,19 @@ test("index routes for screenings, lessons, reviews, reports, content and admini
     assert.doesNotMatch(html, /Your site is taking shape/i, `${path} rendered starter copy`);
   }
 
-  const administration = await render("/administration", ownerHeaders);
-  assert.equal(administration.status, 200, "/administration failed for the owner");
+  const administration = await render("/administration");
+  assert.equal(administration.status, 200, "/administration failed");
   assert.doesNotMatch(await administration.text(), /Your site is taking shape/i);
 });
 
-test("administration rejects a different ChatGPT account", async () => {
-  const response = await render("/administration", {
-    "oai-authenticated-user-id": "test-other-user",
-    "oai-authenticated-user-email": "other@example.com",
-  });
-  assert.equal(response.status, 307);
+test("administration renders without external identity headers", async () => {
+  const response = await render("/administration");
+  assert.equal(response.status, 200);
+  assert.doesNotMatch(await response.text(), /Your site is taking shape/i);
 });
 
-test("a signed-in account without an active provision is denied the workspace", async () => {
-  const response = await render("/dashboard", {
-    "oai-authenticated-user-id": "test-other-user",
-    "oai-authenticated-user-email": "other@example.com",
-  });
-  assert.equal(response.status, 307);
-  assert.match(response.headers.get("location") ?? "", /access-denied/);
+test("workspace routes remain anonymous-compatible", async () => {
+  const response = await render("/dashboard");
+  assert.equal(response.status, 200);
+  assert.match(await response.text(), /Welcome back, Ms\. Tan/);
 });

@@ -1,4 +1,4 @@
-import { AuthenticatedAppShell } from "../../components/AuthenticatedAppShell";
+import { AppShell } from "../../components/AppShell";
 import { Student360View } from "../../components/Student360View";
 
 export default async function StudentPage({
@@ -8,8 +8,8 @@ export default async function StudentPage({
 }) {
   const { studentId } = await params;
   return (
-    <AuthenticatedAppShell returnTo={`/students/${studentId}`}>
+    <AppShell>
       <Student360View studentId={studentId} />
-    </AuthenticatedAppShell>
+    </AppShell>
   );
 }

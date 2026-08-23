@@ -1,10 +1,10 @@
-import { AuthenticatedAppShell } from "../components/AuthenticatedAppShell";
+import { AppShell } from "../components/AppShell";
 import { ReviewsIndexView } from "../components/ReviewsView";
 
 export default function ReviewsPage() {
   return (
-    <AuthenticatedAppShell returnTo="/reviews">
+    <AppShell>
       <ReviewsIndexView />
-    </AuthenticatedAppShell>
+    </AppShell>
   );
 }

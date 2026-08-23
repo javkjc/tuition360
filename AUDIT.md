@@ -81,7 +81,7 @@ Legend: ✅ COMPLETE · 🟡 PARTIAL · 🔶 UI ONLY · ❌ NOT BUILT · ⛔ BLO
 | §44 | Reviews page | 🔶 | Table rows navigate correctly; chart real | Search input does nothing; type select sets state that filters nothing; due states static |
 | §45 | Routing | ❌ | `activeView` useState swap in `page.tsx` | Marked NOT BUILT per spec definition. No deep links, Back exits site, refresh resets |
 | §46 | Persistence | ❌ | All mutations in React state; only timezone hits localStorage | Marked NOT BUILT per spec definition |
-| §47 | Data layer | ❌ | `db/schema.ts` empty; D1/R2 bindings null in `.openai/hosting.json`; drizzle config unused; UI mutates client state directly | Declared-but-unused DB explicitly discounted by spec |
+| §47 | Data layer | ❌ | `db/schema.ts` empty; D1/R2 bindings not configured; drizzle config unused; UI mutates client state directly | Declared-but-unused DB explicitly discounted by spec |
 | §48 | Workflow integrity | 🟡 | Publish button swaps to pill (in-session dup guard); enrolment gated on acceptance | Final-review-before-enrolment possible (no gating); out-of-order lesson completion allowed; superseded report decidable; rescreening overwrites history |
 | §49 | Dashboard metrics | 🔶 | 2 derived, 3+ hardcoded | Counts don't move after actions except total/attention |
 | §50 | Dead controls | 🔶 | See section E | ~18 inert controls |
@@ -91,7 +91,7 @@ Legend: ✅ COMPLETE · 🟡 PARTIAL · 🔶 UI ONLY · ❌ NOT BUILT · ⛔ BLO
 | §54 | Duplicate actions | 🟡 | Lesson activity dedupe (HEAD); publish/decision buttons hide after use | Refresh resets guards; enrol re-click harmless-ish; Generate-report paths unguarded |
 | §55 | Privacy minimisation | 🟡 | Guardian contact shown as "On file · protected" in 360; notes excluded from parent report; no PII in URLs (no URLs exist) | Guardian emails/phones sit in client bundle data; demo emails fabricated |
 | §56 | Parent boundary (prototype) | 🟡 | Visually separate shell; footer literally says "demo preview represents the future parent access boundary" | Honest simulation; not security |
-| §57 | Cloudflare portability | 🟡 | Already vinext-on-Worker; D1/R2 declared in hosting config shape; auth isolated in helper module | Business logic lives in client components over in-memory arrays — migration = build real data layer; framework target already correct |
+| §57 | Cloudflare portability | 🟡 | Already vinext-on-Worker; D1/R2 remain unconfigured; auth isolated from the demo surface | Business logic lives in client components over in-memory arrays — migration = build real data layer; framework target already correct |
 | §58 | Authentication | ❌ | `chatgpt-auth.ts` (90 lines) imported by zero routes; no `headers()` usage | Dead scaffolding; README documents behaviour that doesn't execute |
 | §59 | Future staff access (CF Access) | 🟡 | vinext/Worker target compatible; roles would need introducing | No redesign blocker beyond missing data layer |
 | §60 | Future parent access model | 🟡 | ReportRecord/Guardian fields exist conceptually | Needs real share entities, tokens, guardian verification — all unbuilt |
@@ -249,7 +249,7 @@ Current suite (HEAD):
 
 ### P2 — Production hardening
 
-Real authentication (SIWC already scaffolded) · server-side authorization per role/student/report · D1 + Drizzle migrations replacing localStorage · R2 for take-home/resource assets · error boundaries + not-found routes · typed activity-event log with real timestamps · backup/UAT/deployment configuration · security review.
+Real authentication · server-side authorization per role/student/report · D1 + Drizzle migrations replacing localStorage · R2 for take-home/resource assets · error boundaries + not-found routes · typed activity-event log with real timestamps · backup/UAT/deployment configuration · security review.
 
 ### P3 — Polish / optimisation
 

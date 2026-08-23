@@ -8,7 +8,7 @@ export default function AccessDeniedPage() {
         </div>
         <div className="overline">Access restricted</div>
         <h1 id="access-denied-title">Your account is not provisioned</h1>
-        <p>Ask the EduTrack administrator to add your ChatGPT email address before opening the teacher workspace.</p>
+        <p>Your account does not currently have access to this workspace.</p>
       </section>
     </main>
   );

@@ -1,0 +1,9 @@
+Invocation: rtk node --test tests/rendered-html.test.mjs
+Result: 12 tests passed, 0 failed, 0 skipped.
+
+Relevant cases:
+- index routes include /administration with oai-authenticated-user-id=test-owner and oai-authenticated-user-email=jyejavier@hotmail.com: status 200.
+- /administration with oai-authenticated-user-id=test-other-user and oai-authenticated-user-email=other@example.com: status 307.
+
+Invocation: rtk node --experimental-transform-types --test tests/domain.test.mjs tests/timezone.test.mjs
+Result: 19 tests passed, 0 failed, 0 skipped.
