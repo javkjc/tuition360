@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { useEduTrackDatabase } from "../hooks/edu-track";
-import { PageHeader } from "./AppShell";
+import { ContextualNavigation, PageHeader } from "./AppShell";
 import { NotFoundView } from "./not-found-view";
 import { Button, Icon, Panel, ScoreBar, StatusPill } from "./ui";
 
@@ -84,6 +84,11 @@ export function ReportVersionDetailView({ reportVersionId }: { reportVersionId: 
 
   return (
     <div className="page-stack">
+      <ContextualNavigation
+        items={[{ label: "Reports", href: "/reports" }, { label: report.displayType }]}
+        backHref="/reports"
+        backLabel="Back to reports"
+      />
       <PageHeader
         eyebrow="Workspace / Reports"
         title={`${report.displayType} · Student ${student.initial}`}

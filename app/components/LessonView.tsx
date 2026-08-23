@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useEduTrackDatabase, useEduTrackService } from "../hooks/edu-track";
-import { BackButton, PageHeader } from "./AppShell";
+import { ContextualNavigation, PageHeader } from "./AppShell";
 import { NotFoundView } from "./not-found-view";
 import { Button, Icon, Panel, StatusPill } from "./ui";
 
@@ -42,6 +42,7 @@ export function LessonSessionView({ studentId, enrolmentId, lessonSessionId }: {
       initial={db.students.find((item) => item.id === studentId)?.initial ?? "?"}
       programmeName={definition?.name ?? "Curriculum"}
       programmeCode={definition?.code ?? ""}
+      studentId={studentId}
       versionNumber={version?.versionNumber ?? null}
       totalLessons={db.lessonSessions.filter((item) => item.enrolmentId === enrolmentId).length}
       title={session.title}
@@ -76,6 +77,7 @@ function LessonSessionBody({
   initial,
   programmeName,
   programmeCode,
+  studentId,
   versionNumber,
   totalLessons,
   title,
@@ -95,6 +97,7 @@ function LessonSessionBody({
   initial: string;
   programmeName: string;
   programmeCode: string;
+  studentId: string;
   versionNumber: number | null;
   totalLessons: number;
   title: string;
@@ -123,7 +126,16 @@ function LessonSessionBody({
 
   return (
     <div className="page-stack">
-      <div className="back-row"><BackButton label="Back to enrolment" href={backHref} /></div>
+      <ContextualNavigation
+        items={[
+          { label: "Students", href: "/students" },
+          { label: `Student ${initial}`, href: `/students/${studentId}` },
+          { label: programmeName, href: backHref },
+          { label: `Lesson ${lessonOrder}` },
+        ]}
+        backHref={backHref}
+        backLabel="Back to curriculum"
+      />
       <PageHeader eyebrow={`${programmeCode} / Lesson ${lessonOrder} of ${totalLessons}`} title={`Lesson ${lessonOrder}: ${title}`} description={`Student ${initial} · ${programmeName}`} action={<Button variant="primary" onClick={complete}>{isCompleted ? "Save changes" : "Complete lesson"} <Icon glyph="✓" /></Button>} />
       <div className="lesson-meta-strip"><div><span>Lesson status</span><StatusPill tone={isCompleted ? "teal" : "blue"}>{isCompleted ? "Completed" : "In progress"}</StatusPill></div><div><span>Pinned curriculum</span><strong>{versionNumber ? `v${versionNumber}` : "—"}</strong></div></div>
       <div className="lesson-grid">

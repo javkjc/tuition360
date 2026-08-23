@@ -8,7 +8,7 @@ import { TIER_PROFILES } from "../lib/domain/types";
 import { computeOverallScore, parseScore, resolveTier } from "../lib/domain/scoring";
 import { completedScreening, curriculumLabelFor } from "../data/selectors";
 import { useEduTrackDatabase, useEduTrackService } from "../hooks/edu-track";
-import { PageHeader } from "./AppShell";
+import { ContextualNavigation, PageHeader } from "./AppShell";
 import { NotFoundView } from "./not-found-view";
 import { Button, Icon, Panel, ScoreBar, StatusPill } from "./ui";
 
@@ -125,7 +125,16 @@ export function ReviewDetailView({ studentId, reviewId }: { studentId: string; r
 
   return (
     <div className="page-stack">
-      <PageHeader eyebrow="Workspace / Reviews" title={`${REVIEW_KIND_LABELS[review.kind]} · Student ${student.initial}`} description={`${curriculumLabelFor(db, review.enrolmentId)} · due after lesson ${review.dueAfterLessonOrder}`} action={<Link href={`/students/${studentId}`} className="button button-secondary"><Icon glyph="←" /> Student 360</Link>} />
+      <ContextualNavigation
+        items={[
+          { label: "Students", href: "/students" },
+          { label: `Student ${student.initial}`, href: `/students/${studentId}` },
+          { label: REVIEW_KIND_LABELS[review.kind] },
+        ]}
+        backHref={`/students/${studentId}`}
+        backLabel="Back to student"
+      />
+      <PageHeader eyebrow="Workspace / Reviews" title={`${REVIEW_KIND_LABELS[review.kind]} · Student ${student.initial}`} description={`${curriculumLabelFor(db, review.enrolmentId)} · due after lesson ${review.dueAfterLessonOrder}`} />
       {error ? <p role="alert" className="table-secondary">{error}</p> : null}
       <Panel title="Progress comparison" eyebrow={review.status === "completed" ? "Completed review" : "Pending review"}>
         <div className="comparison-grid">

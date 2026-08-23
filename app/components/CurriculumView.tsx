@@ -5,7 +5,7 @@ import { useMemo, useState } from "react";
 import type { CurriculumDefinition, CurriculumVersion, LessonTemplate } from "../lib/domain/types";
 import { useEduTrackDatabase } from "../hooks/edu-track";
 import { NotFoundView } from "./not-found-view";
-import { PageHeader } from "./AppShell";
+import { ContextualNavigation, PageHeader } from "./AppShell";
 import { Icon, Panel, StatusPill } from "./ui";
 
 export function CurriculumIndexView() {
@@ -90,6 +90,11 @@ export function CurriculumDetailView({ definitionId, embedded = false }: { defin
   }
   return (
     <div className="page-stack">
+      <ContextualNavigation
+        items={[{ label: "Curriculum", href: "/curriculum" }, { label: detail.definition.name }]}
+        backHref="/curriculum"
+        backLabel="Back to curriculum"
+      />
       <PageHeader
         eyebrow="Content / Curriculum"
         title={detail.definition.name}

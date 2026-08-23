@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { Button } from "./ui";
 
 /**
  * Explicit not-found state. Replaces the old `find(...) ?? otherRecord`
@@ -17,9 +16,7 @@ export function NotFoundView({ title, description, backHref, backLabel }: {
         <div className="empty-mark">—</div>
         <h1>{title}</h1>
         <p>{description}</p>
-        <Link href={backHref} passHref legacyBehavior>
-          <Button variant="secondary">{backLabel}</Button>
-        </Link>
+        <Link href={backHref} className="button button-secondary">{backLabel}</Link>
       </div>
     </div>
   );

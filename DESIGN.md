@@ -111,6 +111,13 @@ All spacing derives from a base of 4px.
 - Motion: 220ms transform/opacity for drawer and scrim; disabled under reduced motion.
 - Layout: drawer overlays the shell; only `main` owns vertical scrolling.
 
+### Contextual Navigation
+- Structure: breadcrumb trail of real parent links plus one deterministic back link above detail-page headers.
+- Variants: full desktop hierarchy and compact mobile hierarchy showing the immediate parent and current page.
+- States: default, hover, focus-visible, current page.
+- Accessibility: semantic breadcrumb navigation, `aria-current="page"`, visible keyboard focus, and no router-history-only fallback.
+- Layout: inline on desktop; wraps into a compact stacked affordance on narrow screens.
+
 ### Button
 - Structure: semantic `button` with optional icon and label.
 - Variants: primary, secondary, ghost, danger, compact.

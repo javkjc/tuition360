@@ -19,7 +19,7 @@ import {
   studentActivities,
 } from "../data/selectors";
 import { useEduTrackDatabase, useEduTrackService } from "../hooks/edu-track";
-import { BackButton, PageHeader } from "./AppShell";
+import { ContextualNavigation, PageHeader } from "./AppShell";
 import { NotFoundView } from "./not-found-view";
 import { Button, Icon, Panel, ProgressBar, ScoreBar, StatusPill } from "./ui";
 
@@ -87,7 +87,11 @@ export function Student360View({ studentId }: { studentId: string }) {
 
   return (
     <div className="page-stack">
-      <div className="back-row"><BackButton label="Back to students" href="/students" /></div>
+      <ContextualNavigation
+        items={[{ label: "Students", href: "/students" }, { label: `Student ${student.initial}` }]}
+        backHref="/students"
+        backLabel="Back to students"
+      />
       <PageHeader
         eyebrow="Student 360"
         title={`Student ${student.initial}`}

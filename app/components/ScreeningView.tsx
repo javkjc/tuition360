@@ -9,7 +9,7 @@ import { TIER_CURRICULUM_RECOMMENDATION } from "../lib/domain/config";
 import { computeOverallScore, parseScore, resolveTier } from "../lib/domain/scoring";
 import { completedScreening, draftScreening, staffName } from "../data/selectors";
 import { useEduTrackDatabase, useEduTrackService } from "../hooks/edu-track";
-import { PageHeader } from "./AppShell";
+import { ContextualNavigation, PageHeader } from "./AppShell";
 import { NotFoundView } from "./not-found-view";
 import { Button, Icon, Panel, ScoreBar, StatusPill } from "./ui";
 
@@ -109,11 +109,15 @@ export function ScreeningSessionView({ studentId, screeningId }: { studentId: st
 function SessionHeader({ studentInitial, studentId, assessmentName }: { studentInitial: string; studentId: string; assessmentName: string }) {
   return (
     <>
+      <ContextualNavigation
+        items={[{ label: "Students", href: "/students" }, { label: `Student ${studentInitial}`, href: `/students/${studentId}` }, { label: "Screening" }]}
+        backHref={`/students/${studentId}`}
+        backLabel="Back to student"
+      />
       <PageHeader
         eyebrow="Screening / Assessment workflow"
         title="Communication Assessment"
         description={`A structured screening record for Student ${studentInitial}. Historical versions are pinned per session.`}
-        action={<Link href={`/students/${studentId}`} className="button button-secondary"><Icon glyph="←" /> Student 360</Link>}
       />
       <div className="workflow-bar">
         <div className="workflow-context"><div className="avatar avatar-small">{studentInitial}</div><div><strong>Student {studentInitial}</strong><span>{studentId}</span></div></div>

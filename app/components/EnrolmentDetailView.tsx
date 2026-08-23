@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { enrolmentDetail, findStudent, staffName } from "../data/selectors";
 import { useEduTrackDatabase } from "../hooks/edu-track";
-import { BackButton, PageHeader } from "./AppShell";
+import { ContextualNavigation, PageHeader } from "./AppShell";
 import { NotFoundView } from "./not-found-view";
 import { Icon, Panel, ProgressBar, StatusPill } from "./ui";
 
@@ -37,9 +37,15 @@ export function EnrolmentDetailView({ studentId, enrolmentId }: { studentId: str
 
   return (
     <div className="page-stack">
-      <div className="back-row">
-        <BackButton label="Back to student" href={`/students/${studentId}`} />
-      </div>
+      <ContextualNavigation
+        items={[
+          { label: "Students", href: "/students" },
+          { label: `Student ${student.initial}`, href: `/students/${studentId}` },
+          { label: detail.curriculumDefinition?.name ?? detail.curriculumVersion.id },
+        ]}
+        backHref={`/students/${studentId}`}
+        backLabel="Back to student"
+      />
       <PageHeader
         eyebrow="Enrolment"
         title={detail.curriculumDefinition?.name ?? detail.curriculumVersion.id}

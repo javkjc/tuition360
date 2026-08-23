@@ -91,6 +91,27 @@ test("enrolment pages render curriculum history with lessons and reviews", async
   assert.match(html, /completed/);
 });
 
+test("detail routes expose contextual breadcrumbs and deterministic parent links", async () => {
+  const cases = [
+    ["/students/STU-0001", "/students", "Back to students"],
+    ["/students/STU-0001/screenings/SES-j-screening", "/students/STU-0001", "Back to student"],
+    ["/students/STU-0001/enrolments/ENR-j-2", "/students/STU-0001", "Back to student"],
+    ["/students/STU-0001/enrolments/ENR-j-2/lessons/ENR-j-2-LES-07", "/students/STU-0001/enrolments/ENR-j-2", "Back to curriculum"],
+    ["/students/STU-0001/reviews/REV-j-e1-mid", "/students/STU-0001", "Back to student"],
+    ["/reports/RPV-j-scr-v1", "/reports", "Back to reports"],
+    ["/curriculum/CUR-fdp-b", "/curriculum", "Back to curriculum"],
+  ];
+
+  for (const [path, backHref, backLabel] of cases) {
+    const response = await renderWorkspace(path);
+    assert.equal(response.status, 200, `${path} failed`);
+    const html = await response.text();
+    assert.match(html, /aria-label="Breadcrumb"/i, `${path} has no breadcrumb`);
+    assert.match(html, new RegExp(`href="${backHref.replaceAll("/", "\\/")}"`), `${path} has no parent link`);
+    assert.match(html, new RegExp(backLabel), `${path} has no contextual back action`);
+  }
+});
+
 test("report routes render frozen report versions and reject unknown ids", async () => {
   const report = await renderWorkspace("/reports/RPV-j-scr-v1");
   assert.equal(report.status, 200);

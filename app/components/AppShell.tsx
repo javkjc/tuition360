@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { Button, Icon } from "./ui";
+import { Icon } from "./ui";
 
 export interface NavLinkItem {
   href: string;
@@ -210,11 +210,51 @@ export function PageHeader({
   );
 }
 
-/** Deterministic back affordance: deep links always have a known parent. */
-export function BackButton({ label, href }: { label: string; href: string }) {
+export interface BreadcrumbItem {
+  label: string;
+  href?: string;
+}
+
+export function ContextualNavigation({
+  items,
+  backHref,
+  backLabel,
+}: {
+  items: BreadcrumbItem[];
+  backHref: string;
+  backLabel: string;
+}) {
+  const currentIndex = items.length - 1;
   return (
-    <Link href={href} passHref legacyBehavior>
-      <Button variant="ghost" size="compact"><Icon glyph="←" /> {label}</Button>
-    </Link>
+    <div className="detail-navigation">
+      <nav className="contextual-breadcrumbs" aria-label="Breadcrumb">
+        <ol>
+          {items.map((item, index) => {
+            const isCurrent = index === currentIndex;
+            const isMobileParent = index === currentIndex - 1;
+            return (
+              <li
+                key={`${item.label}-${item.href ?? "current"}`}
+                className={!isCurrent && !isMobileParent ? "contextual-breadcrumb-item-mobile-hidden" : undefined}
+              >
+                {index > 0 ? <span className={`contextual-breadcrumb-separator ${index === currentIndex - 1 ? "contextual-breadcrumb-separator-mobile-hidden" : ""}`} aria-hidden="true">/</span> : null}
+                {isCurrent ? (
+                  <span aria-current="page">{item.label}</span>
+                ) : item.href ? (
+                  <Link href={item.href}>{item.label}</Link>
+                ) : (
+                  <span>{item.label}</span>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+      </nav>
+      <BackButton label={backLabel} href={backHref} />
+    </div>
   );
+}
+
+export function BackButton({ label, href }: { label: string; href: string }) {
+  return <Link href={href} className="button button-ghost button-compact"><Icon glyph="←" /> {label}</Link>;
 }
