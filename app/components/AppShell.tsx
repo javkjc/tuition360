@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import { useEduTrackDatabase } from "../hooks/edu-track";
 import { Icon } from "./ui";
 
 export interface NavLinkItem {
@@ -39,20 +40,58 @@ const SEGMENT_LABELS: Record<string, string> = {
   parent: "Parent preview",
 };
 
-function breadcrumbForPath(pathname: string): string {
+function globalBreadcrumbsForPath(pathname: string, db: ReturnType<typeof useEduTrackDatabase>): BreadcrumbItem[] {
   const segments = pathname.split("/").filter(Boolean);
-  if (segments.length === 0) return "Dashboard";
-  const primary = SEGMENT_LABELS[segments[0]] ?? segments[0];
-  if (segments.length === 1) return primary;
-  return `${primary} · ${segments[segments.length - 1].replace(/^[A-Z]{3}-/, "").toUpperCase()}`;
+  const workspace: BreadcrumbItem = { label: "Workspace", href: "/dashboard" };
+  if (segments.length === 0 || segments[0] === "dashboard") return [workspace, { label: "Dashboard" }];
+
+  const primary = segments[0];
+  const primaryItem: BreadcrumbItem = { label: SEGMENT_LABELS[primary] ?? primary };
+  if (segments.length === 1) return [workspace, primaryItem];
+
+  if (primary === "students") {
+    const studentsItem = { label: "Students", href: "/students" };
+    const studentId = segments[1];
+    const student = db.students.find((item) => item.id === studentId);
+    const studentItem: BreadcrumbItem = { label: student ? `Student ${student.initial}` : "Student", href: `/students/${studentId}` };
+    if (segments.length === 2) return [workspace, studentsItem, { label: studentItem.label }];
+
+    const child = segments[2];
+    if (child === "screenings") return [workspace, studentsItem, studentItem, { label: "Screening" }];
+    if (child === "reviews") {
+      const review = db.reviews.find((item) => item.id === segments[3] && item.studentId === studentId);
+      return [workspace, studentsItem, studentItem, { label: review?.kind === "mid_review" ? "Mid Review" : "Final Review" }];
+    }
+    if (child === "enrolments") {
+      const enrolmentId = segments[3];
+      const enrolment = db.enrolments.find((item) => item.id === enrolmentId && item.studentId === studentId);
+      const version = enrolment ? db.curriculumVersions.find((item) => item.id === enrolment.curriculumVersionId) : undefined;
+      const definition = version ? db.curriculumDefinitions.find((item) => item.id === version.definitionId) : undefined;
+      const curriculumItem: BreadcrumbItem = { label: definition?.name ?? "Curriculum", href: `/students/${studentId}/enrolments/${enrolmentId}` };
+      if (segments.length === 4) return [workspace, studentsItem, studentItem, { label: curriculumItem.label }];
+      const lesson = db.lessonSessions.find((item) => item.id === segments[5] && item.enrolmentId === enrolmentId);
+      return [workspace, studentsItem, studentItem, curriculumItem, { label: lesson ? `Lesson ${lesson.lessonOrder}` : "Lesson" }];
+    }
+  }
+
+  if (primary === "reports") {
+    const report = db.reportVersions.find((item) => item.id === segments[1]);
+    return [workspace, { label: "Reports", href: "/reports" }, { label: report?.displayType ?? "Report" }];
+  }
+  if (primary === "curriculum") {
+    const definition = db.curriculumDefinitions.find((item) => item.id === segments[1]);
+    return [workspace, { label: "Curriculum", href: "/curriculum" }, { label: definition?.name ?? "Curriculum" }];
+  }
+
+  return [workspace, primaryItem, { label: segments[segments.length - 1] }];
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+  const db = useEduTrackDatabase();
   const isActive = (item: NavLinkItem) =>
     pathname === item.matchPrefix || pathname.startsWith(item.matchPrefix + "/");
-  const currentLabel =
-    WORKSPACE_NAV.find((item) => isActive(item))?.label ?? breadcrumbForPath(pathname);
+  const globalBreadcrumbs = globalBreadcrumbsForPath(pathname, db);
 
   const [isNavigationOpen, setIsNavigationOpen] = useState(false);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
@@ -175,7 +214,19 @@ export function AppShell({ children }: { children: ReactNode }) {
               <Icon glyph="☰" />
             </button>
             <div className="mobile-brand"><div className="brand-mark">ET</div><strong>EduTrack</strong></div>
-            <div className="breadcrumb"><span>Workspace</span><span className="breadcrumb-separator">/</span><strong>{currentLabel}</strong></div>
+            <nav className="breadcrumb" aria-label="Breadcrumb">
+              <ol>
+                {globalBreadcrumbs.map((item, index) => {
+                  const isCurrent = index === globalBreadcrumbs.length - 1;
+                  return (
+                    <li key={`${item.label}-${item.href ?? "current"}`}>
+                      {index > 0 ? <span className="breadcrumb-separator" aria-hidden="true">/</span> : null}
+                      {isCurrent ? <strong aria-current="page">{item.label}</strong> : <Link href={item.href ?? "/dashboard"}>{item.label}</Link>}
+                    </li>
+                  );
+                })}
+              </ol>
+            </nav>
           </div>
           <div className="topbar-actions">
             <Link href="/parent/report/share-token-m-scr" className="topbar-link"><Icon glyph="▱" /> Parent preview</Link>

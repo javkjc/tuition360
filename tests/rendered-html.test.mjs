@@ -39,6 +39,9 @@ test("dashboard renders derived workspace figures from seed records", async () =
   assert.match(html, /GMT[+]8 Singapore/);
   assert.match(html, /Ready to continue/);
   assert.match(html, /Student (<!-- -->)?J/);
+  assert.match(html, /class="breadcrumb"[^>]*aria-label="Breadcrumb"/);
+  assert.match(html, /class="breadcrumb"[\s\S]*?href="\/dashboard"[\s\S]*?Workspace/);
+  assert.match(html, /aria-current="page">Dashboard/);
   assert.doesNotMatch(html, /Your site is taking shape|codex-preview|Building your site/i);
   assert.match(html, /href="\/students"/);
   assert.match(html, /Parent preview/);
@@ -56,6 +59,8 @@ test("student list and student 360 render from relational records", async () => 
   const detailHtml = await detail.text();
   assert.match(detailHtml, /Student J/);
   assert.match(detailHtml, /Foundation Development Programme/);
+  assert.match(detailHtml, /class="breadcrumb"[\s\S]*?href="\/dashboard"[\s\S]*?Workspace[\s\S]*?href="\/students"[\s\S]*?Students/);
+  assert.match(detailHtml, /aria-current="page">Student (<!-- -->)?J/);
 });
 
 test("unknown identifiers produce explicit not-found states — never another record", async () => {
