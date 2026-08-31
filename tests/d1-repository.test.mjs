@@ -1,0 +1,189 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import test from "node:test";
+import { extractTuition360Resource } from "../app/data/api-contract.ts";
+import { buildSeedDatabase } from "../app/data/seed.ts";
+import { D1EduTrackRepository } from "../worker/repositories/d1-edutrack-repository.ts";
+
+const tables = new Map();
+const revisions = new Map();
+
+function tableFor(sql) {
+  return sql.match(/tuition360_[a-z_]+/)?.[0] ?? "";
+}
+
+const database = {
+  prepare(sql) {
+    return {
+      bind(...values) {
+        return {
+          async all() {
+            if (sql.includes("FROM tuition360_resource_revisions")) return { results: [...revisions].map(([resource_key, revision]) => ({ resource_key, revision })) };
+            if (sql.includes("SELECT id, token_hash")) return { results: [] };
+            const rows = tables.get(tableFor(sql)) ?? new Map();
+            return { results: [...rows.values()] };
+          },
+          async first() {
+            if (sql.includes("FROM tuition360_resource_revisions")) {
+              const revision = revisions.get(values[0]);
+              return revision === undefined ? null : { revision };
+            }
+            if (sql.includes("FROM tuition360_parent_report_access")) {
+              const rows = tables.get("tuition360_parent_report_access") ?? new Map();
+              const row = [...rows.values()].find((candidate) => candidate.token_hash === values[0]);
+              return row ? {
+                report_version_id: row.report_version_id,
+                student_id: row.student_id,
+                guardian_id: row.guardian_id,
+                expires_at: row.expires_at,
+                status: row.status,
+              } : null;
+            }
+            if (sql.includes("SELECT payload FROM tuition360_")) {
+              const table = tableFor(sql);
+              const rows = tables.get(table) ?? new Map();
+              if (sql.includes("tuition360_parent_decisions")) {
+                const decision = [...rows.values()].find((candidate) => candidate.report_version_id === values[0] && candidate.student_id === values[1] && candidate.guardian_id === values[2]);
+                return decision ?? null;
+              }
+              const row = rows.get(values[0]);
+              if (!row) return null;
+              if (sql.includes("tuition360_report_versions") || sql.includes("tuition360_guardians")) {
+                if (values[1] !== row.student_id) return null;
+              }
+              return row;
+            }
+            return null;
+          },
+          async run() {
+            const table = tableFor(sql);
+            if (sql.startsWith("DELETE FROM")) {
+              tables.set(table, new Map());
+              return { success: true, meta: { changes: 1 } };
+            }
+            if (sql.includes("SELECT NULL, NULL, NULL")) return { success: true, meta: { changes: 0 } };
+            if (sql.includes("INSERT INTO tuition360_resource_revisions")) {
+              revisions.set(values[0], values[1]);
+              return { success: true, meta: { changes: 1 } };
+            }
+            if (sql.includes("INSERT INTO tuition360_student_guardians") || sql.includes("INSERT INTO tuition360_screening_results")) {
+              return { success: true, meta: { changes: 1 } };
+            }
+            if (sql.startsWith("UPDATE tuition360_parent_report_access")) {
+              const rows = tables.get("tuition360_parent_report_access") ?? new Map();
+              const row = [...rows.values()].find((candidate) => candidate.token_hash === values[1]);
+              if (row) {
+                row.status = "viewed";
+                row.payload = JSON.stringify({ ...JSON.parse(row.payload), status: "viewed" });
+              }
+              return { success: true, meta: { changes: row ? 1 : 0 } };
+            }
+            if (sql.startsWith("UPDATE tuition360_enrolments")) {
+              const enrolments = tables.get("tuition360_enrolments") ?? new Map();
+              const versions = tables.get("tuition360_curriculum_versions") ?? new Map();
+              const definitionId = values[2];
+              let changes = 0;
+              for (const row of enrolments.values()) {
+                if (row.student_id !== values[1] || row.status !== "recommended") continue;
+                const version = versions.get(row.curriculum_version_id);
+                if (version?.definition_id !== definitionId) continue;
+                row.status = "parent_accepted";
+                row.payload = JSON.stringify({ ...JSON.parse(row.payload), status: "parent_accepted" });
+                changes += 1;
+              }
+              return { success: true, meta: { changes } };
+            }
+            if (sql.startsWith("INSERT INTO tuition360_")) {
+              const rows = tables.get(table) ?? new Map();
+              const payload = values[20];
+              const entity = JSON.parse(payload);
+              rows.set(values[0], {
+                payload,
+                token_hash: values[18],
+                report_version_id: values[11] ?? entity.reportVersionId,
+                student_id: values[2] ?? entity.studentId,
+                guardian_id: values[3] ?? entity.guardianId,
+                status: values[15] ?? entity.status,
+                expires_at: values[19] ?? entity.expiresAt,
+                curriculum_version_id: values[6] ?? entity.curriculumVersionId,
+                definition_id: values[5] ?? entity.definitionId,
+              });
+              tables.set(table, rows);
+            }
+            return { success: true, meta: { changes: 1 } };
+          },
+        };
+      },
+      async run() {
+        return this.bind().run();
+      },
+      async all() {
+        return this.bind().all();
+      },
+    };
+  },
+  async batch(statements) {
+    const results = [];
+    for (const statement of statements) results.push(await statement.run());
+    return results;
+  },
+};
+
+test("normalized D1 repository round-trips student relationships and pinned domain records", async () => {
+  const seed = buildSeedDatabase();
+  const repository = new D1EduTrackRepository(database);
+  await repository.replaceResource(extractTuition360Resource(seed, "students"), 0);
+  await repository.replaceResource(extractTuition360Resource(seed, "curricula"), 0);
+  await repository.replaceResource(extractTuition360Resource(seed, "enrolments"), 0);
+  await repository.replaceResource(extractTuition360Resource(seed, "screenings"), 0);
+  await repository.replaceResource(extractTuition360Resource(seed, "reports"), 0);
+  const parentShare = tables.get("tuition360_parent_report_access").get("SHR-m-scr");
+  parentShare.token_hash = createHash("sha256").update("share-token-m-scr").digest("hex");
+  const loaded = await repository.load();
+  assert.equal(loaded.students.length, seed.students.length);
+  assert.equal(loaded.guardians[0].studentId, loaded.students[0].id);
+  assert.equal(loaded.enrolments.find((item) => item.id === "ENR-m-1").curriculumVersionId, "CV-fdp-b-v2");
+  assert.equal(loaded.assessmentSessions.find((item) => item.id === "SES-j-screening").rubricVersionId, "RUB-placement-v1");
+  assert.deepEqual(loaded.reportVersions.find((item) => item.id === "RPV-j-scr-v1").criterionBreakdown, seed.reportVersions.find((item) => item.id === "RPV-j-scr-v1").criterionBreakdown);
+
+  const parentDecision = await repository.recordParentDecision("share-token-m-scr", "accepted");
+  assert.equal(parentDecision?.decision?.decision, "accepted");
+  assert.equal((await repository.readResource("reports")).revision, 2);
+  assert.equal((await repository.readResource("enrolments")).revision, 2);
+  assert.equal((await repository.load()).enrolments.find((item) => item.id === "ENR-m-1").status, "parent_accepted");
+});
+
+test("resource revisions reject stale writes", async () => {
+  const seed = buildSeedDatabase();
+  const repository = new D1EduTrackRepository(database);
+  const result = await repository.replaceResource(extractTuition360Resource(seed, "students"), 0);
+  assert.equal(result, null);
+});
+
+test("normalized D1 repository rejects cross-student references and report snapshot edits", async () => {
+  const seed = buildSeedDatabase();
+  const repository = new D1EduTrackRepository(database);
+  const enrolments = await repository.readResource("enrolments");
+  const tamperedEnrolments = structuredClone(seed);
+  tamperedEnrolments.enrolments.find((item) => item.id === "ENR-m-1").curriculumVersionId = "CV-fcp-b-v2";
+  await assert.rejects(
+    repository.replaceResource(extractTuition360Resource(tamperedEnrolments, "enrolments"), enrolments.revision),
+    /Invalid Tuition360 domain transition/,
+  );
+
+  const reports = await repository.readResource("reports");
+  const tamperedReports = structuredClone(seed);
+  tamperedReports.reportVersions.find((item) => item.id === "RPV-j-scr-v1").criterionBreakdown = [];
+  await assert.rejects(
+    repository.replaceResource(extractTuition360Resource(tamperedReports, "reports"), reports.revision),
+    /Invalid Tuition360 domain transition/,
+  );
+
+  const screenings = await repository.readResource("screenings");
+  const tamperedScreenings = structuredClone(seed);
+  tamperedScreenings.assessmentSessions.find((item) => item.id === "SES-j-screening").criterionResults[0].score = 1;
+  await assert.rejects(
+    repository.replaceResource(extractTuition360Resource(tamperedScreenings, "screenings"), screenings.revision),
+    /Invalid Tuition360 domain transition/,
+  );
+});

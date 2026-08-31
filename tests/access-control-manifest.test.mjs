@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { TUITION360_ACCESS_CONTROL } from "../worker/integration/access-control/application-manifest.ts";
+import {
+  TUITION360_ACCESS_CONTROL,
+  TUITION360_APPLICATION_REGISTRATION,
+} from "../worker/integration/access-control/application-manifest.ts";
 
 test("Tuition360 application manifest exposes the required permission keys", () => {
-  const permissionKeys = TUITION360_ACCESS_CONTROL.permissions.map((permission) => permission.key);
+  const permissionKeys = TUITION360_APPLICATION_REGISTRATION.permissions.map((permission) => permission.key);
   assert.deepEqual(permissionKeys, [
     "dashboard.read",
     "students.read",
@@ -27,6 +30,16 @@ test("Tuition360 application manifest exposes the required permission keys", () 
     "parent_reports.manage",
     "administration.manage",
   ]);
+});
+
+test("the reusable registry supplies system permissions and validates default role references", () => {
+  const keys = new Set(TUITION360_ACCESS_CONTROL.permissions.map((permission) => permission.key));
+  assert.ok(keys.has("app.access"));
+  assert.ok(keys.has("users.manage"));
+  assert.ok(TUITION360_ACCESS_CONTROL.permissions.some((permission) => permission.source === "APPLICATION"));
+  for (const role of TUITION360_ACCESS_CONTROL.defaultRoles) {
+    for (const permission of role.permissions) assert.ok(keys.has(permission));
+  }
 });
 
 test("default roles are application-owned and preserve SUPER_ADMIN as a system concern", () => {

@@ -12,6 +12,8 @@ covers these behaviors before and after the mode retrofit.
   enrolments, sessions, or scores.
 - Published report versions are immutable snapshots of their results,
   breakdowns, summaries, recommendations, and version metadata.
+- Completed screening and review sessions preserve their scored results and
+  source assessment/rubric versions.
 - A correction creates a new report version and supersedes the previous one;
   it does not mutate published history.
 - Parent decisions are scoped to the exact report share, student, and guardian.
@@ -20,6 +22,10 @@ covers these behaviors before and after the mode retrofit.
 - Student journey records remain relational in the shared in-memory/D1
   aggregate shape: students, guardians, staff, content versions, enrolments,
   lessons, reviews, reports, shares, decisions, and activity records.
+- Normalized D1 writes validate references and reject removal or mutation of
+  historical curriculum, rubric, assessment, lesson, report, and audit records.
+- D1 resource writes use optimistic revisions so an older browser cannot
+  silently overwrite a newer state.
 
 The demo repository must conform to these same service contracts. It may reset
 its storage, but it may not bypass or redefine these rules.

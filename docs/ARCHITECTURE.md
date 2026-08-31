@@ -14,9 +14,10 @@ and adds explicit production and portfolio runtime boundaries.
 | Repository and selectors | Existing safe lookup boundary | KEEP, EXTEND |
 | Local snapshot storage | Existing browser/device persistence | KEEP for demo |
 | Worker image handling | Existing asset/image Worker path | KEEP |
-| Worker state API | New D1 JSON-envelope persistence seam | REFACTOR later into resource APIs |
-| D1 schema | Previously empty | REPLACE with the additive snapshot migration |
-| Auth/RBAC/admin/audit | No active implementation in this checkout | INTEGRATE reusable module, do not duplicate |
+| Worker resource APIs | Permission-scoped collection transport | KEEP, refine to command DTOs in T1 |
+| Worker `/api/state` | Transitional aggregate endpoint | RETIRE after caller verification |
+| D1 schema | Existing snapshot plus normalized additive migration | KEEP normalized path; snapshot remains transition knowledge |
+| Auth/RBAC/admin/audit | Sibling reusable module | INTEGRATE through package exports, do not duplicate |
 | Demo seed | Existing deterministic relational seed | KEEP, sanitize and label |
 | Wrangler route/account values | Included a live-looking legacy hostname | REMOVE and parameterize |
 
@@ -29,41 +30,38 @@ and adds explicit production and portfolio runtime boundaries.
             -> StorageAdapter
 
     demo         -> MemoryStorageAdapter + LocalSnapshotStorageAdapter + seed
-    production   -> RemoteStorageAdapter -> Worker /api/state -> D1
-                                       -> reusable auth/RBAC/audit adapter
+    production   -> RemoteStorageAdapter -> Worker resource APIs -> D1
+                                       -> reusable auth/RBAC/audit/security
 
 The UI does not import D1 bindings, Worker secrets, or Cloudflare Access. The
 production adapter uses the same repository and service contracts as demo. The
 demo adapter uses the same seed and service, and reset replaces the complete
 snapshot rather than implementing a second set of business rules.
 
-## Production persistence seam
+## Production persistence
 
-db/schema.ts and migrations/0001_edutrack_snapshots.sql define one D1 snapshot
-row with an integer revision and JSON payload. worker/state-api.ts validates the
-payload against the shared database shape and uses optimistic revision checks
-for writes. This is an incremental deployment seam for the existing relational
-domain model, not a claim that the final normalized D1 schema has been
-completed.
+`migrations/0002_tuition360_normalized.sql` and `worker/repositories/` provide
+the production D1 path. Domain collections are stored in normalized tables
+with explicit relationship columns, indexes, token hashes, a separate
+screening-result table, and per-resource revisions. The validated domain JSON
+payload remains in each row so existing service behavior is preserved while
+SQL stays localized to the Worker repository.
 
-The state endpoint currently returns 503 auth_module_not_integrated unless a
-reusable auth-module adapter is provided. This is deliberate fail-closed
-behavior: the Worker cannot expose all student state anonymously while the
-reusable module remains an unpublished sibling repository dependency.
+`/api/state` remains only as a deprecated compatibility path. It is protected
+by the reusable authorization adapter, applies same-origin checks to PUT, and
+has no current production caller. It is not used for new features.
 
 ## Auth/admin integration boundary
 
-The reusable module remains the owner of identity verification, ACTIVE-user
-enforcement, system roles, permission checks, audit inserts, request IDs,
-runtime logging, and security middleware. Tuition360 owns only the application
-manifest in worker/integration/access-control/application-manifest.ts.
+The reusable module is consumed as `@zeren/reusable-auth` and remains the owner
+of identity verification, ACTIVE-user enforcement, system roles, permission
+checks, audit inserts, request IDs, runtime logging, security middleware,
+admin APIs, and provisioning. Tuition360 owns only the application manifest
+and the narrow adapter in `worker/integration/access-control/route-guard.ts`.
 
-When the reusable module is packaged, the Worker should register that manifest,
-adapt requireActiveUser and requirePermission to
-Tuition360AuthModuleAdapter, and add protected application resource routes.
-Users, Roles, and Audit administration should then be exposed by the module's
-existing admin contracts rather than copied into Tuition360. See the deployment
-document for the required order.
+`/api/admin/*` delegates to the reusable admin handler. The application-specific
+sync route calls the reusable registry with the Tuition360 manifest. See
+`docs/AUTH_INTEGRATION.md` and `docs/API_PERMISSIONS.md`.
 
 ## Framework and routes
 
@@ -74,13 +72,12 @@ administration, access-denied, and parent report share routes.
 
 ## Safest migration sequence
 
-1. Package the reusable auth module without changing its SUPER_ADMIN semantics.
+1. Install the reusable package boundary and run its auth tests.
 2. Register the Tuition360 permission manifest and default roles.
-3. Wire request IDs, security middleware, ACTIVE-user checks, RBAC, audit, and
-   runtime logging around protected Worker/resource routes.
-4. Apply the D1 migration in a non-production environment and replace the
-   transitional aggregate endpoint with permission-scoped resource APIs.
-5. Run authenticated provision -> access -> revoke tests and domain regression
-   tests.
+3. Apply package-owned auth migrations and the normalized Tuition360 migration
+   in a non-production environment.
+4. Run authenticated provision -> access -> revoke tests and domain regression
+   tests against the resource APIs and parent-report boundary.
+5. Remove `/api/state` after confirming no external consumers remain.
 6. Create Cloudflare resources, set secrets, apply migrations, and deploy only
    as an explicitly authorized later operation.

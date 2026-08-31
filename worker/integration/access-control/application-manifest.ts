@@ -1,3 +1,9 @@
+import { registerAccessControl } from "@zeren/reusable-auth/auth";
+import type {
+  AccessControlManifest,
+  AccessControlRegistration,
+} from "@zeren/reusable-auth/auth";
+
 export type Tuition360ApplicationPermission = Readonly<{
   readonly key: string;
   readonly name: string;
@@ -24,7 +30,7 @@ const permission = (
   group: string,
 ): Tuition360ApplicationPermission => ({ key, name, description, group });
 
-export const TUITION360_ACCESS_CONTROL = {
+export const TUITION360_APPLICATION_REGISTRATION = {
   permissions: [
     permission("dashboard.read", "View dashboard", "View operational dashboard metrics and activity.", "Dashboard"),
     permission("students.read", "View students", "View student records and profiles.", "Students"),
@@ -70,4 +76,8 @@ export const TUITION360_ACCESS_CONTROL = {
       ],
     },
   ],
-} satisfies Tuition360AccessControlManifest;
+} satisfies AccessControlRegistration;
+
+export const TUITION360_ACCESS_CONTROL: AccessControlManifest = registerAccessControl(
+  TUITION360_APPLICATION_REGISTRATION,
+);

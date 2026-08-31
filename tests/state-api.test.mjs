@@ -58,7 +58,7 @@ test("authorized state API reads and writes the D1 snapshot with revision checks
 
   const payload = buildSeedDatabase();
   const saved = await handleStateRequest(
-    new Request("http://localhost/api/state", { method: "PUT", body: JSON.stringify({ expectedRevision: 0, payload }) }),
+    new Request("http://localhost/api/state", { method: "PUT", headers: { Origin: "http://localhost" }, body: JSON.stringify({ expectedRevision: 0, payload }) }),
     database,
     authModule,
   );
@@ -70,7 +70,7 @@ test("authorized state API reads and writes the D1 snapshot with revision checks
   assert.deepEqual((await loaded.json()).payload, payload);
 
   const stale = await handleStateRequest(
-    new Request("http://localhost/api/state", { method: "PUT", body: JSON.stringify({ expectedRevision: 0, payload }) }),
+    new Request("http://localhost/api/state", { method: "PUT", headers: { Origin: "http://localhost" }, body: JSON.stringify({ expectedRevision: 0, payload }) }),
     database,
     authModule,
   );

@@ -38,6 +38,7 @@ yarn-error.log*
 /.wrangler/
 /outputs/
 /work/
+/migrations/900*.sql
 
 .dev.vars*
 !.dev.vars.example

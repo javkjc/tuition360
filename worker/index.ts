@@ -1,52 +1,139 @@
-/** Cloudflare Worker entry point for the vinext-starter template. */
 import { handleImageOptimization, DEFAULT_DEVICE_SIZES, DEFAULT_IMAGE_SIZES } from "vinext/server/image-optimization";
 import handler from "vinext/server/app-router-entry";
+import { createRuntimeLogger } from "@zeren/reusable-auth/logging";
+import {
+  AccessIdentityProviderError,
+  AccessIdentityRequiredError,
+  AuthenticatedUserNotFoundError,
+  errorName,
+  InactiveUserError,
+} from "@zeren/reusable-auth/auth";
+import {
+  createAccessIdentityConfiguration,
+  requireActiveUser,
+  syncPermissionRegistry,
+} from "@zeren/reusable-auth/auth";
+import { CloudflareAccessProvisioner } from "@zeren/reusable-auth/access";
+import { handleAdminRequest } from "@zeren/reusable-auth/admin";
+import { recordApplicationAuditEvent } from "@zeren/reusable-auth/integration";
+import { withSecurityHeaders } from "@zeren/reusable-auth/security/headers";
+import { CrossOriginRequestError, assertSameOriginMutation } from "@zeren/reusable-auth/security/request-security";
+import { loadIntegrationConfig } from "@zeren/reusable-auth/integration";
 import { handleStateRequest } from "./state-api";
+import { handleResourceRequest } from "./resource-api";
+import { handleParentReport } from "./parent-report";
+import { authenticationFailure, createTuition360AuthModule } from "./integration/access-control/route-guard";
+import { TUITION360_RESOURCES, type Tuition360Resource } from "../app/data/api-contract";
+import { TUITION360_ACCESS_CONTROL } from "./integration/access-control/application-manifest";
 
-interface Env {
-  ASSETS: Fetcher;
-  DB?: D1Database;
-  IMAGES: {
-    input(stream: ReadableStream): {
-      transform(options: Record<string, unknown>): {
-        output(options: { format: string; quality: number }): Promise<{ response(): Response }>;
-      };
-    };
-  };
+function resourceFromPath(pathname: string): Tuition360Resource | null {
+  const segment = pathname.startsWith("/api/") ? pathname.slice(5) : "";
+  return TUITION360_RESOURCES.find((resource) => resource === segment) ?? null;
 }
 
-interface ExecutionContext {
-  waitUntil(promise: Promise<unknown>): void;
-  passThroughOnException(): void;
+function imageFormat(value: string): "image/jpeg" | "image/png" | "image/gif" | "image/webp" | "image/avif" | "rgb" | "rgba" {
+  switch (value) {
+    case "image/jpeg":
+    case "image/png":
+    case "image/gif":
+    case "image/webp":
+    case "image/avif":
+    case "rgb":
+    case "rgba":
+      return value;
+    default:
+      return "image/webp";
+  }
 }
 
-// Image security config. SVG sources with .svg extension auto-skip the
-// optimization endpoint on the client side (served directly, no proxy).
-// To route SVGs through the optimizer (with security headers), set
-// dangerouslyAllowSVG: true in next.config.js and uncomment below:
-// const imageConfig: ImageConfig = { dangerouslyAllowSVG: true };
+async function handleAccessControlSync(request: Request, env: Env): Promise<Response> {
+  if (request.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST" } });
+  if (!env.DB) return Response.json({ error: "production_storage_unavailable" }, { status: 503 });
+  const requestId = crypto.randomUUID();
+  try {
+    assertSameOriginMutation(request);
+    const actor = await requireActiveUser(
+      request,
+      {},
+      env.DB,
+      { ...createAccessIdentityConfiguration(env), requestId },
+    );
+    if (!actor.roles.includes("SUPER_ADMIN")) return Response.json({ error: "permission_denied" }, { status: 403 });
+    const result = await syncPermissionRegistry(env.DB, TUITION360_ACCESS_CONTROL);
+    await recordApplicationAuditEvent(env.DB, actor, {
+      action: "TUITION360_ACCESS_CONTROL_SYNC",
+      category: "APPLICATION",
+      outcome: "SUCCESS",
+      target: { type: "access_control", id: "tuition360" },
+      after: result,
+    }, { requestId });
+    return Response.json(result);
+  } catch (error: unknown) {
+    if (error instanceof CrossOriginRequestError) return Response.json({ error: "cross_origin_request" }, { status: 403 });
+    if (error instanceof AccessIdentityRequiredError || error instanceof AccessIdentityProviderError || error instanceof AuthenticatedUserNotFoundError || error instanceof InactiveUserError) {
+      return authenticationFailure(error);
+    }
+    createRuntimeLogger({ requestId }).error({
+      event: "tuition360.access_control_sync.failed",
+      fields: { errorName: errorName(error) },
+    });
+    return Response.json({ error: "access_control_sync_failed" }, { status: 500 });
+  }
+}
+
+async function handleApi(request: Request, env: Env): Promise<Response | null> {
+  const url = new URL(request.url);
+  if (url.pathname === "/api/admin/access-control/sync") return handleAccessControlSync(request, env);
+  if (url.pathname === "/api/admin" || url.pathname.startsWith("/api/admin/")) {
+    if (!env.DB) return Response.json({ error: "production_storage_unavailable" }, { status: 503 });
+    const requestId = crypto.randomUUID();
+    return handleAdminRequest(request, env.DB, {}, { ...createAccessIdentityConfiguration(env), requestId }, {
+      createAccessProvisioner: () => new CloudflareAccessProvisioner(env, fetch, requestId),
+      requestId,
+    });
+  }
+  if (url.pathname.startsWith("/api/parent/report/")) return handleParentReport(request, env.DB);
+  if (url.pathname === "/api/state") {
+    const response = await handleStateRequest(request, env.DB, createTuition360AuthModule(env));
+    const headers = new Headers(response.headers);
+    headers.set("Deprecation", "true");
+    headers.set("Sunset", "resource-api-migration");
+    return new Response(response.body, { status: response.status, headers });
+  }
+  const resource = resourceFromPath(url.pathname);
+  return resource === null ? null : handleResourceRequest(request, env, resource);
+}
 
 const worker = {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
-    const url = new URL(request.url);
+    const requestId = crypto.randomUUID();
+    try {
+      if (env.TUITION360_MODE === "production") loadIntegrationConfig(env);
+      const apiResponse = await handleApi(request, env);
+      if (apiResponse) return withSecurityHeaders(apiResponse, request);
 
-    if (url.pathname === "/api/state") {
-      return handleStateRequest(request, env.DB);
+      if (new URL(request.url).pathname === "/_vinext/image") {
+        const allowedWidths = [...DEFAULT_DEVICE_SIZES, ...DEFAULT_IMAGE_SIZES];
+        const response = await handleImageOptimization(request, {
+          fetchAsset: (path) => env.ASSETS.fetch(new Request(new URL(path, request.url))),
+          transformImage: async (body, { width, format, quality }) => {
+            const result = await env.IMAGES.input(body).transform(width > 0 ? { width } : {}).output({ format: imageFormat(format), quality });
+            return result.response();
+          },
+        }, allowedWidths);
+        return withSecurityHeaders(response, request);
+      }
+
+      return withSecurityHeaders(await handler.fetch(request, env, ctx), request);
+    } catch (error: unknown) {
+      createRuntimeLogger({ requestId }).error({
+        event: "tuition360.worker.failed",
+        fields: { errorName: errorName(error) },
+      });
+      return withSecurityHeaders(Response.json({ error: "internal_error" }, { status: 500 }), request);
     }
-
-    if (url.pathname === "/_vinext/image") {
-      const allowedWidths = [...DEFAULT_DEVICE_SIZES, ...DEFAULT_IMAGE_SIZES];
-      return handleImageOptimization(request, {
-        fetchAsset: (path) => env.ASSETS.fetch(new Request(new URL(path, request.url))),
-        transformImage: async (body, { width, format, quality }) => {
-          const result = await env.IMAGES.input(body).transform(width > 0 ? { width } : {}).output({ format, quality });
-          return result.response();
-        },
-      }, allowedWidths);
-    }
-
-    return handler.fetch(request, env, ctx);
   },
-};
+} satisfies ExportedHandler<Env>;
 
+export { worker };
 export default worker;

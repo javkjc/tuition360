@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { parseParentDecisionResponse, parseParentReportResponse, type ParentReportResponse } from "../data/parent-report-api";
 import { useEduTrackDatabase, useEduTrackService, useTuition360Mode } from "../hooks/edu-track";
 import { Button, Icon, Panel, ScoreBar, StatusPill } from "./ui";
 
@@ -10,18 +11,54 @@ export function ParentReportView({ token }: { token: string }) {
   const mode = useTuition360Mode();
   const [error, setError] = useState<string | null>(null);
   const [viewedAt, setViewedAt] = useState<string | null>(null);
+  const [parentReport, setParentReport] = useState<ParentReportResponse | null>(null);
+  const [parentReportLoading, setParentReportLoading] = useState(mode === "production");
 
-  const share = db.reportShares.find((item) => item.token === token);
-  const report = share ? db.reportVersions.find((item) => item.id === share.reportVersionId) : undefined;
-  const student = report ? db.students.find((item) => item.id === report.studentId) : undefined;
-  const guardian = share ? db.guardians.find((item) => item.id === share.guardianId) : null;
-  const decision = report ? db.parentDecisions.find((item) => item.reportVersionId === report.id) : undefined;
-  const recommendation = report?.recommendationCurriculumDefinitionId
-    ? db.curriculumDefinitions.find((definition) => definition.id === report.recommendationCurriculumDefinitionId)
+  const share = mode === "demo" ? db.reportShares.find((item) => item.token === token) : null;
+  const demoReport = share ? db.reportVersions.find((item) => item.id === share.reportVersionId) : undefined;
+  const report = mode === "production" ? parentReport?.report : demoReport;
+  const student = mode === "production"
+    ? parentReport?.student
+    : report ? db.students.find((item) => item.id === report.studentId) : undefined;
+  const guardian = mode === "production"
+    ? parentReport?.guardian ?? null
+    : share ? db.guardians.find((item) => item.id === share.guardianId) : null;
+  const decision = mode === "production"
+    ? parentReport?.decision
+    : report ? db.parentDecisions.find((item) => item.reportVersionId === report.id) : undefined;
+  const recommendation = mode === "production"
+    ? parentReport?.recommendation ?? null
+    : report?.recommendationCurriculumDefinitionId
+      ? db.curriculumDefinitions.find((definition) => definition.id === report.recommendationCurriculumDefinitionId)
+      : null;
+  const author = mode === "demo" && report && "authorTeacherId" in report
+    ? db.staffUsers.find((item) => item.id === report.authorTeacherId)
     : null;
-  const author = report ? db.staffUsers.find((item) => item.id === report.authorTeacherId) : null;
 
   useEffect(() => {
+    if (mode !== "production") return;
+    const controller = new AbortController();
+    void fetch(`/api/parent/report/${encodeURIComponent(token)}`, { signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) return null;
+        const value: unknown = await response.json();
+        return parseParentReportResponse(value);
+      })
+      .then((value) => {
+        setParentReport(value);
+        setParentReportLoading(false);
+        if (value) setViewedAt(new Date().toISOString());
+      })
+      .catch((cause: unknown) => {
+        if (cause instanceof DOMException && cause.name === "AbortError") return;
+        setParentReportLoading(false);
+        setError("This report link is invalid or no longer active.");
+      });
+    return () => controller.abort();
+  }, [mode, token]);
+
+  useEffect(() => {
+    if (mode === "production") return;
     let timer: number | undefined;
     try {
       service.markShareViewed(token);
@@ -32,9 +69,18 @@ export function ParentReportView({ token }: { token: string }) {
     return () => {
       if (timer !== undefined) window.clearTimeout(timer);
     };
-  }, [service, token]);
+  }, [mode, service, token]);
 
-  if (!share || !report || !student || share.status === "revoked" || share.status === "expired") {
+  if (mode === "production" && parentReportLoading) {
+    return (
+      <div className="parent-shell">
+        <header className="parent-header"><div className="parent-brand"><div className="brand-mark">T3</div><div><strong>Tuition360</strong><span>Portfolio Learning Studio</span></div></div></header>
+        <main className="parent-report"><div className="empty-state" role="status"><div className="empty-mark">—</div><h1>Loading report</h1><p>Checking this secure report link.</p></div></main>
+      </div>
+    );
+  }
+
+  if (!report || !student || (mode === "demo" && (!share || share.status === "revoked" || share.status === "expired"))) {
     return (
       <div className="parent-shell">
         <header className="parent-header"><div className="parent-brand"><div className="brand-mark">T3</div><div><strong>Tuition360</strong><span>Portfolio Learning Studio</span></div></div>{mode === "demo" ? <span className="portfolio-demo-label">Portfolio Demo — synthetic data</span> : null}</header>
@@ -49,9 +95,21 @@ export function ParentReportView({ token }: { token: string }) {
     );
   }
 
-  const recordDecision = (choice: "accepted" | "discussion_requested") => {
+  const recordDecision = async (choice: "accepted" | "discussion_requested") => {
     setError(null);
     try {
+      if (mode === "production") {
+        const response = await fetch(`/api/parent/report/${encodeURIComponent(token)}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ decision: choice }),
+        });
+        const value: unknown = await response.json();
+        const parsed = parseParentDecisionResponse(value);
+        if (!response.ok || !parsed) throw new Error("Could not record the decision");
+        setParentReport((current) => current ? { ...current, decision: parsed } : current);
+        return;
+      }
       service.recordParentDecision(report.id, choice);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not record the decision");

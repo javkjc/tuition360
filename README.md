@@ -37,15 +37,14 @@ The shared UI and domain service sit above a repository and storage interface:
         -> EduTrackRepository
           -> StorageAdapter
              -> Portfolio: deterministic local snapshot
-             -> Production: Worker /api/state -> D1 snapshot table
+             -> Production: permission-scoped Worker APIs -> normalized D1
 
 No screen selects a database technology. The service owns domain mutations and
 invariants; repositories own lookup and persistence boundaries. Production
-writes use optimistic snapshot revisions. The current D1 migration stores the
-existing relational domain aggregate as a validated JSON envelope so the
-working domain model can be deployed without prematurely rewriting it into
-unvalidated CRUD tables. A normalized D1 migration remains a documented review
-item.
+writes use optimistic per-resource revisions and normalized D1 repositories.
+The JSON payload retained in each normalized row preserves the validated
+aggregate shape while explicit relationship columns, indexes, token hashes,
+and screening-result rows provide queryable persistence boundaries.
 
 ## Existing product surface
 
@@ -66,19 +65,25 @@ The current route surface includes /dashboard, /students,
 
 ## Authentication and administration
 
-The checkout did not contain an active authentication/RBAC implementation.
-Historical auth/admin scaffolding was retired by the domain refactor, and the
-reusable module is not currently published as a package dependency. This
-retrofit does not copy it. Instead, Tuition360 provides:
+Tuition360 consumes the sibling reusable auth project through the local npm
+package boundary `@zeren/reusable-auth: file:../zeren-products`. The reusable
+module owns identity verification, ACTIVE-user enforcement, RBAC, system
+roles, SUPER_ADMIN semantics, Users/Roles/Audit administration, provisioning,
+audit persistence, runtime logging, request IDs, same-origin checks, and
+security headers. This retrofit does not copy or reimplement it. Tuition360
+provides only:
 
 - worker/integration/access-control/application-manifest.ts with the
   application permissions and default roles
 - worker/integration/access-control/route-guard.ts as the narrow adapter
   contract for the reusable module
-- a fail-closed production state endpoint until that adapter is wired
+- permission-scoped resource handlers behind that adapter
+- a deprecated, fail-closed `/api/state` compatibility endpoint with no current
+  production caller
 
-See docs/DEPLOYMENT.md for the exact integration sequence. The application
-manifest does not change SUPER_ADMIN semantics.
+See docs/AUTH_INTEGRATION.md and docs/API_PERMISSIONS.md for the integration
+boundary and route matrix. The application manifest does not change
+SUPER_ADMIN semantics.
 
 ## Commands
 
@@ -92,13 +97,15 @@ manifest does not change SUPER_ADMIN semantics.
 - npm run db:create: later create the named D1 database
 - npm run db:migrate: later apply D1 migrations remotely after authorization
 - npm run db:migrate:local: rehearse D1 migrations locally
-- npm run bootstrap-admin: intentionally blocked until auth packaging
+- npm run bootstrap-admin -- --email admin@example.com --name "Centre Admin" --database tuition360-production: delegates to the reusable workflow
 - npm run deploy: later production deployment command; not run here
 
 ## Documentation
 
 - docs/ARCHITECTURE.md
 - docs/DOMAIN_INVARIANTS.md
+- docs/AUTH_INTEGRATION.md
+- docs/API_PERMISSIONS.md
 - docs/PORTFOLIO_MODE.md
 - docs/DEPLOYMENT.md
 

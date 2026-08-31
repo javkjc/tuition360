@@ -1,5 +1,6 @@
 import { emptyDatabase, isEduTrackDatabase } from "../app/data/storage.ts";
 import { requireStateAuthorization, type Tuition360AuthModuleAdapter } from "./integration/access-control/route-guard.ts";
+import { assertSameOriginMutation } from "@zeren/reusable-auth/security/request-security";
 
 const SNAPSHOT_ID = "tuition360:default";
 
@@ -64,6 +65,14 @@ export async function handleStateRequest(
   if (!database) return Response.json({ error: "production_storage_unavailable" }, { status: 503 });
   if (request.method === "GET") return Response.json(await readState(database));
   if (request.method !== "PUT") return methodNotAllowed();
+  try {
+    assertSameOriginMutation(request);
+  } catch (error: unknown) {
+    if (error instanceof Error && error.name === "CrossOriginRequestError") {
+      return Response.json({ error: "cross_origin_request" }, { status: 403 });
+    }
+    throw error;
+  }
 
   let body: unknown;
   try {

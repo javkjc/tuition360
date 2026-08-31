@@ -11,12 +11,10 @@ import { EduTrackService } from "../services/edu-track-service";
 import type { EduTrackDatabase } from "../data/storage";
 
 /**
- * Application runtime: repository over a seed-loaded storage adapter plus the
- * domain service. UI components consume this context — never storage APIs.
- *
- * Storage choice for this milestone: LocalSnapshotStorageAdapter (memory-speed
- * reads, whole-database JSON snapshot in localStorage). The D1 adapter slots
- * in behind the same StorageAdapter interface later without UI changes.
+ * Application runtime: repository over a mode-selected storage adapter plus
+ * the domain service. UI components consume this context, never storage APIs.
+ * Demo uses local snapshots; production uses the remote resource adapter
+ * behind the same repository interface.
  */
 export interface EduTrackRuntime {
   readonly mode: Tuition360Mode;

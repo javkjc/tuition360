@@ -11,6 +11,7 @@ export default defineConfig(async () => {
   process.env.WRANGLER_LOG_PATH ??= ".wrangler/logs";
   process.env.MINIFLARE_REGISTRY_PATH ??= ".wrangler/registry";
 
+  const isDemoMode = String(process.env.TUITION360_MODE ?? "demo") === "demo";
   // Wrangler snapshots its log path while the Cloudflare plugin is imported.
   const { cloudflare } = await import("@cloudflare/vite-plugin");
 
@@ -21,8 +22,10 @@ export default defineConfig(async () => {
     plugins: [
       vinext(),
       cloudflare({
+        configPath: isDemoMode ? "./wrangler.demo.jsonc" : undefined,
         viteEnvironment: { name: "rsc", childEnvironments: ["ssr"] },
         inspectorPort: false,
+        assetsOnly: isDemoMode,
       }),
     ],
     define: {
