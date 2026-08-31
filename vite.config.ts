@@ -25,5 +25,9 @@ export default defineConfig(async () => {
         inspectorPort: false,
       }),
     ],
+    define: {
+      "process.env.TUITION360_MODE": JSON.stringify(process.env.TUITION360_MODE ?? "demo"),
+      "process.env.NEXT_PUBLIC_TUITION360_MODE": JSON.stringify(process.env.NEXT_PUBLIC_TUITION360_MODE ?? process.env.TUITION360_MODE ?? "demo"),
+    },
   };
 });

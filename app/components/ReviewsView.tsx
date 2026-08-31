@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import type { CriterionResult } from "../lib/domain/types";
 import { TIER_PROFILES } from "../lib/domain/types";
-import { computeOverallScore, parseScore, resolveTier } from "../lib/domain/scoring";
+import { parseScore } from "../lib/domain/scoring";
 import { completedScreening, curriculumLabelFor } from "../data/selectors";
 import { useEduTrackDatabase, useEduTrackService } from "../hooks/edu-track";
 import { ContextualNavigation, PageHeader } from "./AppShell";

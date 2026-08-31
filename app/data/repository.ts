@@ -14,7 +14,6 @@ import type {
   ReportVersion,
   ReportType,
   Review,
-  RubricDefinition,
   RubricVersion,
   StaffUser,
   Student,
@@ -46,6 +45,12 @@ export class EduTrackRepository {
   mutate(transform: (database: EduTrackDatabase) => EduTrackDatabase): void {
     const next = transform(this.storage.load());
     this.storage.save(next);
+    this.snapshotVersion += 1;
+    this.listeners.forEach((listener) => listener());
+  }
+
+  replaceSnapshot(database: EduTrackDatabase): void {
+    this.storage.save(database);
     this.snapshotVersion += 1;
     this.listeners.forEach((listener) => listener());
   }

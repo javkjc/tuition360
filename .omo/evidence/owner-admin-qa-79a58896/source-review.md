@@ -1,6 +1,6 @@
 # Source review
 
-- `app/lib/auth/constants.ts:1-8` defines the sole owner as `jyejavier@hotmail.com`; comparison trims and lowercases the platform email before exact equality.
+- `app/lib/auth/constants.ts:1-8` defines the sole owner as `demo.owner@example.invalid`; comparison trims and lowercases the platform email before exact equality.
 - `app/lib/auth/owner.ts:5-14` gates the page/API helper on that predicate. The page redirects a signed-in non-owner to `/dashboard`; the API helper returns no owner for unauthorized callers.
 - `app/administration/page.tsx:4-8` is dynamic and calls `requireOwner("/administration")` before rendering the administration client.
 - `app/api/admin/users/route.ts:38-46,57-113` separately authorizes GET/POST/DELETE, seeds the owner row, validates email syntax, upserts active rows, and refuses owner deletion.

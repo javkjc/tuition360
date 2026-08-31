@@ -1,82 +1,106 @@
-# EduTrack Student Journey
+# Tuition360
 
-A calm, responsive teacher workspace prototype for managing the complete
-student journey from screening through curriculum delivery, reviews, reports,
-and parent preview. It runs on [vinext](https://github.com/cloudflare/vinext)
-and deploys to Cloudflare Workers.
+Tuition360 is the canonical product repository for a teacher-facing student
+journey workspace. It preserves the existing screening, curriculum, lesson,
+review, report, and parent-report workflows while providing two runtime modes.
 
-## Prerequisites
+Production mode is a Cloudflare Worker application with a D1 persistence seam,
+safe deployment templates, and an explicit integration boundary for the
+reusable authentication, RBAC, audit, logging, request-ID, and security
+module. It is deployment-ready in configuration but has no live infrastructure
+from this repository run.
 
-- Node.js `>=22.13.0`
+Portfolio mode is a backend-free, deterministic synthetic demo. It needs no D1,
+Cloudflare Access, secrets, or external API and is suitable for zero-cost
+static/public hosting.
 
-## Quick Start
+## Quick start
 
-```bash
-npm install
-npm run dev
-npm run build
-```
+Prerequisite: Node.js version 22.13.0 or newer.
 
-`wrangler.jsonc` is the canonical Cloudflare Workers deployment configuration.
+    npm install
+    npm run dev
+
+npm run dev and npm run dev:demo explicitly start Portfolio Demo mode. The UI
+displays Portfolio Demo — synthetic data. Use npm run build:demo for a
+static/demo build.
+
+npm run build selects production mode and verifies the Worker-oriented build.
+It does not deploy or create Cloudflare resources.
 
 ## Architecture
 
-The application is layered so that no UI code depends on a storage technology:
+The shared UI and domain service sit above a repository and storage interface:
 
-```
-UI (app/components, app/*/page.tsx routes)
-  → Domain services (app/services/edu-track-service.ts — invariants, idempotency)
-    → Repository (app/data/repository.ts — lookups return null when missing)
-      → StorageAdapter (app/data/storage.ts)
-```
+    UI routes/components
+      -> EduTrackService domain/application layer
+        -> EduTrackRepository
+          -> StorageAdapter
+             -> Portfolio: deterministic local snapshot
+             -> Production: Worker /api/state -> D1 snapshot table
 
-- **Routing** — real file-system routes (`/dashboard`, `/students/[studentId]`,
-  `/students/[studentId]/enrolments/[enrolmentId]/lessons/[lessonId]`,
-  `/reports/[reportVersionId]`, `/parent/report/[token]`, …). Refresh,
-  Back/Forward, and deep links all work; there is no `useState` view switch.
-- **Domain model** — relational entities (`app/lib/domain/types.ts`): students,
-  guardians, staff, versioned assessment/rubric/curriculum definitions and
-  versions, enrolments, lesson sessions with planned-activity snapshots,
-  assessment sessions pinning exact content versions, immutable report
-  versions, report shares, parent decisions, and structured activity records.
-- **Versioning** — historical records reference exact published versions;
-  creating Rubric v2 / Curriculum v2 never mutates results or enrolments
-  pinned to v1. Report versions are frozen snapshots; corrections supersede.
-- **Persistence path** — the active adapter is `LocalSnapshotStorageAdapter`
-  (memory-speed reads, whole-database JSON snapshot write-through). D1 and R2
-  are not configured yet; a future `StorageAdapter` implementation can use
-  Drizzle without changing the UI or domain service.
+No screen selects a database technology. The service owns domain mutations and
+invariants; repositories own lookup and persistence boundaries. Production
+writes use optimistic snapshot revisions. The current D1 migration stores the
+existing relational domain aggregate as a validated JSON envelope so the
+working domain model can be deployed without prematurely rewriting it into
+unvalidated CRUD tables. A normalized D1 migration remains a documented review
+item.
 
-## Included Surface
+## Existing product surface
 
-- dashboard, student list, Student 360, screening workflow, curriculum, lessons,
-  reviews, reports, communication, administration, and parent preview
-- responsive layouts for desktop, tablet, and phone widths
-- hidden-by-default left navigation drawer with keyboard and scrim controls
-- Singapore timezone setting with local device persistence
-- four synthetic demo students and typed lesson, screening, review, and report records
-- edit site code under `app/`
-- `wrangler.jsonc` declares the Worker entry, asset binding, observability, and
-  `edu.zeren.app` custom domain
-- `db/schema.ts` starts intentionally empty until persistence is approved
-- `examples/d1/` contains an optional D1 example surface
-- `drizzle.config.ts` supports local migration generation when needed
+- Dashboard and operational activity
+- Students and Student 360
+- Screenings and weighted scoring
+- Curriculum definitions, versions, lessons, and lesson completion
+- Enrolments pinned to exact curriculum versions
+- Reviews and report generation
+- Immutable report versions, corrections, and parent report access
+- Communication/content library and administration views
+- Responsive navigation, breadcrumbs, and contextual back actions
 
-## Runtime boundaries
+The current route surface includes /dashboard, /students,
+/students/[studentId], nested enrolment/lesson/review/screening routes,
+/screenings, /curriculum, /lessons, /reviews, /reports, /content,
+/administration, access-denied, and /parent/report/[token].
 
-This milestone is an anonymous-compatible synthetic demo. Authentication,
-server-side authorization, D1 persistence, and R2 assets are intentionally not
-configured. The Worker exposes the existing route tree while the repository
-and service layers keep the domain logic ready for a future persistent adapter.
+## Authentication and administration
 
-## Useful Commands
+The checkout did not contain an active authentication/RBAC implementation.
+Historical auth/admin scaffolding was retired by the domain refactor, and the
+reusable module is not currently published as a package dependency. This
+retrofit does not copy it. Instead, Tuition360 provides:
 
-- `npm run dev`: start local development
-- `npm run build`: verify the vinext build output
-- `npm test`: build the site and verify its rendered workspace contract
-- `npm run db:generate`: generate Drizzle migrations after schema changes
+- worker/integration/access-control/application-manifest.ts with the
+  application permissions and default roles
+- worker/integration/access-control/route-guard.ts as the narrow adapter
+  contract for the reusable module
+- a fail-closed production state endpoint until that adapter is wired
 
-## Learn More
+See docs/DEPLOYMENT.md for the exact integration sequence. The application
+manifest does not change SUPER_ADMIN semantics.
 
-- [vinext Documentation](https://github.com/cloudflare/vinext)
-- [Drizzle D1 Guide](https://orm.drizzle.team/docs/get-started/d1-new)
+## Commands
+
+- npm run dev or npm run dev:demo: local synthetic demo
+- npm run build: production-mode build check
+- npm run build:demo: portfolio/demo build check
+- npm test: demo build, domain tests, mode/config tests, and rendered tests
+- npm run typecheck: strict TypeScript check
+- npm run lint: ESLint
+- npm run db:generate: generate Drizzle migrations
+- npm run db:create: later create the named D1 database
+- npm run db:migrate: later apply D1 migrations remotely after authorization
+- npm run db:migrate:local: rehearse D1 migrations locally
+- npm run bootstrap-admin: intentionally blocked until auth packaging
+- npm run deploy: later production deployment command; not run here
+
+## Documentation
+
+- docs/ARCHITECTURE.md
+- docs/DOMAIN_INVARIANTS.md
+- docs/PORTFOLIO_MODE.md
+- docs/DEPLOYMENT.md
+
+No deployment, database, Access application, or other Cloudflare resource was
+created by this retrofit.

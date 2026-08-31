@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { useEduTrackDatabase } from "../hooks/edu-track";
+import { useEduTrackDatabase, useResetDemoData, useTuition360Mode } from "../hooks/edu-track";
 import { Icon } from "./ui";
 
 export interface NavLinkItem {
@@ -89,6 +89,8 @@ function globalBreadcrumbsForPath(pathname: string, db: ReturnType<typeof useEdu
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const db = useEduTrackDatabase();
+  const mode = useTuition360Mode();
+  const resetDemoData = useResetDemoData();
   const isActive = (item: NavLinkItem) =>
     pathname === item.matchPrefix || pathname.startsWith(item.matchPrefix + "/");
   const globalBreadcrumbs = globalBreadcrumbsForPath(pathname, db);
@@ -135,7 +137,6 @@ export function AppShell({ children }: { children: ReactNode }) {
       document.removeEventListener("keydown", handleKeyDown);
       mainShell?.removeAttribute("inert");
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isNavigationOpen]);
 
   const navigateFromNavigation = () => {
@@ -155,8 +156,8 @@ export function AppShell({ children }: { children: ReactNode }) {
       >
         <div className="drawer-header">
           <div className="brand-lockup">
-            <div className="brand-mark">ET</div>
-            <div><strong>EduTrack</strong><span>Teacher workspace</span></div>
+            <div className="brand-mark">T3</div>
+            <div><strong>Tuition360</strong><span>Teacher workspace</span></div>
           </div>
           <button type="button" className="drawer-close icon-button" onClick={closeNavigation} aria-label="Close navigation" tabIndex={navigationTabIndex}>
             <Icon glyph="×" />
@@ -192,8 +193,8 @@ export function AppShell({ children }: { children: ReactNode }) {
             <Icon glyph="⚙" /><span>Settings</span>
           </Link>
           <div className="user-card">
-            <div className="avatar avatar-small">MT</div>
-            <div><strong>Ms. Tan</strong><span>Administrator</span></div>
+            <div className="avatar avatar-small">DA</div>
+            <div><strong>Demo Administrator</strong><span>Centre administrator</span></div>
             <span className="user-caret" aria-hidden="true">⌄</span>
           </div>
         </div>
@@ -213,7 +214,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             >
               <Icon glyph="☰" />
             </button>
-            <div className="mobile-brand"><div className="brand-mark">ET</div><strong>EduTrack</strong></div>
+            <div className="mobile-brand"><div className="brand-mark">T3</div><strong>Tuition360</strong></div>
             <nav className="breadcrumb" aria-label="Breadcrumb">
               <ol>
                 {globalBreadcrumbs.map((item, index) => {
@@ -232,7 +233,17 @@ export function AppShell({ children }: { children: ReactNode }) {
             <Link href="/parent/report/share-token-m-scr" className="topbar-link"><Icon glyph="▱" /> Parent preview</Link>
           </div>
         </header>
-        <div className="content-scroll">{children}</div>
+        <div className="content-scroll">
+          {mode === "demo" && resetDemoData ? (
+            <div className="portfolio-demo-banner" role="status" aria-live="polite">
+              <span>Portfolio Demo — synthetic data</span>
+              <button type="button" className="button button-ghost button-compact" onClick={resetDemoData}>
+                Reset demo data
+              </button>
+            </div>
+          ) : null}
+          {children}
+        </div>
       </main>
     </div>
   );

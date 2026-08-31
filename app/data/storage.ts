@@ -76,6 +76,37 @@ export interface StorageAdapter {
   save(database: EduTrackDatabase): void;
 }
 
+const DATABASE_COLLECTION_KEYS = [
+  "schools",
+  "staffUsers",
+  "students",
+  "guardians",
+  "assessmentDefinitions",
+  "assessmentVersions",
+  "rubricDefinitions",
+  "rubricVersions",
+  "curriculumDefinitions",
+  "curriculumVersions",
+  "lessonTemplates",
+  "enrolments",
+  "lessonSessions",
+  "assessmentSessions",
+  "reviews",
+  "reportVersions",
+  "reportShares",
+  "parentDecisions",
+  "activityRecords",
+] as const;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+export function isEduTrackDatabase(value: unknown): value is EduTrackDatabase {
+  if (!isRecord(value)) return false;
+  return DATABASE_COLLECTION_KEYS.every((key) => Array.isArray(value[key]));
+}
+
 /** Plain in-memory adapter; the default for tests and SSR-safe first render. */
 export class MemoryStorageAdapter implements StorageAdapter {
   constructor(private database: EduTrackDatabase = emptyDatabase()) {}
@@ -89,7 +120,7 @@ export class MemoryStorageAdapter implements StorageAdapter {
   }
 }
 
-const PERSISTENCE_KEY = "edutrack-database-v1";
+const PERSISTENCE_KEY = "tuition360-demo-database-v1";
 
 /**
  * Development adapter: memory-speed reads with a whole-database JSON snapshot
@@ -107,8 +138,8 @@ export class LocalSnapshotStorageAdapter implements StorageAdapter {
     try {
       const raw = window.localStorage.getItem(PERSISTENCE_KEY);
       if (raw) {
-        const parsed = JSON.parse(raw) as EduTrackDatabase;
-        if (parsed && Array.isArray(parsed.students)) {
+        const parsed: unknown = JSON.parse(raw);
+        if (isEduTrackDatabase(parsed)) {
           this.database = parsed;
           return parsed;
         }
@@ -129,5 +160,9 @@ export class LocalSnapshotStorageAdapter implements StorageAdapter {
     } catch {
       // Storage unavailable (private mode / quota): keep memory state only.
     }
+  }
+
+  reset(database: EduTrackDatabase): void {
+    this.save(database);
   }
 }

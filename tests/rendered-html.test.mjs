@@ -32,8 +32,10 @@ test("dashboard renders derived workspace figures from seed records", async () =
   const response = await renderWorkspace("/dashboard");
   assert.equal(response.status, 200);
   const html = await response.text();
-  assert.match(html, /<title>EduTrack · Student journey operations<\/title>/i);
-  assert.match(html, /Welcome back, Ms\. Tan/);
+  assert.match(html, /<title>Tuition360 · Student journey operations<\/title>/i);
+  assert.match(html, /Welcome back, Demo Administrator/);
+  assert.match(html, /Portfolio Demo — synthetic data/);
+  assert.match(html, /Reset demo data/);
   assert.match(html, /Total students/);
   assert.match(html, /aria-label="Total students: 4\./);
   assert.match(html, /GMT[+]8 Singapore/);
@@ -135,6 +137,7 @@ test("parent share tokens render the standalone parent report; bad tokens are de
   const sharedHtml = await shared.text();
   assert.match(sharedHtml, /parent-shell|parent-report/);
   assert.match(sharedHtml, /Screening Evaluation/);
+  assert.match(sharedHtml, /Portfolio Demo — synthetic data/);
   assert.match(sharedHtml, /Accept recommendation|Request discussion/);
 
   const denied = await render("/parent/report/not-a-real-token");
@@ -176,5 +179,5 @@ test("administration renders without external identity headers", async () => {
 test("workspace routes remain anonymous-compatible", async () => {
   const response = await render("/dashboard");
   assert.equal(response.status, 200);
-  assert.match(await response.text(), /Welcome back, Ms\. Tan/);
+  assert.match(await response.text(), /Welcome back, Demo Administrator/);
 });

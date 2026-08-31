@@ -15,7 +15,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "EduTrack · Student journey operations",
+  title: "Tuition360 · Student journey operations",
   description: "A calm professional workspace for screening, curriculum delivery, reviews, and parent reports.",
   icons: {
     icon: "/favicon.svg",

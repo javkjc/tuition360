@@ -100,12 +100,6 @@ export interface JourneyEntry {
   status: "completed" | "current" | "upcoming";
 }
 
-const REPORT_TYPE_LABELS: Record<string, string> = {
-  screening_evaluation: "Screening Evaluation",
-  mid_curriculum_progress: "Mid-Curriculum Progress",
-  curriculum_completion: "Curriculum Completion",
-};
-
 export function buildJourneyTimeline(db: EduTrackDatabase, studentId: string): Array<JourneyEntry> {
   const entries: Array<JourneyEntry> = [];
   const screening = completedScreening(db, studentId);

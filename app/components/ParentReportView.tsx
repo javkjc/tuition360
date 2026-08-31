@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useEduTrackDatabase, useEduTrackService } from "../hooks/edu-track";
+import { useEduTrackDatabase, useEduTrackService, useTuition360Mode } from "../hooks/edu-track";
 import { Button, Icon, Panel, ScoreBar, StatusPill } from "./ui";
 
 export function ParentReportView({ token }: { token: string }) {
   const db = useEduTrackDatabase();
   const service = useEduTrackService();
+  const mode = useTuition360Mode();
   const [error, setError] = useState<string | null>(null);
   const [viewedAt, setViewedAt] = useState<string | null>(null);
 
@@ -21,19 +22,22 @@ export function ParentReportView({ token }: { token: string }) {
   const author = report ? db.staffUsers.find((item) => item.id === report.authorTeacherId) : null;
 
   useEffect(() => {
+    let timer: number | undefined;
     try {
       service.markShareViewed(token);
-      setViewedAt(new Date().toISOString());
+      timer = window.setTimeout(() => setViewedAt(new Date().toISOString()), 0);
     } catch {
       // Unknown or revoked tokens are handled by the access-denied state below.
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token]);
+    return () => {
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [service, token]);
 
   if (!share || !report || !student || share.status === "revoked" || share.status === "expired") {
     return (
       <div className="parent-shell">
-        <header className="parent-header"><div className="parent-brand"><div className="brand-mark">ET</div><div><strong>EduTrack</strong><span>Foundation Learning Centre</span></div></div></header>
+        <header className="parent-header"><div className="parent-brand"><div className="brand-mark">T3</div><div><strong>Tuition360</strong><span>Portfolio Learning Studio</span></div></div>{mode === "demo" ? <span className="portfolio-demo-label">Portfolio Demo — synthetic data</span> : null}</header>
         <main className="parent-report">
           <div className="empty-state" role="status">
             <div className="empty-mark">—</div>
@@ -56,7 +60,7 @@ export function ParentReportView({ token }: { token: string }) {
 
   return (
     <div className="parent-shell">
-      <header className="parent-header"><div className="parent-brand"><div className="brand-mark">ET</div><div><strong>EduTrack</strong><span>Foundation Learning Centre</span></div></div><div className="parent-header-meta"><span>Secure report preview</span>{viewedAt ? <StatusPill tone="teal">Opened</StatusPill> : null}</div></header>
+      <header className="parent-header"><div className="parent-brand"><div className="brand-mark">T3</div><div><strong>Tuition360</strong><span>Portfolio Learning Studio</span></div></div><div className="parent-header-meta">{mode === "demo" ? <span className="portfolio-demo-label">Portfolio Demo — synthetic data</span> : null}<span>Secure report preview</span>{viewedAt ? <StatusPill tone="teal">Opened</StatusPill> : null}</div></header>
       <main className="parent-report">
         <div className="parent-report-intro"><span className="overline">{`${report.displayType} · ${report.publishedAt.slice(0, 10)}`}</span><h1>Student {student.initial}</h1><p>A clear view of the recorded results and the recommended next step for your child.</p></div>
         <div className="parent-report-grid">
@@ -78,7 +82,7 @@ export function ParentReportView({ token }: { token: string }) {
           )}
         </Panel>
         <footer className="parent-footer">
-          <span>{`Shared by ${author?.name ?? "the teaching team"} · Foundation Learning Centre${guardian ? ` · for ${guardian.relationship.toLowerCase()}` : ""}`}</span>
+          <span>{`Shared by ${author?.name ?? "the teaching team"} · Portfolio Learning Studio${guardian ? ` · for ${guardian.relationship.toLowerCase()}` : ""}`}</span>
           <span>This preview is a prototype of the future parent access boundary.</span>
         </footer>
       </main>

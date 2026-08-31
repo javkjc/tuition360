@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import type { CriterionResult } from "../lib/domain/types";
 import { TIER_PROFILES, type PlacementTier } from "../lib/domain/types";
 import { TIER_CURRICULUM_RECOMMENDATION } from "../lib/domain/config";
@@ -161,16 +161,12 @@ function DraftWizard({ studentId, screeningId }: { studentId: string; screeningI
   const rubricVersion = session ? db.rubricVersions.find((version) => version.id === session.rubricVersionId) : undefined;
   const criteria = assessmentVersion?.criteria ?? [];
   const seededResults = session?.criterionResults ?? [];
-  const scores = useMemo(
-    () =>
-      criteria.map((criterion, index) => {
-        const existing = rawScores[index];
-        if (existing !== undefined) return existing;
-        const seeded = seededResults.find((result) => result.criterionId === criterion.id);
-        return seeded ? String(seeded.score) : "";
-      }),
-    [criteria, rawScores, seededResults],
-  );
+  const scores = criteria.map((criterion, index) => {
+    const existing = rawScores[index];
+    if (existing !== undefined) return existing;
+    const seeded = seededResults.find((result) => result.criterionId === criterion.id);
+    return seeded ? String(seeded.score) : "";
+  });
   if (!session || !assessmentVersion || !rubricVersion) {
     return <NotFoundView title="Screening not found" description={`No screening ${screeningId} exists.`} backHref={`/students/${studentId}`} backLabel="Back to student" />;
   }

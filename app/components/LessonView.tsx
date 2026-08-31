@@ -34,8 +34,6 @@ export function LessonSessionView({ studentId, enrolmentId, lessonSessionId }: {
   const definition = version
     ? db.curriculumDefinitions.find((item) => item.id === version.definitionId)
     : undefined;
-  const isCompleted = session.status === "completed";
-
   return (
     <LessonSessionBody
       key={session.id}

@@ -1,22 +1,30 @@
 {
-  "name": "edutrack-student-journey",
+  "name": "tuition360",
   "version": "0.1.0",
   "private": true,
   "engines": {
     "node": ">=22.13.0"
   },
   "scripts": {
-    "dev": "WRANGLER_LOG_PATH=.wrangler/wrangler.log vinext dev",
-    "build": "WRANGLER_LOG_PATH=.wrangler/wrangler.log vinext build",
+    "dev": "TUITION360_MODE=demo WRANGLER_LOG_PATH=.wrangler/wrangler.log vinext dev",
+    "dev:demo": "TUITION360_MODE=demo WRANGLER_LOG_PATH=.wrangler/wrangler.log vinext dev",
+    "build": "TUITION360_MODE=production WRANGLER_LOG_PATH=.wrangler/wrangler.log vinext build",
+    "build:demo": "TUITION360_MODE=demo WRANGLER_LOG_PATH=.wrangler/wrangler.log vinext build",
     "start": "WRANGLER_LOG_PATH=.wrangler/wrangler.log vinext start",
-    "test": "npm run build && node --experimental-transform-types --test tests/domain.test.mjs tests/timezone.test.mjs && node --test tests/rendered-html.test.mjs",
+    "test": "npm run build:demo && node --experimental-transform-types --test tests/domain.test.mjs tests/timezone.test.mjs tests/mode.test.mjs tests/demo-runtime.test.mjs tests/access-control-manifest.test.mjs tests/config-isolation.test.mjs tests/state-api.test.mjs && node --test tests/rendered-html.test.mjs",
     "lint": "eslint . --ignore-pattern dist --ignore-pattern .next",
+    "typecheck": "npx tsc --noEmit",
     "db:generate": "drizzle-kit generate",
+    "db:create": "wrangler d1 create tuition360-production",
+    "db:migrate": "wrangler d1 migrations apply tuition360-production --remote",
+    "db:migrate:local": "wrangler d1 migrations apply tuition360-production --local",
+    "bootstrap-admin": "node scripts/bootstrap-admin.mjs",
     "deploy": "npm run build && wrangler deploy",
     "preview": "npm run build && wrangler dev"
   },
   "dependencies": {
     "drizzle-orm": "0.45.2",
+    "ky": "^1.7.5",
     "react": "19.2.6",
     "react-dom": "19.2.6"
   },

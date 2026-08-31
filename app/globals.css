@@ -239,6 +239,9 @@ ul, ol { margin: 0; padding: 0; }
 .icon-button:hover { background: var(--surface-page); color: var(--text-primary); }
 .mobile-brand { display: none; }
 .content-scroll { flex: 1; min-width: 0; padding: var(--space-7); overflow: auto; }
+.portfolio-demo-banner { width: min(100%, var(--page-max-width)); margin: 0 auto var(--space-4); display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-2) var(--space-3); border: 1px solid var(--border-blue); border-radius: var(--radius-sm); background: var(--surface-blue-soft); color: var(--status-blue-strong); font-size: var(--font-size-caption); font-weight: 700; }
+.portfolio-demo-banner .button { flex: 0 0 auto; }
+.portfolio-demo-label { display: inline-flex; align-items: center; padding: 4px 8px; border: 1px solid var(--border-blue); border-radius: var(--radius-sm); background: var(--surface-blue-soft); color: var(--status-blue-strong); font-size: var(--font-size-caption); font-weight: 700; }
 .page-stack { width: min(100%, var(--page-max-width)); margin: 0 auto; display: grid; gap: var(--space-5); }
 .page-header { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--space-5); min-height: var(--page-header-min-height); }
 .page-header h1 { margin-top: var(--space-1); font-size: var(--font-size-h1); line-height: var(--line-height-heading); letter-spacing: var(--tracking-heading); }

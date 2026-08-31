@@ -6,7 +6,7 @@ Current live URL: https://zeren.app
 Status: active
 Current user role: owner
 Access mode: custom
-Allowed account: jyejavier@hotmail.com (role owner)
+Allowed account: demo.owner@example.invalid (role owner)
 External visitor count: 0
 Allowed groups: 0
 Allowed workspace groups: 0

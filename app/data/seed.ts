@@ -150,12 +150,12 @@ function buildLessonSessions(
 
 export function buildSeedDatabase(): EduTrackDatabase {
   // -- school & staff -------------------------------------------------------
-  const schools: School[] = [{ id: SCHOOL_ID, name: "Foundation Learning Centre" }];
+  const schools: School[] = [{ id: SCHOOL_ID, name: "Portfolio Learning Studio" }];
   const staffUsers: StaffUser[] = [
-    { id: TAN, schoolId: SCHOOL_ID, name: "Ms. Tan", initials: "MT", role: "administrator", status: "active" },
-    { id: LIM, schoolId: SCHOOL_ID, name: "Mr. Lim", initials: "ML", role: "teacher", status: "active" },
-    { id: "STF-sarah", schoolId: SCHOOL_ID, name: "Sarah Ang", initials: "SA", role: "teacher", status: "active" },
-    { id: "STF-jiawei", schoolId: SCHOOL_ID, name: "Jia Wei", initials: "JW", role: "teacher", status: "invited" },
+    { id: TAN, schoolId: SCHOOL_ID, name: "Demo Administrator", initials: "DA", role: "administrator", status: "active" },
+    { id: LIM, schoolId: SCHOOL_ID, name: "Demo Teacher", initials: "DT", role: "teacher", status: "active" },
+    { id: "STF-sarah", schoolId: SCHOOL_ID, name: "Demo Reviewer", initials: "DR", role: "teacher", status: "active" },
+    { id: "STF-jiawei", schoolId: SCHOOL_ID, name: "Invited Teacher", initials: "IT", role: "teacher", status: "invited" },
   ];
 
   // -- students & guardians -------------------------------------------------
@@ -166,10 +166,10 @@ export function buildSeedDatabase(): EduTrackDatabase {
     { id: "STU-0004", schoolId: SCHOOL_ID, initial: "K", dateOfBirth: "2018-07-19", assignedTeacherId: LIM, status: "completed", createdAt: "2026-04-20T10:00:00.000Z" },
   ];
   const guardians: Guardian[] = [
-    { id: "GRD-j", studentId: "STU-0001", relationship: "Mother", email: "guardian.j@example.com", phone: "+65 8123 4488", status: "active" },
-    { id: "GRD-m", studentId: "STU-0002", relationship: "Father", email: "guardian.m@example.com", phone: "+65 8771 2084", status: "active" },
-    { id: "GRD-a", studentId: "STU-0003", relationship: "Mother", email: "guardian.a@example.com", phone: "+65 8890 1142", status: "active" },
-    { id: "GRD-k", studentId: "STU-0004", relationship: "Father", email: "guardian.k@example.com", phone: "+65 8661 7230", status: "active" },
+    { id: "GRD-j", studentId: "STU-0001", relationship: "Mother", email: "guardian.one@example.invalid", phone: "+65 0000 0001", status: "active" },
+    { id: "GRD-m", studentId: "STU-0002", relationship: "Father", email: "guardian.two@example.invalid", phone: "+65 0000 0002", status: "active" },
+    { id: "GRD-a", studentId: "STU-0003", relationship: "Mother", email: "guardian.three@example.invalid", phone: "+65 0000 0003", status: "active" },
+    { id: "GRD-k", studentId: "STU-0004", relationship: "Father", email: "guardian.four@example.invalid", phone: "+65 0000 0004", status: "active" },
   ];
 
   // -- assessment & rubric content -----------------------------------------
@@ -200,7 +200,7 @@ export function buildSeedDatabase(): EduTrackDatabase {
     publishedAt: "2026-03-02T09:00:00.000Z",
   };
   const rubricDefinitions: RubricDefinition[] = [
-    { id: DEFINITION_IDS.rubricPlacement, schoolId: SCHOOL_ID, name: "EduTrack Placement Rubric", currentVersionId: rubricV1.id },
+    { id: DEFINITION_IDS.rubricPlacement, schoolId: SCHOOL_ID, name: "Tuition360 Placement Rubric", currentVersionId: rubricV1.id },
   ];
 
   // -- curriculum content ---------------------------------------------------
@@ -386,7 +386,7 @@ export function buildSeedDatabase(): EduTrackDatabase {
     { id: "ACT-seed-02", type: "report_shared", studentId: "STU-0002", entityType: "report_version", entityId: "RPV-m-scr-v1", actorStaffId: TAN, occurredAt: "2026-08-19T04:05:00.000Z", summary: "Screening Evaluation shared with guardian", tone: "amber" },
     { id: "ACT-seed-03", type: "parent_decision", studentId: "STU-0004", entityType: "parent_decision", entityId: "PD-k-comp", actorStaffId: null, occurredAt: "2026-08-16T00:32:00.000Z", summary: "Parent accepted Advanced Communication Programme recommendation", tone: "teal" },
     { id: "ACT-seed-04", type: "review_completed", studentId: "STU-0004", entityType: "assessment_session", entityId: "SES-k-e1-final", actorStaffId: LIM, occurredAt: "2026-07-27T02:00:00.000Z", summary: "Final review completed · 82 / 100 · Tier A", tone: "blue" },
-    { id: "ACT-seed-05", type: "student_created", studentId: "STU-0003", entityType: "student", entityId: "STU-0003", actorStaffId: TAN, occurredAt: "2026-08-20T01:12:00.000Z", summary: "Student profile created · assigned to Ms. Tan", tone: "blue" },
+    { id: "ACT-seed-05", type: "student_created", studentId: "STU-0003", entityType: "student", entityId: "STU-0003", actorStaffId: TAN, occurredAt: "2026-08-20T01:12:00.000Z", summary: "Student profile created · assigned to Demo Administrator", tone: "blue" },
   ];
 
   return {

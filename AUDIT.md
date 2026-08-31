@@ -1,4 +1,8 @@
-# EduTrack Gap-Analysis Audit — HEAD `971889f`
+# EduTrack Gap-Analysis Audit — historical snapshot
+
+This is a pre-retrofit audit artifact. For the current canonical Tuition360
+architecture, mode boundaries, and production readiness status, see the docs/
+directory and README.md.
 
 **Date**: 2026-08-22
 **Scope**: Full product-scope compliance review per agreed end-to-end specification.
@@ -74,7 +78,7 @@ Legend: ✅ COMPLETE · 🟡 PARTIAL · 🔶 UI ONLY · ❌ NOT BUILT · ⛔ BLO
 | §37 | Report versioning | 🔶 | HEAD added `ReportSnapshot` type + seeded snapshot data; `ParentReportView` accepts snapshot prop | **Detail panel ignores snapshots** (`getReportSnapshot(student, type)` reads live fields); share path passes no snapshot → fallback to live data; no supersede/current logic. Types scaffolded, semantics absent |
 | §38 | Content library | 🔶 | ContentView: 6 tabs, static rows, version-control rules displayed | Nothing editable; "Create content" dead |
 | §39 | Common vs student-specific content | 🟡 | `defaultLesson` copies templates into records; shared arrays never mutated by actions | Conceptually sound at data level; no formal content system |
-| §40 | Roles | 🔶 | "Ms. Tan Administrator" avatar card; AdminView static user list | No role model anywhere |
+| §40 | Roles | 🔶 | "Demo Administrator" avatar card; AdminView static user list | No role model anywhere |
 | §41 | Permissions enforced | ❌ | No server authz; all client state | Nothing to enforce |
 | §42 | Activity history | 🟡 | Actions prepend real entries (screening published, decision, enrolled, lesson completed) | Dates hardcoded "20 Aug"; mixed with seed events; memory-only; many required event types never recorded (shared/viewed/revoked/version-published) |
 | §43 | Reports list | 🟡 | Type filter works; row click opens correct… Student 360 | Student/date/status filters absent; search dead; row click **navigates away**, orphaning the detail panel below (select ≠ view); Download PDF/Copy link/More actions dead |

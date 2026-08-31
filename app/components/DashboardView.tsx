@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import type { ActivityRecord, Review, Student } from "../lib/domain/types";
+import type { ActivityRecord, Review } from "../lib/domain/types";
 import {
   activityDisplayDate,
   buildStudentRows,
@@ -104,7 +104,10 @@ export function DashboardView({ staffName }: { staffName: string }) {
 function TodayButton() {
   const [today, setToday] = useState("\u00a0");
   useEffect(() => {
-    setToday(new Intl.DateTimeFormat("en-SG", { day: "numeric", month: "short", timeZone: "Asia/Singapore" }).format(new Date()));
+    const timer = window.setTimeout(() => {
+      setToday(new Intl.DateTimeFormat("en-SG", { day: "numeric", month: "short", timeZone: "Asia/Singapore" }).format(new Date()));
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, []);
   return (
     <Link href="/administration" className="button button-secondary" aria-label="Open date and timezone settings">
