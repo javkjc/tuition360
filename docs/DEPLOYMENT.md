@@ -16,9 +16,10 @@ in source control.
 
 ## Later setup order
 
-1. Install the sibling reusable auth module through the local package boundary
-   `@zeren/reusable-auth: file:../zeren-products`. Do not copy its
-   implementation into Tuition360.
+1. Install dependencies from the checked-in private package artifact with
+   `npm install`. Tuition360 references only `@zeren/reusable-auth` through
+   `packages/zeren-reusable-auth.tgz`; no sibling `zeren-products` checkout is
+   required, and its implementation is not copied into Tuition360.
 2. Register TUITION360_ACCESS_CONTROL through the module's application
    registration contract. The manifest defines the Tuition360 permission keys
    and CENTRE_ADMIN/TEACHER application defaults; the module continues to own

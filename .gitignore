@@ -39,6 +39,7 @@ yarn-error.log*
 /outputs/
 /work/
 /migrations/900*.sql
+tsconfig.tsbuildinfo
 
 .dev.vars*
 !.dev.vars.example

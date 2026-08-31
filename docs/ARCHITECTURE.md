@@ -53,11 +53,13 @@ has no current production caller. It is not used for new features.
 
 ## Auth/admin integration boundary
 
-The reusable module is consumed as `@zeren/reusable-auth` and remains the owner
-of identity verification, ACTIVE-user enforcement, system roles, permission
-checks, audit inserts, request IDs, runtime logging, security middleware,
-admin APIs, and provisioning. Tuition360 owns only the application manifest
-and the narrow adapter in `worker/integration/access-control/route-guard.ts`.
+The reusable module is consumed as `@zeren/reusable-auth` from the checked-in
+private package artifact `packages/zeren-reusable-auth.tgz`. It remains the
+owner of identity verification, ACTIVE-user enforcement, system roles,
+permission checks, audit inserts, request IDs, runtime logging, security
+middleware, admin APIs, and provisioning. Tuition360 owns only the application
+manifest and the narrow adapter in
+`worker/integration/access-control/route-guard.ts`.
 
 `/api/admin/*` delegates to the reusable admin handler. The application-specific
 sync route calls the reusable registry with the Tuition360 manifest. See

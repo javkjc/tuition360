@@ -1,10 +1,15 @@
 # Tuition360 auth integration
 
-Tuition360 consumes the sibling reusable auth module as
-`@zeren/reusable-auth`. The local npm package boundary exports the module's
-existing auth, RBAC, audit, logging, security, admin, provisioning, and
-migration contracts. Tuition360 owns an adapter and application manifest; it
-does not reimplement security semantics or copy auth source files.
+Tuition360 consumes the private `@zeren/reusable-auth@0.1.0` package from the
+repository-controlled `packages/zeren-reusable-auth.tgz` artifact. The package
+exports the module's existing auth, RBAC, audit, logging, security, admin,
+provisioning, and migration contracts. Tuition360 owns an adapter and
+application manifest; it does not reimplement security semantics or copy auth
+source files. No sibling `zeren-products` checkout is required.
+
+To upgrade it, build a new versioned artifact in the reusable-auth repository
+with `npm pack`, replace the checked-in artifact, and run `npm install` in this
+repository. The package remains private and is never fetched from public npm.
 
 ## Ownership
 
@@ -49,6 +54,9 @@ Auth migrations are exposed by the reusable package and staged into ignored
 `migrations/9001_...` files by `npm run db:sync-auth-migrations` before
 migration commands. Raw role/permission SQL is not required for application
 registration.
+
+The installed package also supplies `scripts/bootstrap-admin.mjs`; Tuition360's
+`npm run bootstrap-admin` delegates to it without a source-repository path.
 
 ## Demo boundary
 

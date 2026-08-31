@@ -65,9 +65,9 @@ The current route surface includes /dashboard, /students,
 
 ## Authentication and administration
 
-Tuition360 consumes the sibling reusable auth project through the local npm
-package boundary `@zeren/reusable-auth: file:../zeren-products`. The reusable
-module owns identity verification, ACTIVE-user enforcement, RBAC, system
+Tuition360 consumes the private packaged auth dependency `@zeren/reusable-auth`
+from the repository-controlled `packages/zeren-reusable-auth.tgz` artifact.
+The reusable module owns identity verification, ACTIVE-user enforcement, RBAC, system
 roles, SUPER_ADMIN semantics, Users/Roles/Audit administration, provisioning,
 audit persistence, runtime logging, request IDs, same-origin checks, and
 security headers. This retrofit does not copy or reimplement it. Tuition360
@@ -111,3 +111,9 @@ SUPER_ADMIN semantics.
 
 No deployment, database, Access application, or other Cloudflare resource was
 created by this retrofit.
+
+The auth artifact is refreshed by the reusable-auth repository with `npm pack`
+and replaced in `packages/` when a versioned upgrade is approved. Tuition360
+does not require a sibling `zeren-products` checkout. Demo mode remains
+portable and backend-free; production builds consume the same package through
+the checked-in artifact.
