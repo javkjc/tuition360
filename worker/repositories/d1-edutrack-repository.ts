@@ -11,13 +11,15 @@ import { validateResourceTransition } from "../domain-validation";
 type DomainEntity = Readonly<{ readonly id: string }>;
 type SqlValue = string | number | null;
 type CollectionKey = keyof EduTrackDatabase;
-type D1Statement = ReturnType<D1Database["prepare"]>;
+export type Tuition360D1Statement = ReturnType<D1Database["prepare"]>;
+type D1Statement = Tuition360D1Statement;
 
 const COLLECTION_TABLES = {
   schools: "tuition360_schools",
   staffUsers: "tuition360_staff_users",
   students: "tuition360_students",
   guardians: "tuition360_guardians",
+  studentGuardians: "tuition360_student_guardians",
   assessmentDefinitions: "tuition360_assessment_definitions",
   assessmentVersions: "tuition360_assessment_versions",
   rubricDefinitions: "tuition360_rubric_definitions",
@@ -47,6 +49,12 @@ type ParentShareRow = Readonly<{
   readonly expires_at: string | null;
   readonly status: string;
 }>;
+type StudentGuardianRow = Readonly<{
+  readonly student_id: string;
+  readonly guardian_id: string;
+  readonly is_primary: number | boolean;
+  readonly created_at: string;
+}>;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -68,6 +76,7 @@ function collectionEntries(database: EduTrackDatabase, key: CollectionKey): read
     case "staffUsers": return database.staffUsers;
     case "students": return database.students;
     case "guardians": return database.guardians;
+    case "studentGuardians": return [];
     case "assessmentDefinitions": return database.assessmentDefinitions;
     case "assessmentVersions": return database.assessmentVersions;
     case "rubricDefinitions": return database.rubricDefinitions;
@@ -194,6 +203,7 @@ export class D1EduTrackRepository {
   async replaceResource(
     envelope: Tuition360ResourceEnvelope,
     expectedRevision: number,
+    additionalStatements: readonly Tuition360D1Statement[] = [],
   ): Promise<number | null> {
     const current = await this.database
       .prepare(`SELECT revision FROM ${RESOURCE_REVISION_TABLE} WHERE resource_key = ?`)
@@ -210,6 +220,7 @@ export class D1EduTrackRepository {
     const tokenHashes = envelope.resource === "reports" ? await this.readTokenHashes() : new Map<string, string>();
     const nextRevision = currentRevision + 1;
     statements.push(...this.revisionStatements(envelope.resource, expectedRevision, nextRevision, now));
+    statements.push(...additionalStatements);
     if (envelope.resource === "students" || envelope.resource === "screenings") {
       statements.push(this.database.prepare("DELETE FROM tuition360_screening_results"));
     }
@@ -231,10 +242,16 @@ export class D1EduTrackRepository {
       }
     }
     if (envelope.resource === "students") {
-      for (const guardian of nextDatabase.guardians) {
+      const legacyLinks = nextDatabase.guardians.flatMap((guardian) => guardian.studentId === undefined
+        ? []
+        : [{ studentId: guardian.studentId, guardianId: guardian.id, isPrimary: false, createdAt: now }]);
+      const links = [...nextDatabase.studentGuardians, ...legacyLinks].filter((link, index, all) =>
+        all.findIndex((candidate) => candidate.studentId === link.studentId && candidate.guardianId === link.guardianId) === index,
+      );
+      for (const link of links) {
         statements.push(this.database.prepare(
-          "INSERT INTO tuition360_student_guardians (student_id, guardian_id) VALUES (?, ?)",
-        ).bind(guardian.studentId, guardian.id));
+          "INSERT INTO tuition360_student_guardians (student_id, guardian_id, is_primary, created_at) VALUES (?, ?, ?, ?)",
+        ).bind(link.studentId, link.guardianId, link.isPrimary ? 1 : 0, link.createdAt));
       }
     }
     if (envelope.resource === "students" || envelope.resource === "screenings") statements.push(...this.screeningResultStatements(nextDatabase, now));
@@ -254,11 +271,22 @@ export class D1EduTrackRepository {
   }
 
   async load(): Promise<EduTrackDatabase> {
-    const values = await Promise.all(Object.entries(COLLECTION_TABLES).map(async ([collection, table]) => {
+    const values = await Promise.all(Object.entries(COLLECTION_TABLES).filter(([collection]) => collection !== "studentGuardians").map(async ([collection, table]) => {
       const rows = await this.database.prepare(`SELECT payload FROM ${table}`).all<StoredRow>();
       return [collection, parseRows(rows.results)] as const;
     }));
-    const candidate = Object.fromEntries(values);
+    const links = await this.database.prepare(
+      "SELECT student_id, guardian_id, is_primary, created_at FROM tuition360_student_guardians",
+    ).all<StudentGuardianRow>();
+    const candidate = {
+      ...Object.fromEntries(values),
+      studentGuardians: links.results.map((link) => ({
+        studentId: link.student_id,
+        guardianId: link.guardian_id,
+        isPrimary: link.is_primary === true || link.is_primary === 1,
+        createdAt: link.created_at,
+      })),
+    };
     return isEduTrackDatabase(candidate) ? candidate : emptyDatabase();
   }
 
@@ -273,8 +301,12 @@ export class D1EduTrackRepository {
       "SELECT payload FROM tuition360_students WHERE id = ? LIMIT 1",
     ).bind(share.student_id).first<StoredRow>();
     const guardian = await this.database.prepare(
-      "SELECT payload FROM tuition360_guardians WHERE id = ? AND student_id = ? LIMIT 1",
-    ).bind(share.guardian_id, share.student_id).first<StoredRow>();
+      `SELECT payload FROM tuition360_guardians
+       WHERE id = ? AND (student_id = ? OR EXISTS (
+         SELECT 1 FROM tuition360_student_guardians
+         WHERE guardian_id = tuition360_guardians.id AND student_id = ?
+       )) LIMIT 1`,
+    ).bind(share.guardian_id, share.student_id, share.student_id).first<StoredRow>();
     if (!report || !student || !guardian) return null;
     const reportEntity = parseRows([report])[0] ?? null;
     const recommendationId = reportEntity ? stringField(reportEntity, "recommendationCurriculumDefinitionId") : null;

@@ -17,6 +17,7 @@ import type {
   RubricVersion,
   StaffUser,
   Student,
+  StudentGuardian,
 } from "../lib/domain/types";
 import type { EduTrackDatabase, StorageAdapter } from "./storage";
 
@@ -71,7 +72,32 @@ export class EduTrackRepository {
   }
 
   guardianByStudent(studentId: string): Guardian | null {
-    return this.getSnapshot().guardians.find((guardian) => guardian.studentId === studentId) ?? null;
+    return this.guardiansForStudent(studentId).find((guardian) => guardian.id === this.primaryGuardianId(studentId)) ?? this.guardiansForStudent(studentId)[0] ?? null;
+  }
+
+  guardianById(id: string): Guardian | null {
+    return this.getSnapshot().guardians.find((guardian) => guardian.id === id) ?? null;
+  }
+
+  guardiansForStudent(studentId: string): Guardian[] {
+    const database = this.getSnapshot();
+    const linkedIds = database.studentGuardians
+      .filter((link) => link.studentId === studentId)
+      .sort((left, right) => Number(right.isPrimary) - Number(left.isPrimary))
+      .map((link) => link.guardianId);
+    const legacyIds = database.guardians
+      .filter((guardian) => guardian.studentId === studentId)
+      .map((guardian) => guardian.id);
+    const ids = [...new Set([...linkedIds, ...legacyIds])];
+    return ids.flatMap((id) => database.guardians.find((guardian) => guardian.id === id) ?? []);
+  }
+
+  studentGuardianLinksForStudent(studentId: string): StudentGuardian[] {
+    return this.getSnapshot().studentGuardians.filter((link) => link.studentId === studentId);
+  }
+
+  private primaryGuardianId(studentId: string): string | null {
+    return this.getSnapshot().studentGuardians.find((link) => link.studentId === studentId && link.isPrimary)?.guardianId ?? null;
   }
 
   staffById(id: string): StaffUser | null {

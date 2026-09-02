@@ -20,6 +20,7 @@ import type {
   School,
   StaffUser,
   Student,
+  StudentGuardian,
 } from "../lib/domain/types";
 import type { EduTrackDatabase } from "./storage";
 
@@ -160,16 +161,25 @@ export function buildSeedDatabase(): EduTrackDatabase {
 
   // -- students & guardians -------------------------------------------------
   const students: Student[] = [
-    { id: "STU-0001", schoolId: SCHOOL_ID, initial: "J", dateOfBirth: "2019-04-14", assignedTeacherId: TAN, status: "active", createdAt: "2026-04-28T08:30:00.000Z" },
-    { id: "STU-0002", schoolId: SCHOOL_ID, initial: "M", dateOfBirth: "2019-11-22", assignedTeacherId: TAN, status: "awaiting_action", createdAt: "2026-08-19T08:00:00.000Z" },
-    { id: "STU-0003", schoolId: SCHOOL_ID, initial: "A", dateOfBirth: "2019-06-03", assignedTeacherId: TAN, status: "awaiting_action", createdAt: "2026-08-20T09:12:00.000Z" },
-    { id: "STU-0004", schoolId: SCHOOL_ID, initial: "K", dateOfBirth: "2018-07-19", assignedTeacherId: LIM, status: "completed", createdAt: "2026-04-20T10:00:00.000Z" },
+    { id: "STU-0001", schoolId: SCHOOL_ID, initial: "J", name: "Jules Arden", dateOfBirth: "2019-04-14", schoolLevel: "Primary 1", assignedTeacherId: TAN, status: "active", notes: "Responds well to visual prompts.", createdAt: "2026-04-28T08:30:00.000Z", updatedAt: "2026-08-18T02:15:00.000Z" },
+    { id: "STU-0002", schoolId: SCHOOL_ID, initial: "M", name: "Mira Sol", dateOfBirth: "2019-11-22", schoolLevel: "Kindergarten 2", assignedTeacherId: TAN, status: "awaiting_action", notes: "", createdAt: "2026-08-19T08:00:00.000Z", updatedAt: "2026-08-19T12:05:00.000Z" },
+    { id: "STU-0003", schoolId: SCHOOL_ID, initial: "A", name: "Ari Rowan", dateOfBirth: "2019-06-03", schoolLevel: "Primary 1", assignedTeacherId: TAN, status: "awaiting_action", notes: "Profile created; screening not started.", createdAt: "2026-08-20T09:12:00.000Z", updatedAt: "2026-08-20T09:12:00.000Z" },
+    { id: "STU-0004", schoolId: SCHOOL_ID, initial: "K", name: "Kai Mercer", dateOfBirth: "2018-07-19", schoolLevel: "Primary 2", assignedTeacherId: LIM, status: "completed", notes: "", createdAt: "2026-04-20T10:00:00.000Z", updatedAt: "2026-08-16T11:00:00.000Z" },
   ];
   const guardians: Guardian[] = [
-    { id: "GRD-j", studentId: "STU-0001", relationship: "Mother", email: "guardian.one@example.invalid", phone: "+65 0000 0001", status: "active" },
-    { id: "GRD-m", studentId: "STU-0002", relationship: "Father", email: "guardian.two@example.invalid", phone: "+65 0000 0002", status: "active" },
-    { id: "GRD-a", studentId: "STU-0003", relationship: "Mother", email: "guardian.three@example.invalid", phone: "+65 0000 0003", status: "active" },
-    { id: "GRD-k", studentId: "STU-0004", relationship: "Father", email: "guardian.four@example.invalid", phone: "+65 0000 0004", status: "active" },
+    { id: "GRD-j", name: "Sera Arden", studentId: "STU-0001", relationship: "Mother", email: "sera.arden@example.invalid", phone: "+65 0000 0001", status: "active" },
+    { id: "GRD-m", name: "Noah Sol", studentId: "STU-0002", relationship: "Father", email: "noah.sol@example.invalid", phone: "+65 0000 0002", status: "active" },
+    { id: "GRD-a", name: "Lina Rowan", studentId: "STU-0003", relationship: "Mother", email: "lina.rowan@example.invalid", phone: "+65 0000 0003", status: "active" },
+    { id: "GRD-k", name: "Evan Mercer", studentId: "STU-0004", relationship: "Father", email: "evan.mercer@example.invalid", phone: "+65 0000 0004", status: "active" },
+    { id: "GRD-family", name: "Morgan Arden", relationship: "Parent", email: "morgan.arden@example.invalid", phone: "+65 0000 0012", status: "active" },
+  ];
+  const studentGuardians: StudentGuardian[] = [
+    { studentId: "STU-0001", guardianId: "GRD-j", isPrimary: true, createdAt: "2026-04-28T08:31:00.000Z" },
+    { studentId: "STU-0001", guardianId: "GRD-family", isPrimary: false, createdAt: "2026-05-02T08:31:00.000Z" },
+    { studentId: "STU-0002", guardianId: "GRD-m", isPrimary: true, createdAt: "2026-08-19T08:01:00.000Z" },
+    { studentId: "STU-0003", guardianId: "GRD-a", isPrimary: false, createdAt: "2026-08-20T09:13:00.000Z" },
+    { studentId: "STU-0003", guardianId: "GRD-family", isPrimary: true, createdAt: "2026-08-20T09:14:00.000Z" },
+    { studentId: "STU-0004", guardianId: "GRD-k", isPrimary: true, createdAt: "2026-04-20T10:01:00.000Z" },
   ];
 
   // -- assessment & rubric content -----------------------------------------
@@ -228,11 +238,11 @@ export function buildSeedDatabase(): EduTrackDatabase {
 
   // -- enrolments -----------------------------------------------------------
   const enrolments: Enrolment[] = [
-    { id: "ENR-j-1", studentId: "STU-0001", curriculumVersionId: "CV-fcp-a-v3", teacherId: TAN, startDate: "2026-05-04", expectedCompletionDate: "2026-07-24", completedAt: "2026-07-24", status: "completed", createdAt: "2026-05-01T09:00:00.000Z" },
-    { id: "ENR-j-2", studentId: "STU-0001", curriculumVersionId: "CV-fdp-b-v2", teacherId: TAN, startDate: "2026-08-03", expectedCompletionDate: "2026-10-23", completedAt: null, status: "in_progress", createdAt: "2026-07-31T14:00:00.000Z" },
-    { id: "ENR-m-1", studentId: "STU-0002", curriculumVersionId: "CV-fdp-b-v2", teacherId: TAN, startDate: null, expectedCompletionDate: null, completedAt: null, status: "recommended", createdAt: "2026-08-19T10:00:00.000Z" },
-    { id: "ENR-k-1", studentId: "STU-0004", curriculumVersionId: "CV-fcp-a-v3", teacherId: LIM, startDate: "2026-05-06", expectedCompletionDate: "2026-07-29", completedAt: "2026-07-29", status: "completed", createdAt: "2026-05-02T09:00:00.000Z" },
-    { id: "ENR-k-2", studentId: "STU-0004", curriculumVersionId: "CV-acp-c-v1", teacherId: LIM, startDate: null, expectedCompletionDate: null, completedAt: null, status: "parent_accepted", createdAt: "2026-08-16T11:00:00.000Z" },
+    { id: "ENR-j-1", studentId: "STU-0001", curriculumVersionId: "CV-fcp-a-v3", teacherId: TAN, startDate: "2026-05-04", expectedCompletionDate: "2026-07-24", completedAt: "2026-07-24", status: "completed", createdAt: "2026-05-01T09:00:00.000Z", updatedAt: "2026-07-24T09:00:00.000Z" },
+    { id: "ENR-j-2", studentId: "STU-0001", curriculumVersionId: "CV-fdp-b-v2", teacherId: TAN, startDate: "2026-08-03", expectedCompletionDate: "2026-10-23", completedAt: null, status: "in_progress", createdAt: "2026-07-31T14:00:00.000Z", updatedAt: "2026-08-18T02:15:00.000Z" },
+    { id: "ENR-m-1", studentId: "STU-0002", curriculumVersionId: "CV-fdp-b-v2", teacherId: TAN, startDate: null, expectedCompletionDate: null, completedAt: null, status: "recommended", createdAt: "2026-08-19T10:00:00.000Z", updatedAt: "2026-08-19T10:00:00.000Z" },
+    { id: "ENR-k-1", studentId: "STU-0004", curriculumVersionId: "CV-fcp-a-v3", teacherId: LIM, startDate: "2026-05-06", expectedCompletionDate: "2026-07-29", completedAt: "2026-07-29", status: "completed", createdAt: "2026-05-02T09:00:00.000Z", updatedAt: "2026-07-29T09:00:00.000Z" },
+    { id: "ENR-k-2", studentId: "STU-0004", curriculumVersionId: "CV-acp-c-v1", teacherId: LIM, startDate: null, expectedCompletionDate: null, completedAt: null, status: "parent_accepted", createdAt: "2026-08-16T11:00:00.000Z", updatedAt: "2026-08-16T11:00:00.000Z" },
   ];
 
   // -- assessment sessions --------------------------------------------------
@@ -394,6 +404,7 @@ export function buildSeedDatabase(): EduTrackDatabase {
     staffUsers,
     students,
     guardians,
+    studentGuardians,
     assessmentDefinitions,
     assessmentVersions: [assessmentV1],
     rubricDefinitions,

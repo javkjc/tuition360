@@ -6,6 +6,7 @@ import { useEduTrackDatabase } from "../hooks/edu-track";
 import { ContextualNavigation, PageHeader } from "./AppShell";
 import { NotFoundView } from "./not-found-view";
 import { Icon, Panel, ProgressBar, StatusPill } from "./ui";
+import { EnrolmentStatusEditor } from "./T1Management";
 
 const STATUS_TONES = {
   recommended: "amber",
@@ -77,6 +78,9 @@ export function EnrolmentDetailView({ studentId, enrolmentId }: { studentId: str
           </div>
         ) : null}
       </div>
+      <Panel title="Operational details" eyebrow="Manage enrolment">
+        <EnrolmentStatusEditor enrolmentId={detail.enrolment.id} initialStatus={detail.enrolment.status} startDate={detail.enrolment.startDate} expectedCompletionDate={detail.enrolment.expectedCompletionDate} />
+      </Panel>
       <Panel title="Lessons" eyebrow={`${detail.lessons.length} sessions`}>
         <ProgressBar
           value={detail.progressPercent}

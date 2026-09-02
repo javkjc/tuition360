@@ -1,28 +1,36 @@
 # Tuition360 API permission matrix
 
-The Worker exposes only resource routes that have current consumers. GET
-requires the resource read permission; authenticated PUT requires the resource
-manage permission and an expected per-resource revision. The dashboard is
-read-only.
+The Worker exposes only resource routes that have current consumers. Reads
+require a resource read permission and state changes require the resource
+manage permission plus the reusable same-origin check.
 
-| Route | GET | PUT |
+| Route | Read | Mutation |
 | --- | --- | --- |
 | `/api/dashboard` | `dashboard.read` | none |
-| `/api/students` | `students.read` | `students.manage` |
+| `/api/students` | `students.read` | `POST` `students.manage` |
+| `/api/students/:studentId` | `students.read` | `PATCH` `students.manage` |
+| `/api/students/:studentId/guardians` | `students.read` | `POST` `students.manage` |
+| `/api/students/:studentId/guardians/:guardianId` | `students.read` | `POST`, `PATCH`, `DELETE` `students.manage` |
 | `/api/curricula` | `curricula.read` | `curricula.manage` |
-| `/api/enrolments` | `enrolments.read` | `enrolments.manage` |
+| `/api/enrolments` | `enrolments.read` | `POST` `enrolments.manage` |
+| `/api/enrolments/:enrolmentId` | `enrolments.read` | `PATCH` `enrolments.manage` |
 | `/api/screenings` | `screenings.read` | `screenings.manage` |
 | `/api/lessons` | `lessons.read` | `lessons.manage` |
 | `/api/reviews` | `reviews.read` | `reviews.manage` |
 | `/api/reports` | `reports.read` | `reports.manage`; new `current` report versions additionally require `reports.publish` |
+| `/api/session/permissions` | active authenticated user | none |
 | `/api/admin/*` | reusable admin policy | reusable admin policy |
 | `/api/admin/access-control/sync` | none | active `SUPER_ADMIN` plus same-origin POST |
 
 `reports.publish` is registered for publication transitions and included in the
 application defaults. Creating/correcting a non-published report requires
 `reports.manage`; a resource write that introduces a new `current` report also
-requires `reports.publish`. A T1 command endpoint should split publish from
-create/correct explicitly.
+requires `reports.publish`.
+
+T1 command handlers authorize before parsing mutation bodies, invoke the shared
+domain service against a D1-loaded snapshot, and persist only the relevant
+resource envelope with its expected revision. They never accept actor identity,
+roles, permissions, or student ownership from the request body.
 
 `assignments.read`, `assignments.manage`, and `parent_reports.manage` are
 registered for the existing application capability surface. Assignments do not

@@ -7,6 +7,7 @@ import type {
   LessonSession,
   ReportVersion,
   Review,
+  Guardian,
   StaffUser,
   Student,
 } from "../lib/domain/types";
@@ -25,6 +26,15 @@ export interface EnrolmentDetail {
 
 export function findStudent(db: EduTrackDatabase, studentId: string): Student | null {
   return db.students.find((student) => student.id === studentId) ?? null;
+}
+
+export function guardiansForStudent(db: EduTrackDatabase, studentId: string): Guardian[] {
+  const linkedIds = db.studentGuardians
+    .filter((link) => link.studentId === studentId)
+    .sort((left, right) => Number(right.isPrimary) - Number(left.isPrimary))
+    .map((link) => link.guardianId);
+  const legacyIds = db.guardians.filter((guardian) => guardian.studentId === studentId).map((guardian) => guardian.id);
+  return [...new Set([...linkedIds, ...legacyIds])].flatMap((id) => db.guardians.find((guardian) => guardian.id === id) ?? []);
 }
 
 export function staffName(db: EduTrackDatabase, staffId: string | null): string {

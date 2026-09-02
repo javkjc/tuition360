@@ -1,7 +1,19 @@
 import { nextId, nowIso } from "../lib/domain/ids.ts";
 import { buildCriterionResults, computeOverallScore, resolveTier } from "../lib/domain/scoring.ts";
 import { TIER_CURRICULUM_RECOMMENDATION } from "../lib/domain/config.ts";
-import { TIER_PROFILES, type LessonSession, type ReportDisplayType, type ReportType } from "../lib/domain/types.ts";
+import {
+  TIER_PROFILES,
+  type ActivityRecord,
+  type Enrolment,
+  type EnrolmentStatus,
+  type Guardian,
+  type LessonSession,
+  type ReportDisplayType,
+  type ReportType,
+  type Student,
+  type StudentStatus,
+  type StudentGuardian,
+} from "../lib/domain/types.ts";
 import { EduTrackRepository } from "../data/repository.ts";
 import type { EduTrackDatabase } from "../data/storage.ts";
 
@@ -20,6 +32,40 @@ export interface LessonCompletionInput {
   issueTakeHome: boolean;
 }
 
+export interface CreateStudentInput {
+  name: string;
+  dateOfBirth: string;
+  schoolLevel: string;
+  assignedTeacherId: string;
+  notes: string;
+}
+
+export type UpdateStudentInput = Partial<Pick<CreateStudentInput, "name" | "dateOfBirth" | "schoolLevel" | "assignedTeacherId" | "notes">> & { status?: StudentStatus };
+
+export interface CreateGuardianInput {
+  name: string;
+  relationship: string;
+  email: string;
+  phone: string;
+  isPrimary: boolean;
+}
+
+export type UpdateGuardianInput = Partial<Pick<CreateGuardianInput, "name" | "relationship" | "email" | "phone">>;
+
+export interface CreateEnrolmentInput {
+  studentId: string;
+  curriculumId: string;
+  curriculumVersionId: string;
+  teacherId?: string;
+  startDate: string | null;
+}
+
+export interface UpdateEnrolmentInput {
+  status?: EnrolmentStatus;
+  startDate?: string | null;
+  expectedCompletionDate?: string | null;
+}
+
 /**
  * Application service: every mutation flows through here so invariants hold
  * regardless of which screen triggered them:
@@ -30,6 +76,209 @@ export interface LessonCompletionInput {
  */
 export class EduTrackService {
   constructor(private repo: EduTrackRepository) {}
+
+  private requireStudent(database: EduTrackDatabase, studentId: string): Student {
+    const student = database.students.find((item) => item.id === studentId);
+    if (!student) throw new DomainError(`Unknown student: ${studentId}`);
+    return student;
+  }
+
+  private isGuardianLinked(database: EduTrackDatabase, studentId: string, guardianId: string): boolean {
+    return database.studentGuardians.some((link) => link.studentId === studentId && link.guardianId === guardianId) ||
+      database.guardians.some((guardian) => guardian.id === guardianId && guardian.studentId === studentId);
+  }
+
+  createStudent(input: CreateStudentInput): Student {
+    const database = this.repo.getSnapshot();
+    const name = requiredText(input.name, "Student name");
+    const dateOfBirth = validDate(input.dateOfBirth, "Date of birth");
+    const schoolLevel = input.schoolLevel.trim();
+    const notes = input.notes.trim();
+    const teacher = database.staffUsers.find((staff) => staff.id === input.assignedTeacherId);
+    if (!teacher) throw new DomainError("Assigned teacher not found");
+    const school = database.schools[0];
+    if (!school) throw new DomainError("School not found");
+    if (database.students.some((student) => student.name.toLowerCase() === name.toLowerCase() && student.dateOfBirth === dateOfBirth)) {
+      throw new DomainError("A student with this name and date of birth already exists");
+    }
+    const timestamp = nowIso();
+    const student: Student = {
+      id: nextId("STU"),
+      schoolId: school.id,
+      initial: name.slice(0, 1).toUpperCase(),
+      name,
+      dateOfBirth,
+      schoolLevel,
+      assignedTeacherId: teacher.id,
+      status: "active",
+      notes,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+    this.repo.mutate((current) => ({
+      ...current,
+      students: [...current.students, student],
+      activityRecords: [activity("student_created", student.id, "student", student.id, teacher.id, "Student profile created", "blue"), ...current.activityRecords],
+    }));
+    return student;
+  }
+
+  updateStudent(studentId: string, input: UpdateStudentInput): Student {
+    const database = this.repo.getSnapshot();
+    const existing = database.students.find((student) => student.id === studentId);
+    if (!existing) throw new DomainError(`Unknown student: ${studentId}`);
+    const name = input.name === undefined ? existing.name : requiredText(input.name, "Student name");
+    const dateOfBirth = input.dateOfBirth === undefined ? existing.dateOfBirth : validDate(input.dateOfBirth, "Date of birth");
+    const assignedTeacherId = input.assignedTeacherId ?? existing.assignedTeacherId;
+    if (!database.staffUsers.some((staff) => staff.id === assignedTeacherId)) throw new DomainError("Assigned teacher not found");
+    if (database.students.some((student) => student.id !== studentId && student.name.toLowerCase() === name.toLowerCase() && student.dateOfBirth === dateOfBirth)) {
+      throw new DomainError("A student with this name and date of birth already exists");
+    }
+    const updated: Student = {
+      ...existing,
+      name,
+      initial: name.slice(0, 1).toUpperCase(),
+      dateOfBirth,
+      schoolLevel: input.schoolLevel === undefined ? existing.schoolLevel : input.schoolLevel.trim(),
+      assignedTeacherId,
+      status: input.status ?? existing.status,
+      notes: input.notes === undefined ? existing.notes : input.notes.trim(),
+      updatedAt: nextTimestamp(existing.updatedAt),
+    };
+    this.repo.mutate((current) => ({
+      ...current,
+      students: current.students.map((student) => student.id === studentId ? updated : student),
+      activityRecords: [activity("student_updated", studentId, "student", studentId, assignedTeacherId, "Student profile updated", "blue"), ...current.activityRecords],
+    }));
+    return updated;
+  }
+
+  addGuardian(studentId: string, input: CreateGuardianInput): Guardian {
+    const database = this.repo.getSnapshot();
+    this.requireStudent(database, studentId);
+    const values = guardianValues(input);
+    const existing = database.guardians.find((guardian) => values.email !== "" && guardian.email.toLowerCase() === values.email && guardian.phone === values.phone) ?? null;
+    const guardian = existing ?? {
+      id: nextId("GRD"),
+      name: values.name,
+      relationship: values.relationship,
+      email: values.email,
+      phone: values.phone,
+      status: "active" as const,
+    };
+    this.repo.mutate((current) => {
+      const hasGuardian = current.guardians.some((item) => item.id === guardian.id);
+      const links = linkGuardian(current.studentGuardians, studentId, guardian.id, input.isPrimary);
+      return {
+        ...current,
+        guardians: hasGuardian ? current.guardians : [...current.guardians, guardian],
+        studentGuardians: links,
+        activityRecords: [activity(hasGuardian ? "student_guardian_linked" : "guardian_added", studentId, "guardian", guardian.id, null, hasGuardian ? "Guardian linked" : "Guardian added", "blue"), ...current.activityRecords],
+      };
+    });
+    return guardian;
+  }
+
+  linkExistingGuardian(studentId: string, guardianId: string, isPrimary: boolean): void {
+    const database = this.repo.getSnapshot();
+    this.requireStudent(database, studentId);
+    if (!database.guardians.some((guardian) => guardian.id === guardianId)) throw new DomainError("Guardian not found");
+    if (database.studentGuardians.some((link) => link.studentId === studentId && link.guardianId === guardianId && link.isPrimary === isPrimary)) return;
+    this.repo.mutate((current) => ({
+      ...current,
+      studentGuardians: linkGuardian(current.studentGuardians, studentId, guardianId, isPrimary),
+      activityRecords: [activity("student_guardian_linked", studentId, "guardian", guardianId, null, "Guardian linked", "blue"), ...current.activityRecords],
+    }));
+  }
+
+  updateGuardian(studentId: string, guardianId: string, input: UpdateGuardianInput): Guardian {
+    const database = this.repo.getSnapshot();
+    if (!database.guardians.some((guardian) => guardian.id === guardianId) || !this.isGuardianLinked(database, studentId, guardianId)) {
+      throw new DomainError("Guardian is not associated with this student");
+    }
+    const existing = database.guardians.find((guardian) => guardian.id === guardianId);
+    if (!existing) throw new DomainError("Guardian not found");
+    const values = guardianValues({
+      name: input.name ?? existing.name,
+      relationship: input.relationship ?? existing.relationship,
+      email: input.email ?? existing.email,
+      phone: input.phone ?? existing.phone,
+    });
+    if (database.guardians.some((guardian) => guardian.id !== guardianId && values.email !== "" && guardian.email.toLowerCase() === values.email && guardian.phone === values.phone)) {
+      throw new DomainError("A guardian with this email and phone already exists");
+    }
+    const updated = { ...existing, ...values };
+    this.repo.mutate((current) => ({
+      ...current,
+      guardians: current.guardians.map((guardian) => guardian.id === guardianId ? updated : guardian),
+      activityRecords: [activity("guardian_updated", studentId, "guardian", guardianId, null, "Guardian details updated", "blue"), ...current.activityRecords],
+    }));
+    return updated;
+  }
+
+  unlinkGuardian(studentId: string, guardianId: string): void {
+    const database = this.repo.getSnapshot();
+    if (!this.isGuardianLinked(database, studentId, guardianId)) throw new DomainError("Guardian is not associated with this student");
+    this.repo.mutate((current) => ({
+      ...current,
+      studentGuardians: promotePrimaryAfterUnlink(current.studentGuardians.filter((link) => !(link.studentId === studentId && link.guardianId === guardianId)), studentId),
+      guardians: current.guardians.map((guardian) => guardian.studentId === studentId && guardian.id === guardianId ? { ...guardian, studentId: undefined } : guardian),
+      activityRecords: [activity("student_guardian_unlinked", studentId, "guardian", guardianId, null, "Guardian unlinked", "amber"), ...current.activityRecords],
+    }));
+  }
+
+  createEnrolment(input: CreateEnrolmentInput): Enrolment {
+    const database = this.repo.getSnapshot();
+    const student = this.requireStudent(database, input.studentId);
+    const version = database.curriculumVersions.find((item) => item.id === input.curriculumVersionId);
+    if (!version || version.definitionId !== input.curriculumId) throw new DomainError("Curriculum version does not belong to the selected curriculum");
+    const teacherId = input.teacherId ?? student.assignedTeacherId;
+    if (!database.staffUsers.some((staff) => staff.id === teacherId)) throw new DomainError("Assigned teacher not found");
+    const startDate = input.startDate === null ? null : validDate(input.startDate, "Start date");
+    const timestamp = nowIso();
+    const enrolment: Enrolment = {
+      id: nextId("ENR"),
+      studentId: input.studentId,
+      curriculumVersionId: version.id,
+      teacherId,
+      startDate,
+      expectedCompletionDate: null,
+      completedAt: null,
+      status: "enrolled",
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+    this.repo.mutate((current) => ({
+      ...current,
+      enrolments: [...current.enrolments, enrolment],
+      activityRecords: [activity("enrolment_created", input.studentId, "enrolment", enrolment.id, teacherId, "Enrolment created", "blue"), ...current.activityRecords],
+    }));
+    return enrolment;
+  }
+
+  updateEnrolment(enrolmentId: string, input: UpdateEnrolmentInput): Enrolment {
+    const database = this.repo.getSnapshot();
+    const existing = database.enrolments.find((enrolment) => enrolment.id === enrolmentId);
+    if (!existing) throw new DomainError(`Unknown enrolment: ${enrolmentId}`);
+    if (input.status !== undefined && input.status !== existing.status && !canTransition(existing.status, input.status)) {
+      throw new DomainError(`Enrolment cannot move from ${existing.status} to ${input.status}`);
+    }
+    const status = input.status ?? existing.status;
+    const updated = {
+      ...existing,
+      status,
+      startDate: input.startDate === undefined ? existing.startDate : input.startDate === null ? null : validDate(input.startDate, "Start date"),
+      expectedCompletionDate: input.expectedCompletionDate === undefined ? existing.expectedCompletionDate : input.expectedCompletionDate === null ? null : validDate(input.expectedCompletionDate, "Expected completion date"),
+      completedAt: status === "completed" ? existing.completedAt ?? nextTimestamp(existing.updatedAt) : existing.completedAt,
+      updatedAt: nextTimestamp(existing.updatedAt),
+    } satisfies Enrolment;
+    this.repo.mutate((current) => ({
+      ...current,
+      enrolments: current.enrolments.map((enrolment) => enrolment.id === enrolmentId ? updated : enrolment),
+      activityRecords: [activity("enrolment_updated", existing.studentId, "enrolment", enrolmentId, existing.teacherId, "Enrolment updated", "blue"), ...current.activityRecords],
+    }));
+    return updated;
+  }
 
   // ---------------------------------------------------------------------
   // Screening
@@ -141,7 +390,7 @@ export class EduTrackService {
             : item,
         ),
         students: database.students.map((student) =>
-          student.id === session.studentId ? { ...student, status: "awaiting_action" as const } : student,
+          student.id === session.studentId ? { ...student, status: "awaiting_action" as const, updatedAt: nextTimestamp(student.updatedAt) } : student,
         ),
         activityRecords: [
           {
@@ -181,6 +430,7 @@ export class EduTrackService {
               completedAt: null,
               status: "recommended" as const,
               createdAt: completedAt,
+              updatedAt: completedAt,
             },
           ],
           activityRecords: [
@@ -263,7 +513,7 @@ export class EduTrackService {
     if (!report) throw new DomainError(`Unknown report version: ${reportVersionId}`);
     if (db.parentDecisions.some((existing) => existing.reportVersionId === reportVersionId)) return;
 
-    const guardian = db.guardians.find((item) => item.studentId === report.studentId);
+    const guardian = this.repo.guardianByStudent(report.studentId);
     if (!guardian) throw new DomainError("No guardian on file for this student");
     const decidedAt = nowIso();
 
@@ -295,7 +545,7 @@ export class EduTrackService {
               enrolment.studentId === report.studentId &&
               enrolment.status === "recommended" &&
               enrolmentDefinition === report.recommendationCurriculumDefinitionId;
-            return matches ? { ...enrolment, status: "parent_accepted" as const } : enrolment;
+            return matches ? { ...enrolment, status: "parent_accepted" as const, updatedAt: nextTimestamp(enrolment.updatedAt) } : enrolment;
           }),
         };
       }
@@ -408,6 +658,7 @@ export class EduTrackService {
                 startDate: item.startDate ?? today,
                 expectedCompletionDate:
                   item.expectedCompletionDate ?? addWeeks(today, Math.ceil(templates.length)),
+                updatedAt: nextTimestamp(item.updatedAt),
               }
             : item,
         ),
@@ -643,7 +894,7 @@ export class EduTrackService {
         reviews: database.reviews.map((item) => (item.id === reviewId ? { ...item, status: "completed" as const } : item)),
         enrolments: database.enrolments.map((item) =>
           item.id === review.enrolmentId && review.kind === "final_review"
-            ? { ...item, status: "completed" as const, completedAt }
+            ? { ...item, status: "completed" as const, completedAt, updatedAt: nextTimestamp(item.updatedAt) }
             : item,
         ),
         reportVersions: [
@@ -696,4 +947,65 @@ function addWeeks(isoDate: string, weeks: number): string {
   const date = new Date(isoDate + "T00:00:00Z");
   date.setUTCDate(date.getUTCDate() + weeks * 7);
   return date.toISOString().slice(0, 10);
+}
+
+function requiredText(value: string, label: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) throw new DomainError(`${label} is required`);
+  return trimmed;
+}
+
+function validDate(value: string, label: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new DomainError(`${label} must be a valid date`);
+  const date = new Date(`${value}T00:00:00Z`);
+  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value) {
+    throw new DomainError(`${label} must be a valid date`);
+  }
+  return value;
+}
+
+function nextTimestamp(previous: string): string {
+  const current = Date.now();
+  const previousTime = Date.parse(previous);
+  const next = Number.isNaN(previousTime) ? current : Math.max(current, previousTime + 1);
+  return new Date(next).toISOString();
+}
+
+function guardianValues(input: Pick<CreateGuardianInput, "name" | "relationship" | "email" | "phone">): Pick<Guardian, "name" | "relationship" | "email" | "phone"> {
+  const name = requiredText(input.name, "Guardian name");
+  const relationship = requiredText(input.relationship, "Relationship");
+  const email = input.email.trim().toLowerCase();
+  if (email && !/^\S+@\S+\.\S+$/.test(email)) throw new DomainError("Guardian email must be valid");
+  return { name, relationship, email, phone: input.phone.trim() };
+}
+
+function linkGuardian(links: readonly StudentGuardian[], studentId: string, guardianId: string, isPrimary: boolean): StudentGuardian[] {
+  const timestamp = nowIso();
+  return links.some((link) => link.studentId === studentId && link.guardianId === guardianId)
+    ? links.map((link) => link.studentId === studentId && link.guardianId === guardianId ? { ...link, isPrimary } : isPrimary && link.studentId === studentId ? { ...link, isPrimary: false } : link)
+    : [...links.map((link) => isPrimary && link.studentId === studentId ? { ...link, isPrimary: false } : link), { studentId, guardianId, isPrimary, createdAt: timestamp }];
+}
+
+function promotePrimaryAfterUnlink(links: StudentGuardian[], studentId: string): StudentGuardian[] {
+  if (links.some((link) => link.studentId === studentId && link.isPrimary)) return links;
+  let promoted = false;
+  return links.map((link) => {
+    if (!promoted && link.studentId === studentId) {
+      promoted = true;
+      return { ...link, isPrimary: true };
+    }
+    return link;
+  });
+}
+
+function activity(type: ActivityRecord["type"], studentId: string | null, entityType: string, entityId: string, actorStaffId: string | null, summary: string, tone: ActivityRecord["tone"]): ActivityRecord {
+  return { id: nextId("ACT"), type, studentId, entityType, entityId, actorStaffId, occurredAt: nowIso(), summary, tone };
+}
+
+function canTransition(from: EnrolmentStatus, to: EnrolmentStatus): boolean {
+  if (from === "recommended") return ["parent_accepted", "enrolled", "cancelled"].includes(to);
+  if (from === "parent_accepted") return ["enrolled", "in_progress", "cancelled"].includes(to);
+  if (from === "enrolled") return ["in_progress", "cancelled"].includes(to);
+  if (from === "in_progress") return ["completed", "cancelled"].includes(to);
+  return false;
 }

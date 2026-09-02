@@ -28,8 +28,19 @@ function validateReferences(database: EduTrackDatabase): void {
   const enrolments = new Map(database.enrolments.map((enrolment) => [enrolment.id, enrolment]));
   const reports = new Map(database.reportVersions.map((report) => [report.id, report]));
 
+  const guardianIds = new Set(database.guardians.map((guardian) => guardian.id));
+  const guardianLinks = new Set<string>();
   for (const guardian of database.guardians) {
-    if (!studentIds.has(guardian.studentId)) throw new InvalidDomainTransitionError("guardian_student_reference");
+    if (guardian.studentId !== undefined && !studentIds.has(guardian.studentId)) {
+      throw new InvalidDomainTransitionError("guardian_student_reference");
+    }
+  }
+  for (const link of database.studentGuardians) {
+    const key = `${link.studentId}:${link.guardianId}`;
+    if (!studentIds.has(link.studentId) || !guardianIds.has(link.guardianId) || guardianLinks.has(key)) {
+      throw new InvalidDomainTransitionError("student_guardian_reference");
+    }
+    guardianLinks.add(key);
   }
   for (const enrolment of database.enrolments) {
     if (!studentIds.has(enrolment.studentId) || !curriculumVersionIds.has(enrolment.curriculumVersionId)) {
@@ -64,12 +75,16 @@ function validateReferences(database: EduTrackDatabase): void {
   for (const share of database.reportShares) {
     const report = reports.get(share.reportVersionId);
     const guardian = database.guardians.find((item) => item.id === share.guardianId);
-    if (!report || !guardian || guardian.studentId !== report.studentId) throw new InvalidDomainTransitionError("report_share_scope");
+    const linked = database.studentGuardians.some((link) => link.studentId === report?.studentId && link.guardianId === share.guardianId);
+    const legacyLinked = guardian?.studentId === report?.studentId;
+    if (!report || !guardian || (!linked && !legacyLinked)) throw new InvalidDomainTransitionError("report_share_scope");
   }
   for (const decision of database.parentDecisions) {
     const report = reports.get(decision.reportVersionId);
     const guardian = database.guardians.find((item) => item.id === decision.guardianId);
-    if (!report || report.studentId !== decision.studentId || !guardian || guardian.studentId !== decision.studentId) {
+    const linked = database.studentGuardians.some((link) => link.studentId === decision.studentId && link.guardianId === decision.guardianId);
+    const legacyLinked = guardian?.studentId === decision.studentId;
+    if (!report || report.studentId !== decision.studentId || !guardian || (!linked && !legacyLinked)) {
       throw new InvalidDomainTransitionError("parent_decision_scope");
     }
   }

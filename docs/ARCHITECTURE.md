@@ -30,7 +30,7 @@ and adds explicit production and portfolio runtime boundaries.
             -> StorageAdapter
 
     demo         -> MemoryStorageAdapter + LocalSnapshotStorageAdapter + seed
-    production   -> RemoteStorageAdapter -> Worker resource APIs -> D1
+    production   -> RemoteStorageAdapter -> Worker resource/command APIs -> D1
                                        -> reusable auth/RBAC/audit/security
 
 The UI does not import D1 bindings, Worker secrets, or Cloudflare Access. The
@@ -40,7 +40,8 @@ snapshot rather than implementing a second set of business rules.
 
 ## Production persistence
 
-`migrations/0002_tuition360_normalized.sql` and `worker/repositories/` provide
+`migrations/0002_tuition360_normalized.sql` and
+`migrations/0003_student_guardian_metadata.sql` plus `worker/repositories/` provide
 the production D1 path. Domain collections are stored in normalized tables
 with explicit relationship columns, indexes, token hashes, a separate
 screening-result table, and per-resource revisions. The validated domain JSON
@@ -50,6 +51,12 @@ SQL stays localized to the Worker repository.
 `/api/state` remains only as a deprecated compatibility path. It is protected
 by the reusable authorization adapter, applies same-origin checks to PUT, and
 has no current production caller. It is not used for new features.
+
+Students and enrolments use `worker/t1-api.ts`. The handler performs the auth
+gate before parsing mutation bodies, applies the shared `EduTrackService` to a
+D1-loaded snapshot, and writes scoped student or enrolment resources. The
+client transport translates local service mutations into these command routes;
+it does not send aggregate state for T1 writes.
 
 ## Auth/admin integration boundary
 

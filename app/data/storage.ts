@@ -18,6 +18,7 @@ import type {
   School,
   StaffUser,
   Student,
+  StudentGuardian,
 } from "../lib/domain/types";
 
 /** The complete relational application state, storage-agnostic. */
@@ -26,6 +27,7 @@ export interface EduTrackDatabase {
   staffUsers: StaffUser[];
   students: Student[];
   guardians: Guardian[];
+  studentGuardians: StudentGuardian[];
   assessmentDefinitions: AssessmentDefinition[];
   assessmentVersions: AssessmentVersion[];
   rubricDefinitions: RubricDefinition[];
@@ -49,6 +51,7 @@ export function emptyDatabase(): EduTrackDatabase {
     staffUsers: [],
     students: [],
     guardians: [],
+    studentGuardians: [],
     assessmentDefinitions: [],
     assessmentVersions: [],
     rubricDefinitions: [],
@@ -81,6 +84,7 @@ const DATABASE_COLLECTION_KEYS = [
   "staffUsers",
   "students",
   "guardians",
+  "studentGuardians",
   "assessmentDefinitions",
   "assessmentVersions",
   "rubricDefinitions",

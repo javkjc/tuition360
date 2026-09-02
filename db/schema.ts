@@ -48,6 +48,8 @@ export const tuition360ActivityRecords = domainRecordTable("tuition360_activity_
 export const tuition360StudentGuardians = sqliteTable("tuition360_student_guardians", {
   studentId: text("student_id").notNull(),
   guardianId: text("guardian_id").notNull(),
+  isPrimary: integer("is_primary", { mode: "boolean" }).notNull().default(false),
+  createdAt: text("created_at").notNull(),
 });
 
 export const tuition360ScreeningResults = sqliteTable("tuition360_screening_results", {

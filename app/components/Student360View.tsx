@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { ReactNode } from "react";
 import { formatDelta } from "../lib/domain/scoring";
-import type { CriterionResult, PlacementTier } from "../lib/domain/types";
+import type { CriterionResult, PlacementTier, Student } from "../lib/domain/types";
 import {
   activeEnrolment,
   activityDisplayDate,
@@ -14,6 +14,7 @@ import {
   draftScreening,
   enrolmentsForStudent,
   findStudent,
+  guardiansForStudent,
   reportsForStudent,
   staffName,
   studentActivities,
@@ -22,6 +23,7 @@ import { useEduTrackDatabase, useEduTrackService } from "../hooks/edu-track";
 import { ContextualNavigation, PageHeader } from "./AppShell";
 import { NotFoundView } from "./not-found-view";
 import { Button, Icon, Panel, ProgressBar, ScoreBar, StatusPill } from "./ui";
+import { StudentOperations } from "./T1Management";
 
 type StudentTab = "Overview" | "Journey" | "Assessments" | "Curriculum" | "Reviews" | "Reports" | "Activity";
 
@@ -43,7 +45,7 @@ export function Student360View({ studentId }: { studentId: string }) {
   const detail = activeEnrolment(db, studentId);
   const screening = completedScreening(db, studentId);
   const draft = draftScreening(db, studentId);
-  const guardian = db.guardians.find((item) => item.studentId === studentId) ?? null;
+  const guardian = guardiansForStudent(db, studentId)[0] ?? null;
   const share = guardian
     ? db.reportShares.find(
         (item) =>
@@ -94,8 +96,8 @@ export function Student360View({ studentId }: { studentId: string }) {
       />
       <PageHeader
         eyebrow="Student 360"
-        title={`Student ${student.initial}`}
-        description={`${student.id} · ${db.schools.find((school) => school.id === student.schoolId)?.name ?? ""}`}
+        title={student.name}
+        description={`Student ${student.initial} · ${student.id} · ${db.schools.find((school) => school.id === student.schoolId)?.name ?? ""}`}
         action={headerAction}
       />
       <div className="student-summary-strip">
@@ -109,7 +111,7 @@ export function Student360View({ studentId }: { studentId: string }) {
           <button type="button" role="tab" aria-selected={tab === item} className={tab === item ? "is-active" : ""} key={item} onClick={() => setTab(item)}>{item}</button>
         ))}
       </div>
-      {tab === "Overview" ? <OverviewTab studentId={studentId} /> : null}
+      {tab === "Overview" ? <OverviewTab student={student} studentId={studentId} /> : null}
       {tab === "Journey" ? (
         <Panel title="Chronological journey" eyebrow="History">
           <Timeline items={buildJourneyTimeline(db, studentId)} />
@@ -155,7 +157,7 @@ function SummaryItem({ label, value, detail }: { label: string; value: ReactNode
   return <div className="summary-item"><span>{label}</span><strong>{value}</strong><small>{detail}</small></div>;
 }
 
-function OverviewTab({ studentId }: { studentId: string }) {
+function OverviewTab({ student, studentId }: { student: Student; studentId: string }) {
   const db = useEduTrackDatabase();
   const detail = activeEnrolment(db, studentId);
   const screening = completedScreening(db, studentId);
@@ -259,6 +261,7 @@ function OverviewTab({ studentId }: { studentId: string }) {
         <RecentActivityPanel studentId={studentId} limit={4} />
       </div>
       <OriginalScreeningPanel studentId={studentId} />
+      <StudentOperations student={student} />
     </>
   );
 }

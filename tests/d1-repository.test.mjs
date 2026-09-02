@@ -67,6 +67,11 @@ const database = {
               return { success: true, meta: { changes: 1 } };
             }
             if (sql.includes("INSERT INTO tuition360_student_guardians") || sql.includes("INSERT INTO tuition360_screening_results")) {
+              if (sql.includes("INSERT INTO tuition360_student_guardians")) {
+                const rows = tables.get("tuition360_student_guardians") ?? new Map();
+                rows.set(`${values[0]}:${values[1]}`, { student_id: values[0], guardian_id: values[1], is_primary: values[2], created_at: values[3] });
+                tables.set("tuition360_student_guardians", rows);
+              }
               return { success: true, meta: { changes: 1 } };
             }
             if (sql.startsWith("UPDATE tuition360_parent_report_access")) {
@@ -141,6 +146,8 @@ test("normalized D1 repository round-trips student relationships and pinned doma
   parentShare.token_hash = createHash("sha256").update("share-token-m-scr").digest("hex");
   const loaded = await repository.load();
   assert.equal(loaded.students.length, seed.students.length);
+  assert.equal(loaded.studentGuardians.length, seed.studentGuardians.length);
+  assert.equal(loaded.studentGuardians.find((item) => item.studentId === "STU-0001" && item.isPrimary)?.guardianId, "GRD-j");
   assert.equal(loaded.guardians[0].studentId, loaded.students[0].id);
   assert.equal(loaded.enrolments.find((item) => item.id === "ENR-m-1").curriculumVersionId, "CV-fdp-b-v2");
   assert.equal(loaded.assessmentSessions.find((item) => item.id === "SES-j-screening").rubricVersionId, "RUB-placement-v1");

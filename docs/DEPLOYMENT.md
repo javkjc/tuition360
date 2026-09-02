@@ -26,7 +26,8 @@ in source control.
    SUPER_ADMIN.
 3. The Worker adapter already calls the module's ACTIVE-user and permission
    checks, and the resource APIs already apply request IDs, security headers,
-   runtime logging, audit, and same-origin mutation checks.
+   runtime logging, audit, and same-origin mutation checks. Students and
+   enrolments use domain-oriented command routes with the same checks.
 4. Apply auth and Tuition360 D1 migrations:
 
        npm run db:create
@@ -40,7 +41,15 @@ Use npm run db:migrate:local for a local migration rehearsal.
        npm run bootstrap-admin -- --email admin@example.com --name "Centre Admin" --database tuition360-production
 
    The command is a dry-run unless explicit apply flags are supplied.
-6. Run authenticated provision -> access -> revoke tests, then deploy:
+6. Register application permissions and defaults through the reusable access
+   control sync after the first active SUPER_ADMIN is available:
+
+       curl -X POST -H 'Origin: https://REPLACE_WITH_PRODUCTION_HOSTNAME' \
+         https://REPLACE_WITH_PRODUCTION_HOSTNAME/api/admin/access-control/sync
+
+   Use the authenticated deployment tooling rather than raw role or permission
+   SQL. The sync registers the Tuition360 manifest, CENTRE_ADMIN, and TEACHER.
+7. Run authenticated provision -> access -> revoke tests, then deploy:
 
        npm run build
        npm run deploy

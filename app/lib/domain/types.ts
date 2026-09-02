@@ -40,21 +40,33 @@ export interface Student {
   schoolId: string;
   /** Privacy-preserving display initial; never used for business logic. */
   initial: string;
+  name: string;
   dateOfBirth: string;
+  schoolLevel: string;
   assignedTeacherId: string;
   status: StudentStatus;
+  notes: string;
   createdAt: string;
+  updatedAt: string;
 }
 
 export type GuardianStatus = "active" | "pending_verification" | "revoked";
 
 export interface Guardian {
   id: string;
-  studentId: string;
+  name: string;
   relationship: string;
   email: string;
   phone: string;
   status: GuardianStatus;
+  studentId?: string;
+}
+
+export interface StudentGuardian {
+  studentId: string;
+  guardianId: string;
+  isPrimary: boolean;
+  createdAt: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -228,6 +240,7 @@ export interface Enrolment {
   completedAt: string | null;
   status: EnrolmentStatus;
   createdAt: string;
+  updatedAt: string;
 }
 
 export type LessonSessionStatus = "upcoming" | "current" | "completed";
@@ -352,6 +365,11 @@ export interface ParentDecision {
 
 export type ActivityType =
   | "student_created"
+  | "student_updated"
+  | "guardian_added"
+  | "guardian_updated"
+  | "student_guardian_linked"
+  | "student_guardian_unlinked"
   | "screening_started"
   | "screening_completed"
   | "report_published"
@@ -360,6 +378,7 @@ export type ActivityType =
   | "parent_decision"
   | "curriculum_recommended"
   | "enrolment_created"
+  | "enrolment_updated"
   | "lesson_completed"
   | "take_home_issued"
   | "review_completed"

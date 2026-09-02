@@ -18,6 +18,7 @@ import type {
   School,
   StaffUser,
   Student,
+  StudentGuardian,
 } from "../lib/domain/types";
 import { emptyDatabase, isEduTrackDatabase, type EduTrackDatabase } from "./storage";
 
@@ -40,6 +41,7 @@ export type StudentsResource = Readonly<{
   readonly staffUsers: StaffUser[];
   readonly students: Student[];
   readonly guardians: Guardian[];
+  readonly studentGuardians: StudentGuardian[];
   readonly activityRecords: ActivityRecord[];
 }>;
 
@@ -134,7 +136,7 @@ function asDatabaseCandidate(value: unknown): EduTrackDatabase | null {
 function requiredCollections(resource: Tuition360Resource): readonly DatabaseCollection[] {
   switch (resource) {
     case "dashboard": return ["activityRecords"];
-    case "students": return ["schools", "staffUsers", "students", "guardians"];
+    case "students": return ["schools", "staffUsers", "students", "guardians", "studentGuardians"];
     case "curricula": return ["assessmentDefinitions", "assessmentVersions", "rubricDefinitions", "rubricVersions", "curriculumDefinitions", "curriculumVersions", "lessonTemplates"];
     case "enrolments": return ["enrolments"];
     case "screenings": return ["assessmentSessions"];
@@ -152,7 +154,7 @@ export function extractTuition360Resource(
     case "dashboard":
       return { resource, payload: { activityRecords: database.activityRecords } };
     case "students":
-      return { resource, payload: { schools: database.schools, staffUsers: database.staffUsers, students: database.students, guardians: database.guardians, activityRecords: database.activityRecords } };
+      return { resource, payload: { schools: database.schools, staffUsers: database.staffUsers, students: database.students, guardians: database.guardians, studentGuardians: database.studentGuardians, activityRecords: database.activityRecords } };
     case "curricula":
       return { resource, payload: {
         assessmentDefinitions: database.assessmentDefinitions,

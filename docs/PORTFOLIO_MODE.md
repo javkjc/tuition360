@@ -25,6 +25,8 @@ secret configuration and are not needed by a static host.
 - The seed is deterministic and resettable from the visible banner.
 - Interactions use the same screening, enrolment, lesson, review, report, and
   parent-decision service paths as production.
+- T1 student profile, guardian, and enrolment commands use the same service
+  contracts locally and do not call the Worker.
 - The demo repository conforms to the production-facing service/repository
   contracts and does not fork business rules.
 - The built demo bundle has a regression scan for reusable auth, Access, and

@@ -17,6 +17,11 @@ covers these behaviors before and after the mode retrofit.
 - A correction creates a new report version and supersedes the previous one;
   it does not mutate published history.
 - Parent decisions are scoped to the exact report share, student, and guardian.
+- Guardian identity is separate from student association: a guardian can be
+  linked to multiple students through `student_guardians`, while reads remain
+  scoped to the requested student.
+- Enrolment status changes preserve the pinned `curriculumVersionId`; the
+  curriculum version cannot be changed by an update command.
 - Lesson completion is idempotent where already implemented: repeating the
   same completion does not duplicate activity or corrupt progress.
 - Student journey records remain relational in the shared in-memory/D1

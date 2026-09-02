@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useSyncExternalStore } from "react";
+import { createContext, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import { createDemoRuntime } from "../data/demo-repository";
 import { EduTrackRepository } from "../data/repository";
@@ -9,6 +9,10 @@ import { emptyDatabase, MemoryStorageAdapter } from "../data/storage";
 import { getTuition360Mode, type Tuition360Mode } from "../lib/runtime/mode";
 import { EduTrackService } from "../services/edu-track-service";
 import type { EduTrackDatabase } from "../data/storage";
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
 
 /**
  * Application runtime: repository over a mode-selected storage adapter plus
@@ -80,6 +84,23 @@ export function useEduTrackService(): EduTrackService {
 
 export function useTuition360Mode(): Tuition360Mode {
   return useRuntime().mode;
+}
+
+export function useTuition360Permission(permission: string): boolean {
+  const mode = useTuition360Mode();
+  const [permissions, setPermissions] = useState<readonly string[] | null>(mode === "demo" ? [] : null);
+  useEffect(() => {
+    if (mode === "demo") return;
+    let active = true;
+    void fetch("/api/session/permissions")
+      .then(async (response): Promise<unknown> => response.ok ? response.json() : null)
+      .then((value) => {
+        if (active && isRecord(value) && Array.isArray(value.permissions)) setPermissions(value.permissions.filter((item): item is string => typeof item === "string"));
+      })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, [mode]);
+  return mode === "demo" || permissions?.includes(permission) === true;
 }
 
 export function useResetDemoData(): (() => void) | null {

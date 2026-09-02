@@ -21,6 +21,8 @@ import { CrossOriginRequestError, assertSameOriginMutation } from "@zeren/reusab
 import { loadIntegrationConfig } from "@zeren/reusable-auth/integration";
 import { handleStateRequest } from "./state-api";
 import { handleResourceRequest } from "./resource-api";
+import { handleT1Request } from "./t1-api";
+import { handleSessionPermissions } from "./session-api";
 import { handleParentReport } from "./parent-report";
 import { authenticationFailure, createTuition360AuthModule } from "./integration/access-control/route-guard";
 import { TUITION360_RESOURCES, type Tuition360Resource } from "../app/data/api-contract";
@@ -84,6 +86,7 @@ async function handleAccessControlSync(request: Request, env: Env): Promise<Resp
 async function handleApi(request: Request, env: Env): Promise<Response | null> {
   const url = new URL(request.url);
   if (url.pathname === "/api/admin/access-control/sync") return handleAccessControlSync(request, env);
+  if (url.pathname === "/api/session/permissions") return handleSessionPermissions(request, env);
   if (url.pathname === "/api/admin" || url.pathname.startsWith("/api/admin/")) {
     if (!env.DB) return Response.json({ error: "production_storage_unavailable" }, { status: 503 });
     const requestId = crypto.randomUUID();
@@ -93,6 +96,8 @@ async function handleApi(request: Request, env: Env): Promise<Response | null> {
     });
   }
   if (url.pathname.startsWith("/api/parent/report/")) return handleParentReport(request, env.DB);
+  const t1Response = await handleT1Request(request, env);
+  if (t1Response) return t1Response;
   if (url.pathname === "/api/state") {
     const response = await handleStateRequest(request, env.DB, createTuition360AuthModule(env));
     const headers = new Headers(response.headers);

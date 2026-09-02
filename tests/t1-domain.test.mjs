@@ -1,0 +1,107 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { buildSeedDatabase } from "../app/data/seed.ts";
+import { EduTrackRepository } from "../app/data/repository.ts";
+import { MemoryStorageAdapter } from "../app/data/storage.ts";
+import { DomainError, EduTrackService } from "../app/services/edu-track-service.ts";
+
+function makeRuntime() {
+  const repo = new EduTrackRepository(new MemoryStorageAdapter(buildSeedDatabase()));
+  return { repo, service: new EduTrackService(repo) };
+}
+
+test("student commands create and update a profile without changing enrolment history", () => {
+  const { repo, service } = makeRuntime();
+
+  const student = service.createStudent({
+    name: "Rhea Calder",
+    dateOfBirth: "2018-03-12",
+    schoolLevel: "Primary 1",
+    assignedTeacherId: "STF-tan",
+    notes: "Prefers short, structured activities.",
+  });
+
+  assert.equal(student.name, "Rhea Calder");
+  assert.equal(student.initial, "R");
+  assert.equal(student.updatedAt, student.createdAt);
+
+  const updated = service.updateStudent(student.id, {
+    name: "Rhea Calder-Smith",
+    schoolLevel: "Primary 2",
+    notes: "Updated learning note.",
+  });
+
+  assert.equal(updated.name, "Rhea Calder-Smith");
+  assert.equal(updated.initial, "R");
+  assert.equal(updated.schoolLevel, "Primary 2");
+  assert.notEqual(updated.updatedAt, student.updatedAt);
+  assert.equal(repo.enrolmentsForStudent(student.id).length, 0);
+});
+
+test("guardian commands use normalized links and allow one guardian across students", () => {
+  const { repo, service } = makeRuntime();
+  const guardian = service.addGuardian("STU-0003", {
+    name: "Morgan Calder",
+    relationship: "Parent",
+    email: "morgan.calder@example.invalid",
+    phone: "+65 0000 0012",
+    isPrimary: true,
+  });
+
+  service.linkExistingGuardian("STU-0001", guardian.id, false);
+
+  assert.deepEqual(
+    repo.guardiansForStudent("STU-0003").map((item) => item.id),
+    [guardian.id, "GRD-a", "GRD-family"],
+  );
+  assert.deepEqual(
+    repo.guardiansForStudent("STU-0001").map((item) => item.id),
+    ["GRD-j", "GRD-family", guardian.id],
+  );
+
+  service.unlinkGuardian("STU-0001", guardian.id);
+  assert.equal(repo.guardiansForStudent("STU-0001").some((item) => item.id === guardian.id), false);
+  assert.equal(repo.guardiansForStudent("STU-0003").some((item) => item.id === guardian.id), true);
+});
+
+test("enrolment commands pin the requested curriculum version and reject mismatched versions", () => {
+  const { repo, service } = makeRuntime();
+  const enrolment = service.createEnrolment({
+    studentId: "STU-0003",
+    curriculumId: "CUR-fcp-a",
+    curriculumVersionId: "CV-fcp-a-v3",
+    teacherId: "STF-tan",
+    startDate: "2026-09-01",
+  });
+
+  assert.equal(enrolment.curriculumVersionId, "CV-fcp-a-v3");
+  assert.equal(enrolment.status, "enrolled");
+
+  assert.throws(
+    () => service.createEnrolment({
+      studentId: "STU-0003",
+      curriculumId: "CUR-fcp-a",
+      curriculumVersionId: "CV-fdp-b-v2",
+      teacherId: "STF-tan",
+      startDate: "2026-09-01",
+    }),
+    DomainError,
+  );
+
+  const updated = service.updateEnrolment(enrolment.id, {
+    status: "in_progress",
+    startDate: "2026-09-02",
+  });
+  assert.equal(updated.status, "in_progress");
+  assert.equal(updated.curriculumVersionId, "CV-fcp-a-v3");
+  assert.equal(repo.enrolmentById(enrolment.id).curriculumVersionId, "CV-fcp-a-v3");
+});
+
+test("student and enrolment commands fail safely for missing or cross-student records", () => {
+  const { service } = makeRuntime();
+
+  assert.throws(() => service.updateStudent("STU-nope", { name: "No one" }), DomainError);
+  assert.throws(() => service.updateEnrolment("ENR-nope", { status: "cancelled" }), DomainError);
+  assert.throws(() => service.unlinkGuardian("STU-0002", "GRD-j"), DomainError);
+});

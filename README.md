@@ -37,11 +37,13 @@ The shared UI and domain service sit above a repository and storage interface:
         -> EduTrackRepository
           -> StorageAdapter
              -> Portfolio: deterministic local snapshot
-             -> Production: permission-scoped Worker APIs -> normalized D1
+             -> Production: permission-scoped Worker resource/command APIs -> normalized D1
 
 No screen selects a database technology. The service owns domain mutations and
 invariants; repositories own lookup and persistence boundaries. Production
-writes use optimistic per-resource revisions and normalized D1 repositories.
+T1 writes use permission-scoped domain command APIs, optimistic per-resource
+revisions, and normalized D1 repositories. Other existing resource APIs remain
+available during the incremental migration.
 The JSON payload retained in each normalized row preserves the validated
 aggregate shape while explicit relationship columns, indexes, token hashes,
 and screening-result rows provide queryable persistence boundaries.
@@ -50,6 +52,7 @@ and screening-result rows provide queryable persistence boundaries.
 
 - Dashboard and operational activity
 - Students and Student 360
+- Student profile, guardian relationship, and enrolment history management
 - Screenings and weighted scoring
 - Curriculum definitions, versions, lessons, and lesson completion
 - Enrolments pinned to exact curriculum versions
