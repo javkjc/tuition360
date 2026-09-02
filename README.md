@@ -54,6 +54,8 @@ and screening-result rows provide queryable persistence boundaries.
 - Students and Student 360
 - Student profile, guardian relationship, and enrolment history management
 - Screenings and weighted scoring
+- Pinned screening rubric versions, deterministic tiering, curriculum
+  recommendation, and staff-recorded parent decisions
 - Curriculum definitions, versions, lessons, and lesson completion
 - Enrolments pinned to exact curriculum versions
 - Reviews and report generation
@@ -65,6 +67,11 @@ The current route surface includes /dashboard, /students,
 /students/[studentId], nested enrolment/lesson/review/screening routes,
 /screenings, /curriculum, /lessons, /reviews, /reports, /content,
 /administration, access-denied, and /parent/report/[token].
+
+The T2 journey is `Student -> Screening -> pinned rubric result -> curriculum
+recommendation -> staff-recorded parent decision -> T1 enrolment handoff`.
+Completed screenings and their recommendations are historical snapshots; a
+later curriculum or rubric version does not recalculate them.
 
 ## Authentication and administration
 

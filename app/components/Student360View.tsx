@@ -19,7 +19,7 @@ import {
   staffName,
   studentActivities,
 } from "../data/selectors";
-import { useEduTrackDatabase, useEduTrackService } from "../hooks/edu-track";
+import { useEduTrackDatabase, useEduTrackService, useTuition360Permission } from "../hooks/edu-track";
 import { ContextualNavigation, PageHeader } from "./AppShell";
 import { NotFoundView } from "./not-found-view";
 import { Button, Icon, Panel, ProgressBar, ScoreBar, StatusPill } from "./ui";
@@ -34,6 +34,7 @@ function tierLabel(tier: PlacementTier | null): string {
 export function Student360View({ studentId }: { studentId: string }) {
   const db = useEduTrackDatabase();
   const service = useEduTrackService();
+  const canManageScreenings = useTuition360Permission("screenings.manage");
   const router = useRouter();
   const [tab, setTab] = useState<StudentTab>("Overview");
 
@@ -73,7 +74,7 @@ export function Student360View({ studentId }: { studentId: string }) {
   const lessonHref = continueLessonHref(db, studentId);
 
   const headerAction = (() => {
-    if (draft || !screening) {
+    if (canManageScreenings && (draft || !screening)) {
       return <Button variant="primary" onClick={startScreening}>{draft ? "Continue screening" : "Start screening"} <Icon glyph="→" /></Button>;
     }
     if (detail?.enrolment.status === "parent_accepted") {
@@ -284,13 +285,14 @@ function OriginalScreeningPanel({ studentId }: { studentId: string }) {
   );
   const assessmentVersion = db.assessmentVersions.find((version) => version.id === screening.assessmentVersionId);
   const rubricVersion = db.rubricVersions.find((version) => version.id === screening.rubricVersionId);
+  const recommendationVersionId = screening.recommendationCurriculumVersionId ?? report?.recommendationCurriculumVersionId ?? (report?.recommendationCurriculumDefinitionId ? db.curriculumDefinitions.find((item) => item.id === report.recommendationCurriculumDefinitionId)?.currentVersionId ?? null : null);
+  const recommendationVersion = recommendationVersionId ? db.curriculumVersions.find((version) => version.id === recommendationVersionId) ?? null : null;
+  const recommendation = recommendationVersion ? db.curriculumDefinitions.find((definition) => definition.id === recommendationVersion.definitionId) ?? null : null;
   return (
     <Panel
       title="Original screening"
       action={
-        report ? (
-          <Link href={`/reports/${report.id}`} className="button button-secondary button-compact">View report <Icon glyph="→" /></Link>
-        ) : undefined
+        <div className="header-actions"><Link href={`/students/${studentId}/screenings/${screening.id}`} className="button button-ghost button-compact">View screening <Icon glyph="→" /></Link>{report ? <Link href={`/reports/${report.id}`} className="button button-secondary button-compact">View report <Icon glyph="→" /></Link> : null}</div>
       }
     >
       <div className="screening-summary">
@@ -306,6 +308,7 @@ function OriginalScreeningPanel({ studentId }: { studentId: string }) {
           <p>{screening.observations}</p>
         </div>
       </div>
+      {recommendationVersion ? <div className="recommendation-inline"><span>Recommended curriculum</span><strong>{recommendation?.name ?? "—"}</strong><small>{`Pinned version ${recommendationVersion.versionNumber}`}</small></div> : null}
     </Panel>
   );
 }

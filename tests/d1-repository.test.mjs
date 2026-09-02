@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
 import { extractTuition360Resource } from "../app/data/api-contract.ts";
+import { EduTrackRepository } from "../app/data/repository.ts";
 import { buildSeedDatabase } from "../app/data/seed.ts";
+import { MemoryStorageAdapter } from "../app/data/storage.ts";
+import { EduTrackService } from "../app/services/edu-track-service.ts";
 import { D1EduTrackRepository } from "../worker/repositories/d1-edutrack-repository.ts";
 
 const tables = new Map();
@@ -86,12 +89,14 @@ const database = {
             if (sql.startsWith("UPDATE tuition360_enrolments")) {
               const enrolments = tables.get("tuition360_enrolments") ?? new Map();
               const versions = tables.get("tuition360_curriculum_versions") ?? new Map();
-              const definitionId = values[2];
+              const exactVersionId = sql.includes("AND curriculum_version_id = ?") ? values[2] : null;
+              const definitionId = exactVersionId === null ? values[2] : null;
               let changes = 0;
               for (const row of enrolments.values()) {
                 if (row.student_id !== values[1] || row.status !== "recommended") continue;
+                if (exactVersionId !== null && row.curriculum_version_id !== exactVersionId) continue;
                 const version = versions.get(row.curriculum_version_id);
-                if (version?.definition_id !== definitionId) continue;
+                if (exactVersionId === null && version?.definition_id !== definitionId) continue;
                 row.status = "parent_accepted";
                 row.payload = JSON.stringify({ ...JSON.parse(row.payload), status: "parent_accepted" });
                 changes += 1;
@@ -139,8 +144,8 @@ test("normalized D1 repository round-trips student relationships and pinned doma
   const repository = new D1EduTrackRepository(database);
   await repository.replaceResource(extractTuition360Resource(seed, "students"), 0);
   await repository.replaceResource(extractTuition360Resource(seed, "curricula"), 0);
-  await repository.replaceResource(extractTuition360Resource(seed, "enrolments"), 0);
   await repository.replaceResource(extractTuition360Resource(seed, "screenings"), 0);
+  await repository.replaceResource(extractTuition360Resource(seed, "enrolments"), 0);
   await repository.replaceResource(extractTuition360Resource(seed, "reports"), 0);
   const parentShare = tables.get("tuition360_parent_report_access").get("SHR-m-scr");
   parentShare.token_hash = createHash("sha256").update("share-token-m-scr").digest("hex");
@@ -165,6 +170,26 @@ test("resource revisions reject stale writes", async () => {
   const repository = new D1EduTrackRepository(database);
   const result = await repository.replaceResource(extractTuition360Resource(seed, "students"), 0);
   assert.equal(result, null);
+});
+
+test("normalized repository persists a screening completion across related resources", async () => {
+  const repository = new D1EduTrackRepository(database);
+  const localRepository = new EduTrackRepository(new MemoryStorageAdapter(await repository.load()));
+  const service = new EduTrackService(localRepository);
+  const sessionId = service.startScreening("STU-0003", "STF-tan", "SES-t2-d1");
+  service.completeScreening(sessionId, ["80", "80", "80", "80"], "D1 completion.");
+  const resources = ["screenings", "students", "enrolments", "reports"];
+  const writes = [];
+  for (const resource of resources) {
+    const current = await repository.readResource(resource);
+    writes.push({ envelope: extractTuition360Resource(localRepository.getSnapshot(), resource), expectedRevision: current.revision });
+  }
+  const revisions = await repository.replaceResources(writes);
+  assert.equal(revisions?.get("screenings"), writes[0].expectedRevision + 1);
+  const loaded = await repository.load();
+  assert.equal(loaded.assessmentSessions.find((session) => session.id === sessionId).recommendationCurriculumVersionId, "CV-acp-c-v1");
+  assert.equal(loaded.enrolments.find((enrolment) => enrolment.sourceScreeningId === sessionId).curriculumVersionId, "CV-acp-c-v1");
+  assert.equal(loaded.reportVersions.find((report) => report.sessionId === sessionId).recommendationCurriculumVersionId, "CV-acp-c-v1");
 });
 
 test("normalized D1 repository rejects cross-student references and report snapshot edits", async () => {

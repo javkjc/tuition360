@@ -170,6 +170,24 @@ test("index routes for screenings, lessons, reviews, reports, content and admini
   assert.doesNotMatch(await administration.text(), /Your site is taking shape/i);
 });
 
+test("screening list and completed workspace render the T2 recommendation surface", async () => {
+  const list = await renderWorkspace("/screenings");
+  assert.equal(list.status, 200);
+  const listHtml = await list.text();
+  assert.match(listHtml, /Screening records/);
+  assert.match(listHtml, /Search student or ID/);
+  assert.match(listHtml, /Mira Sol/);
+  assert.match(listHtml, /SES-m-screening/);
+
+  const completed = await renderWorkspace("/students/STU-0002/screenings/SES-m-screening");
+  assert.equal(completed.status, 200);
+  const completedHtml = await completed.text();
+  assert.match(completedHtml, /Curriculum recommendation/);
+  assert.match(completedHtml, /Foundation Development Programme/);
+  assert.match(completedHtml, /Curriculum version 2/);
+  assert.match(completedHtml, /Record parent acceptance/);
+});
+
 test("administration renders without external identity headers", async () => {
   const response = await render("/administration");
   assert.equal(response.status, 200);

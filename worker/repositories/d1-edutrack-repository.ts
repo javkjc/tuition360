@@ -14,6 +14,11 @@ type CollectionKey = keyof EduTrackDatabase;
 export type Tuition360D1Statement = ReturnType<D1Database["prepare"]>;
 type D1Statement = Tuition360D1Statement;
 
+export type Tuition360D1ResourceWrite = Readonly<{
+  readonly envelope: Tuition360ResourceEnvelope;
+  readonly expectedRevision: number;
+}>;
+
 const COLLECTION_TABLES = {
   schools: "tuition360_schools",
   staffUsers: "tuition360_staff_users",
@@ -155,15 +160,33 @@ function insertEntityStatement(
 ): D1Statement {
   const table = COLLECTION_TABLES[collection];
   const payload = payloadForEntity(collection, entity);
-  return database.prepare(
-    `INSERT INTO ${table}
-      (id, school_id, student_id, guardian_id, enrolment_id, definition_id,
+  const extraColumns = collection === "assessmentSessions"
+    ? ["recommendation_curriculum_version_id"]
+    : collection === "enrolments"
+      ? ["source_screening_id"]
+      : collection === "reportVersions"
+        ? ["recommendation_curriculum_version_id"]
+        : [];
+  const extraValues = collection === "assessmentSessions"
+    ? [stringField(entity, "recommendationCurriculumVersionId")]
+    : collection === "enrolments"
+      ? [stringField(entity, "sourceScreeningId")]
+      : collection === "reportVersions"
+        ? [stringField(entity, "recommendationCurriculumVersionId")]
+        : [];
+  const columns = `id, school_id, student_id, guardian_id, enrolment_id, definition_id,
        curriculum_version_id, assessment_version_id, rubric_version_id,
        lesson_template_id, session_id, report_version_id, entity_type, entity_id,
        teacher_id, status, kind, version_number, token_hash, expires_at, payload,
-       updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).bind(...commonValues(collection, entity, payload, now, studentIdOverride).map((value, index) => index === 18 ? tokenHash : value));
+       updated_at${extraColumns.length > 0 ? `, ${extraColumns.join(", ")}` : ""}`;
+  const placeholders = [...commonValues(collection, entity, payload, now, studentIdOverride), ...extraValues]
+    .map(() => "?")
+    .join(", ");
+  const values = [...commonValues(collection, entity, payload, now, studentIdOverride), ...extraValues]
+    .map((value, index) => index === 18 ? tokenHash : value);
+  return database.prepare(
+    `INSERT INTO ${table} (${columns}) VALUES (${placeholders})`,
+  ).bind(...values);
 }
 
 function parseRows(rows: readonly StoredRow[]): readonly DomainEntity[] {
@@ -205,30 +228,46 @@ export class D1EduTrackRepository {
     expectedRevision: number,
     additionalStatements: readonly Tuition360D1Statement[] = [],
   ): Promise<number | null> {
-    const current = await this.database
-      .prepare(`SELECT revision FROM ${RESOURCE_REVISION_TABLE} WHERE resource_key = ?`)
-      .bind(revisionKey(envelope.resource))
-      .first<RevisionRow>();
-    const currentRevision = current?.revision ?? 0;
-    if (currentRevision !== expectedRevision) return null;
+    const revisions = await this.replaceResources([{ envelope, expectedRevision }], additionalStatements);
+    return revisions?.get(envelope.resource) ?? null;
+  }
+
+  async replaceResources(
+    writes: readonly Tuition360D1ResourceWrite[],
+    additionalStatements: readonly Tuition360D1Statement[] = [],
+  ): Promise<ReadonlyMap<Tuition360Resource, number> | null> {
+    if (writes.length === 0) return new Map();
+    const currentRevisions = await Promise.all(writes.map(async (write) => {
+      const current = await this.database
+        .prepare(`SELECT revision FROM ${RESOURCE_REVISION_TABLE} WHERE resource_key = ?`)
+        .bind(revisionKey(write.envelope.resource))
+        .first<RevisionRow>();
+      return [write.envelope.resource, current?.revision ?? 0] as const;
+    }));
+    const currentByResource = new Map(currentRevisions);
+    if (writes.some((write) => currentByResource.get(write.envelope.resource) !== write.expectedRevision)) return null;
     const before = await this.load();
-    const nextDatabase = mergeTuition360Resource(before, envelope);
-    validateResourceTransition(before, nextDatabase, envelope.resource);
+    const nextDatabase = writes.reduce((database, write) => mergeTuition360Resource(database, write.envelope), before);
+    validateResourceTransition(before, nextDatabase, writes[0].envelope.resource);
 
     const now = new Date().toISOString();
     const statements: D1Statement[] = [];
-    const tokenHashes = envelope.resource === "reports" ? await this.readTokenHashes() : new Map<string, string>();
-    const nextRevision = currentRevision + 1;
-    statements.push(...this.revisionStatements(envelope.resource, expectedRevision, nextRevision, now));
+    const tokenHashes = writes.some((write) => write.envelope.resource === "reports") ? await this.readTokenHashes() : new Map<string, string>();
+    for (const write of writes) {
+      const currentRevision = currentByResource.get(write.envelope.resource) ?? 0;
+      statements.push(...this.revisionStatements(write.envelope.resource, write.expectedRevision, currentRevision + 1, now));
+    }
     statements.push(...additionalStatements);
-    if (envelope.resource === "students" || envelope.resource === "screenings") {
+    const resources = new Set(writes.map((write) => write.envelope.resource));
+    const collections = [...new Set(writes.flatMap((write) => resourceCollections(write.envelope)))];
+    if (resources.has("students") || resources.has("screenings")) {
       statements.push(this.database.prepare("DELETE FROM tuition360_screening_results"));
     }
-    if (envelope.resource === "students") statements.push(this.database.prepare("DELETE FROM tuition360_student_guardians"));
-    for (const collection of resourceCollections(envelope)) {
+    if (resources.has("students")) statements.push(this.database.prepare("DELETE FROM tuition360_student_guardians"));
+    for (const collection of collections) {
       const table = COLLECTION_TABLES[collection];
       const predicate = collection === "assessmentSessions"
-        ? envelope.resource === "screenings" ? " WHERE kind = 'screening'" : " WHERE kind <> 'screening'"
+        ? resources.has("screenings") ? " WHERE kind = 'screening'" : " WHERE kind <> 'screening'"
         : "";
       statements.push(this.database.prepare(`DELETE FROM ${table}${predicate}`));
       for (const entity of collectionEntries(nextDatabase, collection)) {
@@ -241,7 +280,7 @@ export class D1EduTrackRepository {
         statements.push(insertEntityStatement(this.database, collection, entity, now, tokenHash, studentId));
       }
     }
-    if (envelope.resource === "students") {
+    if (resources.has("students")) {
       const legacyLinks = nextDatabase.guardians.flatMap((guardian) => guardian.studentId === undefined
         ? []
         : [{ studentId: guardian.studentId, guardianId: guardian.id, isPrimary: false, createdAt: now }]);
@@ -254,20 +293,23 @@ export class D1EduTrackRepository {
         ).bind(link.studentId, link.guardianId, link.isPrimary ? 1 : 0, link.createdAt));
       }
     }
-    if (envelope.resource === "students" || envelope.resource === "screenings") statements.push(...this.screeningResultStatements(nextDatabase, now));
+    if (resources.has("students") || resources.has("screenings")) statements.push(...this.screeningResultStatements(nextDatabase, now));
     let results: readonly D1Result[];
     try {
       results = await this.database.batch(statements);
     } catch (error: unknown) {
-      const latest = await this.database
-        .prepare(`SELECT revision FROM ${RESOURCE_REVISION_TABLE} WHERE resource_key = ?`)
-        .bind(revisionKey(envelope.resource))
-        .first<RevisionRow>();
-      if ((latest?.revision ?? 0) !== expectedRevision) return null;
+      const latest = await Promise.all(writes.map(async (write) => {
+        const row = await this.database
+          .prepare(`SELECT revision FROM ${RESOURCE_REVISION_TABLE} WHERE resource_key = ?`)
+          .bind(revisionKey(write.envelope.resource))
+          .first<RevisionRow>();
+        return [write.envelope.resource, row?.revision ?? 0] as const;
+      }));
+      if (writes.some((write) => new Map(latest).get(write.envelope.resource) !== write.expectedRevision)) return null;
       throw error;
     }
     if (results.some((result) => !result.success)) throw new Error("Tuition360 resource persistence failed");
-    return nextRevision;
+    return new Map(writes.map((write) => [write.envelope.resource, (currentByResource.get(write.envelope.resource) ?? 0) + 1] as const));
   }
 
   async load(): Promise<EduTrackDatabase> {
@@ -380,14 +422,22 @@ export class D1EduTrackRepository {
     if (decision === "accepted" && recommendationId) {
       if (enrolmentRevision === null) throw new Error("Missing enrolment revision");
       statements.unshift(...this.revisionStatements("enrolments", enrolmentRevision, enrolmentRevision + 1, now));
-      statements.push(this.database.prepare(
-        `UPDATE tuition360_enrolments
-         SET status = 'parent_accepted', payload = json_set(payload, '$.status', 'parent_accepted'), updated_at = ?
-         WHERE student_id = ? AND status = 'recommended'
-           AND curriculum_version_id IN (
-             SELECT id FROM tuition360_curriculum_versions WHERE definition_id = ?
-           )`,
-      ).bind(now, studentId, recommendationId));
+      const recommendationVersionId = stringField(report, "recommendationCurriculumVersionId");
+      const update = recommendationVersionId
+        ? this.database.prepare(
+          `UPDATE tuition360_enrolments
+           SET status = 'parent_accepted', payload = json_set(payload, '$.status', 'parent_accepted'), updated_at = ?
+           WHERE student_id = ? AND status = 'recommended' AND curriculum_version_id = ?`,
+        ).bind(now, studentId, recommendationVersionId)
+        : this.database.prepare(
+          `UPDATE tuition360_enrolments
+           SET status = 'parent_accepted', payload = json_set(payload, '$.status', 'parent_accepted'), updated_at = ?
+           WHERE student_id = ? AND status = 'recommended'
+             AND curriculum_version_id IN (
+               SELECT id FROM tuition360_curriculum_versions WHERE definition_id = ?
+             )`,
+        ).bind(now, studentId, recommendationId);
+      statements.push(update);
     }
     const results = await this.database.batch(statements);
     if (results.some((result) => !result.success)) throw new Error("Tuition360 parent decision persistence failed");

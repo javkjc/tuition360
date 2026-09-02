@@ -1,9 +1,10 @@
 import { nextId, nowIso } from "../lib/domain/ids.ts";
-import { buildCriterionResults, computeOverallScore, resolveTier } from "../lib/domain/scoring.ts";
+import { buildCriterionResults, computeOverallScore, parseScore, resolveTier } from "../lib/domain/scoring.ts";
 import { TIER_CURRICULUM_RECOMMENDATION } from "../lib/domain/config.ts";
 import {
   TIER_PROFILES,
   type ActivityRecord,
+  type AssessmentSession,
   type Enrolment,
   type EnrolmentStatus,
   type Guardian,
@@ -65,6 +66,8 @@ export interface UpdateEnrolmentInput {
   startDate?: string | null;
   expectedCompletionDate?: string | null;
 }
+
+export type RecommendationDecision = "pending" | "accepted" | "declined";
 
 /**
  * Application service: every mutation flows through here so invariants hold
@@ -285,10 +288,12 @@ export class EduTrackService {
   // ---------------------------------------------------------------------
 
   /** Creates a draft screening session pinned to current published versions. */
-  startScreening(studentId: string, teacherId: string): string {
+  startScreening(studentId: string, teacherId?: string, requestedSessionId?: string): string {
     const db = this.repo.getSnapshot();
     const student = db.students.find((item) => item.id === studentId);
     if (!student) throw new DomainError(`Unknown student: ${studentId}`);
+    const effectiveTeacherId = teacherId ?? student.assignedTeacherId;
+    if (!db.staffUsers.some((staff) => staff.id === effectiveTeacherId)) throw new DomainError("Assigned teacher not found");
     const assessmentVersion = db.assessmentVersions.find(
       (version) => version.id === db.assessmentDefinitions[0]?.currentVersionId,
     );
@@ -297,7 +302,8 @@ export class EduTrackService {
     );
     if (!assessmentVersion || !rubricVersion) throw new DomainError("Published assessment/rubric version missing");
 
-    const sessionId = nextId("SES");
+    const sessionId = requestedSessionId ?? nextId("SES");
+    if (db.assessmentSessions.some((item) => item.id === sessionId)) throw new DomainError(`Assessment session already exists: ${sessionId}`);
     this.repo.mutate((database) => ({
       ...database,
       assessmentSessions: [
@@ -309,13 +315,15 @@ export class EduTrackService {
           kind: "screening",
           assessmentVersionId: assessmentVersion.id,
           rubricVersionId: rubricVersion.id,
-          teacherId,
+          teacherId: effectiveTeacherId,
           status: "draft" as const,
           observations: "",
           criterionResults: [],
           overallScore: null,
           tierResult: null,
           completedAt: null,
+          createdAt: nowIso(),
+          updatedAt: nowIso(),
         },
       ],
       activityRecords: [
@@ -325,7 +333,7 @@ export class EduTrackService {
           studentId,
           entityType: "assessment_session",
           entityId: sessionId,
-          actorStaffId: teacherId,
+          actorStaffId: effectiveTeacherId,
           occurredAt: nowIso(),
           summary: `Screening started · ${assessmentVersion.criteria.length}-category assessment`,
           tone: "blue" as const,
@@ -334,6 +342,36 @@ export class EduTrackService {
       ],
     }));
     return sessionId;
+  }
+
+  saveScreeningProgress(sessionId: string, rawScores: string[], observations: string): AssessmentSession {
+    const database = this.repo.getSnapshot();
+    const session = database.assessmentSessions.find((item) => item.id === sessionId);
+    if (!session || session.kind !== "screening") throw new DomainError(`Unknown screening: ${sessionId}`);
+    if (session.status === "completed") throw new DomainError("Screening is completed and cannot be edited");
+    const assessmentVersion = database.assessmentVersions.find((version) => version.id === session.assessmentVersionId);
+    if (!assessmentVersion) throw new DomainError("Pinned assessment version missing");
+    if (rawScores.length !== assessmentVersion.criteria.length) throw new DomainError("Every assessment category must be present");
+
+    const criterionResults = assessmentVersion.criteria.flatMap((criterion, index) => {
+      const raw = rawScores[index]?.trim() ?? "";
+      if (raw === "") return [];
+      const score = parseScore(raw, assessmentVersion.maxCriterionScore);
+      if (score === null) throw new DomainError(`Invalid score for criterion "${criterion.label}"`);
+      return [{ criterionId: criterion.id, label: criterion.label, weight: criterion.weight, score }];
+    });
+    const updated: AssessmentSession = {
+      ...session,
+      criterionResults,
+      observations: observations.trim(),
+      updatedAt: nowIso(),
+    };
+    this.repo.mutate((current) => ({
+      ...current,
+      assessmentSessions: current.assessmentSessions.map((item) => item.id === sessionId ? updated : item),
+      activityRecords: [activity("screening_updated", session.studentId, "assessment_session", sessionId, session.teacherId, "Screening progress saved", "blue"), ...current.activityRecords],
+    }));
+    return updated;
   }
 
   /**
@@ -361,12 +399,16 @@ export class EduTrackService {
 
     const completedAt = nowIso();
     const recommendedDefinitionId = TIER_CURRICULUM_RECOMMENDATION[tier];
+    const recommendationDefinition = db.curriculumDefinitions.find((definition) => definition.id === recommendedDefinitionId);
+    const recommendationVersion = db.curriculumVersions.find(
+      (version) => version.id === recommendationDefinition?.currentVersionId && version.definitionId === recommendedDefinitionId && version.status === "published",
+    );
+    if (!recommendationVersion) throw new DomainError("No published curriculum version for tier recommendation");
     const existingRecommendation = db.enrolments.find(
       (enrolment) =>
         enrolment.studentId === session.studentId &&
         enrolment.status === "recommended" &&
-        db.curriculumVersions.find((version) => version.id === enrolment.curriculumVersionId)?.definitionId ===
-          recommendedDefinitionId,
+        enrolment.curriculumVersionId === recommendationVersion.id,
     );
 
     const previousCurrentReport = db.reportVersions.find(
@@ -386,6 +428,8 @@ export class EduTrackService {
                 overallScore: overall,
                 tierResult: tier,
                 completedAt,
+                updatedAt: completedAt,
+                recommendationCurriculumVersionId: recommendationVersion.id,
               }
             : item,
         ),
@@ -410,12 +454,6 @@ export class EduTrackService {
 
       // Recommendation enrolment (only when none pending for this curriculum).
       if (!existingRecommendation) {
-        const curriculumVersion =
-          database.curriculumVersions.find(
-            (version) =>
-              version.definitionId === recommendedDefinitionId && version.status === "published",
-          ) ?? null;
-        if (!curriculumVersion) throw new DomainError("No published curriculum version for tier recommendation");
         nextDb = {
           ...nextDb,
           enrolments: [
@@ -423,7 +461,7 @@ export class EduTrackService {
             {
               id: nextId("ENR"),
               studentId: session.studentId,
-              curriculumVersionId: curriculumVersion.id,
+              curriculumVersionId: recommendationVersion.id,
               teacherId: session.teacherId,
               startDate: null,
               expectedCompletionDate: null,
@@ -431,6 +469,7 @@ export class EduTrackService {
               status: "recommended" as const,
               createdAt: completedAt,
               updatedAt: completedAt,
+              sourceScreeningId: sessionId,
             },
           ],
           activityRecords: [
@@ -451,8 +490,6 @@ export class EduTrackService {
       }
 
       // Publish screening report snapshot; supersede any prior current one.
-      const definitionName =
-        database.curriculumDefinitions.find((definition) => definition.id === recommendedDefinitionId)?.name ?? null;
       nextDb = {
         ...nextDb,
         reportVersions: [
@@ -466,15 +503,21 @@ export class EduTrackService {
             sessionId,
             type: "screening_evaluation" as const,
             displayType: "Screening Evaluation" as ReportDisplayType,
-            versionNumber: 1,
+            versionNumber: Math.max(
+              0,
+              ...database.reportVersions
+                .filter((report) => report.studentId === session.studentId && report.type === "screening_evaluation")
+                .map((report) => report.versionNumber),
+            ) + 1,
             status: "current" as const,
             publishedAt: completedAt,
             authorTeacherId: session.teacherId,
             overallScore: overall,
             criterionBreakdown: criterionResults.map((result) => ({ label: result.label, score: result.score })),
             tierLabel: TIER_PROFILES[tier].label,
-            recommendationCurriculumDefinitionId: definitionName ? recommendedDefinitionId : recommendedDefinitionId,
-            teacherSummary: observations || "Screening completed.",
+            recommendationCurriculumDefinitionId: recommendedDefinitionId,
+            recommendationCurriculumVersionId: recommendationVersion.id,
+            teacherSummary: observations.trim() || "Screening completed.",
             strengths: ["Follows instructions", "Engages with guided activities"],
             developmentAreas: ["Independent sentence formation"],
           },
@@ -535,6 +578,7 @@ export class EduTrackService {
       };
 
       if (decision === "accepted" && report.recommendationCurriculumDefinitionId) {
+        const recommendationVersionId = report.recommendationCurriculumVersionId ?? null;
         nextDb = {
           ...nextDb,
           enrolments: nextDb.enrolments.map((enrolment) => {
@@ -544,7 +588,8 @@ export class EduTrackService {
             const matches =
               enrolment.studentId === report.studentId &&
               enrolment.status === "recommended" &&
-              enrolmentDefinition === report.recommendationCurriculumDefinitionId;
+              enrolmentDefinition === report.recommendationCurriculumDefinitionId &&
+              (recommendationVersionId === null || enrolment.curriculumVersionId === recommendationVersionId);
             return matches ? { ...enrolment, status: "parent_accepted" as const, updatedAt: nextTimestamp(enrolment.updatedAt) } : enrolment;
           }),
         };
@@ -572,6 +617,35 @@ export class EduTrackService {
       };
       return nextDb;
     });
+  }
+
+  recordRecommendationDecision(screeningId: string, decision: RecommendationDecision): Enrolment {
+    const database = this.repo.getSnapshot();
+    const session = database.assessmentSessions.find((item) => item.id === screeningId && item.kind === "screening");
+    if (!session) throw new DomainError(`Unknown screening: ${screeningId}`);
+    if (session.status !== "completed") throw new DomainError("Complete the screening before recording a recommendation decision");
+    const report = database.reportVersions.find((item) => item.sessionId === screeningId && item.type === "screening_evaluation");
+    const recommendationDefinitionId = report?.recommendationCurriculumDefinitionId ?? null;
+    const recommendationVersionId = session.recommendationCurriculumVersionId ?? report?.recommendationCurriculumVersionId ??
+      (recommendationDefinitionId ? database.curriculumDefinitions.find((item) => item.id === recommendationDefinitionId)?.currentVersionId : null);
+    if (!recommendationVersionId) throw new DomainError("Screening recommendation is missing");
+    const recommendation = database.enrolments.find((item) => item.studentId === session.studentId && item.curriculumVersionId === recommendationVersionId && item.sourceScreeningId === screeningId) ??
+      database.enrolments.find((item) => item.studentId === session.studentId && item.curriculumVersionId === recommendationVersionId && item.sourceScreeningId == null && item.status === "recommended");
+    if (!recommendation) throw new DomainError("Recommendation enrolment not found");
+    if (decision === "pending") {
+      if (recommendation.status !== "recommended") throw new DomainError("Recommendation decision cannot be reset");
+      return recommendation;
+    }
+    const nextStatus: Enrolment["status"] = decision === "accepted" ? "parent_accepted" : "cancelled";
+    if (recommendation.status === nextStatus) return recommendation;
+    if (recommendation.status !== "recommended") throw new DomainError(`Recommendation cannot move from ${recommendation.status} to ${nextStatus}`);
+    const updated: Enrolment = { ...recommendation, status: nextStatus, updatedAt: nextTimestamp(recommendation.updatedAt) };
+    this.repo.mutate((current) => ({
+      ...current,
+      enrolments: current.enrolments.map((item) => item.id === recommendation.id ? updated : item),
+      activityRecords: [activity("screening_decision", session.studentId, "assessment_session", screeningId, session.teacherId, decision === "accepted" ? "Recommendation accepted" : "Recommendation declined", decision === "accepted" ? "teal" : "amber"), ...current.activityRecords],
+    }));
+    return updated;
   }
 
   /** Simulated guardian opening their share link (prototype parent access). */

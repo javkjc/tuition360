@@ -127,9 +127,9 @@ export class MemoryStorageAdapter implements StorageAdapter {
 const PERSISTENCE_KEY = "tuition360-demo-database-v1";
 
 /**
- * Development adapter: memory-speed reads with a whole-database JSON snapshot
- * written through to localStorage. Deliberately small — production moves to
- * D1 behind the same StorageAdapter interface without UI changes.
+ * Development adapter: SSR-safe seed reads with a whole-database JSON
+ * snapshot written through to localStorage. The persisted snapshot is loaded
+ * explicitly after hydration so the first client render matches SSR markup.
  */
 export class LocalSnapshotStorageAdapter implements StorageAdapter {
   private database: EduTrackDatabase | null = null;
@@ -138,7 +138,12 @@ export class LocalSnapshotStorageAdapter implements StorageAdapter {
 
   load(): EduTrackDatabase {
     if (this.database) return this.database;
-    if (typeof window === "undefined") return this.fallback.load();
+    this.database = this.fallback.load();
+    return this.database;
+  }
+
+  hydrateFromLocalStorage(): EduTrackDatabase {
+    if (typeof window === "undefined") return this.load();
     try {
       const raw = window.localStorage.getItem(PERSISTENCE_KEY);
       if (raw) {
@@ -151,9 +156,7 @@ export class LocalSnapshotStorageAdapter implements StorageAdapter {
     } catch {
       // Corrupt snapshot: fall through to seed rather than crashing the app.
     }
-    const seeded = this.fallback.load();
-    this.database = seeded;
-    return seeded;
+    return this.load();
   }
 
   save(database: EduTrackDatabase): void {

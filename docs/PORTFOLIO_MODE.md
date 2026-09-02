@@ -27,6 +27,9 @@ secret configuration and are not needed by a static host.
   parent-decision service paths as production.
 - T1 student profile, guardian, and enrolment commands use the same service
   contracts locally and do not call the Worker.
+- T2 screening saves, scoring, recommendation decisions, and the enrolment
+  handoff use the same service and scoring rules locally and do not call the
+  Worker.
 - The demo repository conforms to the production-facing service/repository
   contracts and does not fork business rules.
 - The built demo bundle has a regression scan for reusable auth, Access, and

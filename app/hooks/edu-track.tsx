@@ -57,7 +57,7 @@ const RuntimeContext = createContext<EduTrackRuntime | null>(null);
 export function EduTrackProvider({ children }: { children: ReactNode }) {
   const runtime = getRuntime();
   useEffect(() => {
-    if (runtime.mode === "production") void runtime.hydrate();
+    void runtime.hydrate();
   }, [runtime]);
   return <RuntimeContext.Provider value={runtime}>{children}</RuntimeContext.Provider>;
 }

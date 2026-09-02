@@ -2,13 +2,13 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { CriterionResult } from "../lib/domain/types";
 import { TIER_PROFILES, type PlacementTier } from "../lib/domain/types";
 import { TIER_CURRICULUM_RECOMMENDATION } from "../lib/domain/config";
 import { computeOverallScore, parseScore, resolveTier } from "../lib/domain/scoring";
 import { completedScreening, draftScreening, staffName } from "../data/selectors";
-import { useEduTrackDatabase, useEduTrackService } from "../hooks/edu-track";
+import { useEduTrackDatabase, useEduTrackService, useTuition360Permission } from "../hooks/edu-track";
 import { ContextualNavigation, PageHeader } from "./AppShell";
 import { NotFoundView } from "./not-found-view";
 import { Button, Icon, Panel, ScoreBar, StatusPill } from "./ui";
@@ -19,7 +19,27 @@ export function ScreeningsIndexView() {
   const db = useEduTrackDatabase();
   const service = useEduTrackService();
   const router = useRouter();
+  const canManage = useTuition360Permission("screenings.manage");
+  const [query, setQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [showStart, setShowStart] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const sessions = useMemo(
+    () => db.assessmentSessions
+      .filter((session) => session.kind === "screening")
+      .sort((left, right) => (right.completedAt ?? right.updatedAt ?? "").localeCompare(left.completedAt ?? left.updatedAt ?? "")),
+    [db.assessmentSessions],
+  );
+  const filtered = useMemo(() => {
+    const normalized = query.trim().toLowerCase();
+    return sessions.filter((session) => {
+      const student = db.students.find((item) => item.id === session.studentId);
+      const matchesQuery = !normalized || student?.name.toLowerCase().includes(normalized) || session.studentId.toLowerCase().includes(normalized);
+      const matchesStatus = statusFilter === "all" || session.status === statusFilter;
+      return matchesQuery && matchesStatus;
+    });
+  }, [db.students, query, sessions, statusFilter]);
 
   const openOrStart = (studentId: string) => {
     setError(null);
@@ -40,30 +60,14 @@ export function ScreeningsIndexView() {
 
   return (
     <div className="page-stack">
-      <PageHeader eyebrow="Screening / Assessment workflow" title="Screening" description="Start or continue a structured screening record for any student." />
+      <PageHeader eyebrow="Screening / Assessment workflow" title="Screenings" description={`${sessions.length} screening record${sessions.length === 1 ? "" : "s"} · Review assessment outcomes and next curriculum recommendations.`} action={canManage ? <Button variant="primary" onClick={() => setShowStart((current) => !current)}>{showStart ? "Close" : "Create screening"} <Icon glyph={showStart ? "×" : "+"} /></Button> : undefined} />
       {error ? <p role="alert" className="table-secondary">{error}</p> : null}
-      <Panel title="Students" eyebrow="Screening records" className="screening-queue">
-        <div className="queue-list">
-          {db.students.map((student) => {
-            const completed = completedScreening(db, student.id);
-            const draft = draftScreening(db, student.id);
-            const detail = !completed && draft ? "Draft in progress" : completed ? "Completed" : "Not started";
-            return (
-              <button type="button" className="queue-row" key={student.id} onClick={() => openOrStart(student.id)}>
-                <div className="avatar avatar-tiny">{student.initial}</div>
-                <div><strong>Student {student.initial}</strong><span>{student.id} · {detail}</span></div>
-                {draft && !completed ? (
-                  <StatusPill tone="blue">Continue</StatusPill>
-                ) : (
-                  <StatusPill tone={completed ? "teal" : "amber"}>
-                    {completed ? `${completed.overallScore} / 100` : "Start screening"}
-                  </StatusPill>
-                )}
-                <Icon glyph="›" />
-              </button>
-            );
-          })}
-        </div>
+      {showStart && canManage ? <Panel title="Choose a student" eyebrow="New screening" className="screening-queue"><div className="queue-list">{db.students.map((student) => { const completed = completedScreening(db, student.id); const draft = draftScreening(db, student.id); return <button type="button" className="queue-row" key={student.id} onClick={() => openOrStart(student.id)}><div className="avatar avatar-tiny">{student.initial}</div><div><strong>{student.name}</strong><span>{student.id} · {draft ? "Draft in progress" : completed ? "Start a new screening" : "Not started"}</span></div><StatusPill tone={draft ? "blue" : "amber"}>{draft ? "Continue" : "Start"}</StatusPill><Icon glyph="›" /></button>; })}</div></Panel> : null}
+      <Panel title="Screening records" eyebrow="Assessment history" className="table-panel">
+        <div className="filter-bar"><label className="search-field"><Icon glyph="⌕" /><span className="sr-only">Search screenings</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search student or ID" /></label><label className="select-field"><span className="sr-only">Filter screenings by status</span><select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="all">All statuses</option><option value="draft">In progress</option><option value="completed">Completed</option></select><Icon glyph="⌄" /></label></div>
+        <div className="table-meta"><span>Showing {filtered.length} of {sessions.length} screenings</span></div>
+        {filtered.length > 0 ? <div className="responsive-table-wrap"><table className="data-table screenings-table"><caption className="sr-only">Screening assessment records</caption><thead><tr><th>Student</th><th>Assessment</th><th>Status</th><th>Outcome</th><th>Date</th><th><span className="sr-only">Actions</span></th></tr></thead><tbody>{filtered.map((session) => { const student = db.students.find((item) => item.id === session.studentId); const version = db.assessmentVersions.find((item) => item.id === session.assessmentVersionId); return <tr className="clickable-row" key={session.id} tabIndex={0} onClick={() => router.push(`/students/${session.studentId}/screenings/${session.id}`)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") router.push(`/students/${session.studentId}/screenings/${session.id}`); }}><td data-label="Student"><div className="student-cell"><div className="avatar avatar-small">{student?.initial ?? "?"}</div><div><strong>{student?.name ?? "Student unavailable"}</strong><span>{session.studentId} · {session.id}</span></div></div></td><td data-label="Assessment"><span className="table-primary">{version?.definitionId === db.assessmentDefinitions[0]?.id ? db.assessmentDefinitions[0]?.name : "Assessment"}</span><span className="table-secondary">v{version?.versionNumber ?? "?"}</span></td><td data-label="Status"><StatusPill tone={session.status === "completed" ? "teal" : "blue"}>{session.status === "completed" ? "Completed" : "In progress"}</StatusPill></td><td data-label="Outcome">{session.status === "completed" ? <span className="table-primary">{session.overallScore} / 100 · {session.tierResult ? TIER_PROFILES[session.tierResult].label : "No tier"}</span> : <span className="table-secondary">Awaiting scores</span>}</td><td data-label="Date" className="table-secondary">{(session.completedAt ?? session.updatedAt ?? session.createdAt ?? "").slice(0, 10) || "—"}</td><td className="row-action"><Button variant="ghost" size="compact" aria-label={`Open screening ${session.id}`} onClick={(event) => { event.stopPropagation(); router.push(`/students/${session.studentId}/screenings/${session.id}`); }}><Icon glyph="›" /></Button></td></tr>; })}</tbody></table></div> : <div className="empty-table"><div className="empty-mark">—</div><strong>{sessions.length === 0 ? "No screenings yet." : "No screenings match your filters."}</strong><span>{sessions.length === 0 ? "Create a screening to record a student's baseline assessment." : "Try a different student name, ID, or status."}</span></div>}
+        <div className="table-footer"><span>Showing {filtered.length} records</span></div>
       </Panel>
     </div>
   );
@@ -71,6 +75,10 @@ export function ScreeningsIndexView() {
 
 export function ScreeningSessionView({ studentId, screeningId }: { studentId: string; screeningId: string }) {
   const db = useEduTrackDatabase();
+  const service = useEduTrackService();
+  const canManage = useTuition360Permission("screenings.manage");
+  const [decisionError, setDecisionError] = useState<string | null>(null);
+  const [decisionSaving, setDecisionSaving] = useState(false);
   const session = db.assessmentSessions.find((item) => item.id === screeningId);
   if (!session || session.studentId !== studentId || session.kind !== "screening") {
     return <NotFoundView title="Screening not found" description={`No screening ${screeningId} exists for this student.`} backHref={`/students/${studentId}`} backLabel="Back to student" />;
@@ -85,10 +93,31 @@ export function ScreeningSessionView({ studentId, screeningId }: { studentId: st
     const report = db.reportVersions.find((item) => item.sessionId === session.id && item.type === "screening_evaluation");
     const share = report ? db.reportShares.find((item) => item.reportVersionId === report.id && item.status !== "revoked") : undefined;
     const studentInitial = db.students.find((item) => item.id === studentId)?.initial ?? "?";
+    const recommendationVersionId = session.recommendationCurriculumVersionId ?? report?.recommendationCurriculumVersionId ?? (report?.recommendationCurriculumDefinitionId ? db.curriculumDefinitions.find((item) => item.id === report.recommendationCurriculumDefinitionId)?.currentVersionId ?? null : null);
+    const recommendationVersion = recommendationVersionId ? db.curriculumVersions.find((item) => item.id === recommendationVersionId) ?? null : null;
+    const recommendation = recommendationVersion ? db.curriculumDefinitions.find((item) => item.id === recommendationVersion.definitionId) ?? null : null;
+    const recommendationEnrolment = recommendationVersion ? db.enrolments.find((item) => item.studentId === studentId && item.curriculumVersionId === recommendationVersion.id && (item.sourceScreeningId === screeningId || item.status === "recommended" || item.status === "parent_accepted")) ?? null : null;
+    const recordDecision = (decision: "accepted" | "declined") => {
+      setDecisionError(null);
+      setDecisionSaving(true);
+      try {
+        service.recordRecommendationDecision(screeningId, decision);
+      } catch (cause) {
+        setDecisionError(cause instanceof Error ? cause.message : "Recommendation decision could not be saved.");
+      } finally {
+        setDecisionSaving(false);
+      }
+    };
     return (
       <div className="page-stack">
         <SessionHeader studentInitial={studentInitial} studentId={studentId} assessmentName={`Communication Assessment v${assessmentVersion.versionNumber}`} />
         <FrozenResult overall={session.overallScore} tier={session.tierResult} results={session.criterionResults} observations={session.observations} maxCriterionScore={assessmentVersion.maxCriterionScore} rubricVersionNumber={rubricVersion.versionNumber} />
+        <Panel title="Curriculum recommendation" eyebrow="Next step">
+          <div className="recommendation-layout"><div className="recommendation-score"><span>Placement</span><strong>{session.overallScore ?? "—"}<small>/100</small></strong><StatusPill tone="blue">{session.tierResult ? TIER_PROFILES[session.tierResult].label : "—"}</StatusPill></div><div className="recommendation-copy"><span className="overline">Recommended curriculum</span><h3>{recommendation?.name ?? "Recommendation unavailable"}</h3><p>{recommendation ? `${recommendation.code} · Curriculum version ${recommendationVersion?.versionNumber ?? "?"}` : "The pinned curriculum version could not be resolved."}</p><div className="why-recommended"><strong>Decision</strong><p>{recommendationEnrolment?.status === "parent_accepted" ? "Parent accepted · ready to start enrolment delivery." : recommendationEnrolment?.status === "cancelled" ? "Parent declined this recommendation." : "Awaiting parent decision."}</p></div></div></div>
+          {decisionError ? <p role="alert" className="table-secondary">{decisionError}</p> : null}
+          {canManage && recommendationEnrolment?.status === "recommended" ? <div className="panel-footer-action"><Button variant="secondary" disabled={decisionSaving} onClick={() => recordDecision("declined")}>Record declined</Button><Button variant="primary" disabled={decisionSaving} onClick={() => recordDecision("accepted")}>{decisionSaving ? "Saving…" : "Record parent acceptance"} <Icon glyph="→" /></Button></div> : null}
+          {recommendationEnrolment ? <div className="panel-footer-action"><StatusPill tone={recommendationEnrolment.status === "parent_accepted" ? "teal" : recommendationEnrolment.status === "cancelled" ? "neutral" : "amber"}>{recommendationEnrolment.status.replaceAll("_", " ")}</StatusPill><Link href={`/students/${studentId}/enrolments/${recommendationEnrolment.id}`} className="button button-ghost">Open enrolment <Icon glyph="→" /></Link></div> : null}
+        </Panel>
         <Panel title="Published record" eyebrow="Historical artifact">
           {report ? (
             <div className="panel-footer-action">
@@ -153,6 +182,7 @@ function DraftWizard({ studentId, screeningId }: { studentId: string; screeningI
   const [rawScores, setRawScores] = useState<string[]>([]);
   const [observation, setObservation] = useState("Student engaged well with familiar objects and followed two-step instructions with occasional prompting.");
   const [error, setError] = useState<string | null>(null);
+  const [savedMessage, setSavedMessage] = useState<string | null>(null);
 
   const session = db.assessmentSessions.find((item) => item.id === screeningId);
   const assessmentVersion = session
@@ -171,15 +201,11 @@ function DraftWizard({ studentId, screeningId }: { studentId: string; screeningI
     return <NotFoundView title="Screening not found" description={`No screening ${screeningId} exists.`} backHref={`/students/${studentId}`} backLabel="Back to student" />;
   }
   const parsedScores = scores.map((raw) => parseScore(raw, assessmentVersion.maxCriterionScore));
-  const allValid = parsedScores.every((score) => score !== null);
-  const criterionResults: Array<CriterionResult> = allValid
-    ? criteria.map((criterion, index) => ({
-        criterionId: criterion.id,
-        label: criterion.label,
-        weight: criterion.weight,
-        score: parsedScores[index] as number,
-      }))
-    : [];
+  const criterionResults: Array<CriterionResult> = criteria.flatMap((criterion, index) => {
+    const score = parsedScores[index];
+    return score === null ? [] : [{ criterionId: criterion.id, label: criterion.label, weight: criterion.weight, score }];
+  });
+  const allValid = criterionResults.length === criteria.length;
   const overall = allValid ? computeOverallScore(assessmentVersion, criterionResults) : null;
   const tier = overall !== null ? resolveTier(overall, rubricVersion) : null;
   const recommendedDefinitionId = tier ? TIER_CURRICULUM_RECOMMENDATION[tier] : null;
@@ -193,6 +219,17 @@ function DraftWizard({ studentId, screeningId }: { studentId: string; screeningI
       next[index] = value;
       return next;
     });
+
+  const saveProgress = () => {
+    setError(null);
+    try {
+      service.saveScreeningProgress(screeningId, scores, observation);
+      setSavedMessage("Progress saved. You can return to this screening any time.");
+    } catch (cause) {
+      setSavedMessage(null);
+      setError(cause instanceof Error ? cause.message : "Progress could not be saved.");
+    }
+  };
 
   const publish = () => {
     if (!allValid || overall === null) {
@@ -239,7 +276,8 @@ function DraftWizard({ studentId, screeningId }: { studentId: string; screeningI
             })}
           </div>
           <label className="field field-wide"><span>Teacher observations</span><textarea value={observation} onChange={(event) => setObservation(event.target.value)} rows={4} /></label>
-          <div className="panel-footer-action"><Button variant="primary" disabled={!allValid} onClick={() => setStep(3)}>Review calculated result <Icon glyph="→" /></Button>{!allValid ? <span className="helper-text">Every category needs a whole number between 0 and {assessmentVersion.maxCriterionScore}.</span> : null}</div>
+          <div className="panel-footer-action screening-score-actions"><Button variant="secondary" onClick={saveProgress}>Save progress</Button><Button variant="primary" disabled={!allValid} onClick={() => setStep(3)}>Review calculated result <Icon glyph="→" /></Button>{!allValid ? <span className="helper-text">Every category needs a whole number between 0 and {assessmentVersion.maxCriterionScore}.</span> : null}</div>
+          {savedMessage ? <p className="field-helper" role="status" aria-live="polite">{savedMessage}</p> : null}
         </Panel>
       ) : null}
       {step === 3 ? (

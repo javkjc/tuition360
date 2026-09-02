@@ -42,6 +42,17 @@ type StudentLinkCommand = Readonly<{
   readonly json: unknown;
 }>;
 
+type ResourceResponse = Readonly<{
+  readonly revision: number;
+  readonly envelope: Tuition360ResourceEnvelope;
+}>;
+
+type FlushResult = Readonly<{
+  readonly primary: ResourceResponse;
+  readonly sideEffects?: readonly ResourceResponse[];
+  readonly handledResources?: readonly Tuition360Resource[];
+}>;
+
 export class RemoteStorageAdapter implements StorageAdapter {
   private database: EduTrackDatabase;
   private readonly revisions = new Map<Tuition360Resource, number>();
@@ -64,9 +75,20 @@ export class RemoteStorageAdapter implements StorageAdapter {
     this.pendingWrite = this.pendingWrite
       .then(async () => {
         let current = previous;
-        for (const resource of changedResources) {
-          const response = await this.flushResource(current, database, resource);
-          current = mergeTuition360Resource(current, response.envelope);
+        const screeningCompletion = changedResources.includes("screenings") && isScreeningCompletion(previous, database);
+        const orderedResources: Tuition360Resource[] = screeningCompletion
+          ? ["screenings", ...changedResources.filter((resource) => resource !== "screenings")]
+          : changedResources;
+        const handled = new Set<Tuition360Resource>();
+        for (const resource of orderedResources) {
+          if (handled.has(resource)) continue;
+          const result = await this.flushResource(current, database, resource);
+          const responses = [result.primary, ...(result.sideEffects ?? [])];
+          for (const response of responses) {
+            current = mergeTuition360Resource(current, response.envelope);
+            this.revisions.set(response.envelope.resource, response.revision);
+          }
+          for (const handledResource of result.handledResources ?? [resource]) handled.add(handledResource);
         }
         this.database = current;
       })
@@ -107,10 +129,11 @@ export class RemoteStorageAdapter implements StorageAdapter {
     return this.lastError;
   }
 
-  private async flushResource(before: EduTrackDatabase, database: EduTrackDatabase, resource: Tuition360Resource): Promise<Readonly<{ readonly revision: number; readonly envelope: Tuition360ResourceEnvelope }>> {
+  private async flushResource(before: EduTrackDatabase, database: EduTrackDatabase, resource: Tuition360Resource): Promise<FlushResult> {
     const expectedRevision = this.revisions.get(resource) ?? 0;
     if (resource === "students") return this.flushStudents(before, database, expectedRevision);
     if (resource === "enrolments") return this.flushEnrolments(before, database, expectedRevision);
+    if (resource === "screenings") return this.flushScreenings(before, database, expectedRevision);
     const payload = extractTuition360Resource(database, resource).payload;
     const value: unknown = await ky.put(`/api/${resource}`, {
       json: { expectedRevision, payload },
@@ -119,34 +142,34 @@ export class RemoteStorageAdapter implements StorageAdapter {
     if (!parsed) throw new Error(`Invalid ${resource} resource save response`);
     this.revisions.set(resource, parsed.revision);
     this.lastError = null;
-    return parsed;
+    return { primary: parsed };
   }
 
-  private async flushStudents(before: EduTrackDatabase, after: EduTrackDatabase, expectedRevision: number): Promise<Readonly<{ readonly revision: number; readonly envelope: Tuition360ResourceEnvelope }>> {
+  private async flushStudents(before: EduTrackDatabase, after: EduTrackDatabase, expectedRevision: number): Promise<FlushResult> {
     const previousStudents = new Map(before.students.map((student) => [student.id, student]));
     const nextStudent = after.students.find((student) => !previousStudents.has(student.id));
-    if (nextStudent) return this.flushCommand("/api/students", "POST", { student: studentCreatePayload(nextStudent) }, "students", expectedRevision);
+    if (nextStudent) return { primary: await this.flushCommand("/api/students", "POST", { student: studentCreatePayload(nextStudent) }, "students", expectedRevision) };
     const changedStudent = after.students.find((student) => JSON.stringify(previousStudents.get(student.id)) !== JSON.stringify(student));
-    if (changedStudent) return this.flushCommand(`/api/students/${changedStudent.id}`, "PATCH", { student: studentUpdatePayload(changedStudent) }, "students", expectedRevision);
+    if (changedStudent) return { primary: await this.flushCommand(`/api/students/${changedStudent.id}`, "PATCH", { student: studentUpdatePayload(changedStudent) }, "students", expectedRevision) };
 
     const previousGuardians = new Map(before.guardians.map((guardian) => [guardian.id, guardian]));
     const nextGuardian = after.guardians.find((guardian) => !previousGuardians.has(guardian.id));
     if (nextGuardian) {
       const link = after.studentGuardians.find((item) => item.guardianId === nextGuardian.id);
       if (!link) throw new Error("New guardian is not linked to a student");
-      return this.flushCommand(`/api/students/${link.studentId}/guardians`, "POST", { guardian: guardianCreatePayload(nextGuardian, link.isPrimary) }, "students", expectedRevision);
+      return { primary: await this.flushCommand(`/api/students/${link.studentId}/guardians`, "POST", { guardian: guardianCreatePayload(nextGuardian, link.isPrimary) }, "students", expectedRevision) };
     }
     const changedGuardian = after.guardians.find((guardian) => JSON.stringify(previousGuardians.get(guardian.id)) !== JSON.stringify(guardian));
     if (changedGuardian) {
       const link = after.studentGuardians.find((item) => item.guardianId === changedGuardian.id);
       const studentId = link?.studentId ?? changedGuardian.studentId;
       if (!studentId) throw new Error("Updated guardian is not linked to a student");
-      return this.flushCommand(`/api/students/${studentId}/guardians/${changedGuardian.id}`, "PATCH", { guardian: guardianUpdatePayload(changedGuardian) }, "students", expectedRevision);
+      return { primary: await this.flushCommand(`/api/students/${studentId}/guardians/${changedGuardian.id}`, "PATCH", { guardian: guardianUpdatePayload(changedGuardian) }, "students", expectedRevision) };
     }
 
     const previousLinks = new Map(before.studentGuardians.map((link) => [`${link.studentId}:${link.guardianId}`, link]));
     const nextLink = after.studentGuardians.find((link) => !previousLinks.has(`${link.studentId}:${link.guardianId}`));
-    if (nextLink) return this.flushCommand(`/api/students/${nextLink.studentId}/guardians/${nextLink.guardianId}`, "POST", { isPrimary: nextLink.isPrimary }, "students", expectedRevision);
+    if (nextLink) return { primary: await this.flushCommand(`/api/students/${nextLink.studentId}/guardians/${nextLink.guardianId}`, "POST", { isPrimary: nextLink.isPrimary }, "students", expectedRevision) };
     const changedLinks: StudentLinkCommand[] = after.studentGuardians
       .filter((link) => JSON.stringify(previousLinks.get(`${link.studentId}:${link.guardianId}`)) !== JSON.stringify(link))
       .map((link): StudentLinkCommand => ({
@@ -155,28 +178,58 @@ export class RemoteStorageAdapter implements StorageAdapter {
         json: { isPrimary: link.isPrimary },
       }));
     const removedLink = before.studentGuardians.find((link) => !after.studentGuardians.some((candidate) => candidate.studentId === link.studentId && candidate.guardianId === link.guardianId));
-    if (removedLink) return this.flushCommand(`/api/students/${removedLink.studentId}/guardians/${removedLink.guardianId}`, "DELETE", undefined, "students", expectedRevision);
+    if (removedLink) return { primary: await this.flushCommand(`/api/students/${removedLink.studentId}/guardians/${removedLink.guardianId}`, "DELETE", undefined, "students", expectedRevision) };
     const promotedLink = changedLinks.find((link) => isRecord(link.json) && link.json.isPrimary === true);
-    if (promotedLink) return this.flushCommand(promotedLink.path, promotedLink.method, promotedLink.json, "students", expectedRevision);
+    if (promotedLink) return { primary: await this.flushCommand(promotedLink.path, promotedLink.method, promotedLink.json, "students", expectedRevision) };
     const changedLink = changedLinks[0];
-    if (changedLink) return this.flushCommand(changedLink.path, changedLink.method, changedLink.json, "students", expectedRevision);
+    if (changedLink) return { primary: await this.flushCommand(changedLink.path, changedLink.method, changedLink.json, "students", expectedRevision) };
     throw new Error("Student resource changed without a supported domain mutation");
   }
 
-  private async flushEnrolments(before: EduTrackDatabase, after: EduTrackDatabase, expectedRevision: number): Promise<Readonly<{ readonly revision: number; readonly envelope: Tuition360ResourceEnvelope }>> {
+  private async flushEnrolments(before: EduTrackDatabase, after: EduTrackDatabase, expectedRevision: number): Promise<FlushResult> {
     const previousEnrolments = new Map(before.enrolments.map((enrolment) => [enrolment.id, enrolment]));
     const nextEnrolment = after.enrolments.find((enrolment) => !previousEnrolments.has(enrolment.id));
     if (nextEnrolment) {
       const version = after.curriculumVersions.find((item) => item.id === nextEnrolment.curriculumVersionId);
       if (!version) throw new Error("New enrolment has no curriculum version");
-      return this.flushCommand("/api/enrolments", "POST", { enrolment: { studentId: nextEnrolment.studentId, curriculumId: version.definitionId, curriculumVersionId: nextEnrolment.curriculumVersionId, teacherId: nextEnrolment.teacherId, startDate: nextEnrolment.startDate } }, "enrolments", expectedRevision);
+      return { primary: await this.flushCommand("/api/enrolments", "POST", { enrolment: { studentId: nextEnrolment.studentId, curriculumId: version.definitionId, curriculumVersionId: nextEnrolment.curriculumVersionId, teacherId: nextEnrolment.teacherId, startDate: nextEnrolment.startDate } }, "enrolments", expectedRevision) };
     }
     const changedEnrolment = after.enrolments.find((enrolment) => JSON.stringify(previousEnrolments.get(enrolment.id)) !== JSON.stringify(enrolment));
-    if (changedEnrolment) return this.flushCommand(`/api/enrolments/${changedEnrolment.id}`, "PATCH", { enrolment: { status: changedEnrolment.status, startDate: changedEnrolment.startDate, expectedCompletionDate: changedEnrolment.expectedCompletionDate } }, "enrolments", expectedRevision);
+    if (changedEnrolment) {
+      const previous = previousEnrolments.get(changedEnrolment.id);
+      const decision = changedEnrolment.sourceScreeningId && previous?.status !== changedEnrolment.status
+        ? changedEnrolment.status === "parent_accepted" ? "accepted" : changedEnrolment.status === "cancelled" ? "declined" : changedEnrolment.status === "recommended" ? "pending" : null
+        : null;
+      if (changedEnrolment.sourceScreeningId && decision) {
+        return { primary: await this.flushCommand(`/api/screenings/${changedEnrolment.sourceScreeningId}/decision`, "POST", { decision }, "enrolments", expectedRevision) };
+      }
+      return { primary: await this.flushCommand(`/api/enrolments/${changedEnrolment.id}`, "PATCH", { enrolment: { status: changedEnrolment.status, startDate: changedEnrolment.startDate, expectedCompletionDate: changedEnrolment.expectedCompletionDate } }, "enrolments", expectedRevision) };
+    }
     throw new Error("Enrolment resource changed without a supported domain mutation");
   }
 
-  private async flushCommand(path: string, method: "POST" | "PATCH" | "DELETE", json: unknown, resource: Tuition360Resource, expectedRevision: number): Promise<Readonly<{ readonly revision: number; readonly envelope: Tuition360ResourceEnvelope }>> {
+  private async flushScreenings(before: EduTrackDatabase, after: EduTrackDatabase, expectedRevision: number): Promise<FlushResult> {
+    const previousSessions = new Map(before.assessmentSessions.filter((session) => session.kind === "screening").map((session) => [session.id, session]));
+    const nextSession = after.assessmentSessions.find((session) => session.kind === "screening" && !previousSessions.has(session.id));
+    if (nextSession) return { primary: await this.flushCommand("/api/screenings", "POST", { screening: { studentId: nextSession.studentId, id: nextSession.id } }, "screenings", expectedRevision) };
+    const changedSession = after.assessmentSessions.find((session) => session.kind === "screening" && JSON.stringify(previousSessions.get(session.id)) !== JSON.stringify(session));
+    if (!changedSession) throw new Error("Screening resource changed without a supported domain mutation");
+    const assessment = after.assessmentVersions.find((version) => version.id === changedSession.assessmentVersionId);
+    if (!assessment) throw new Error("Screening has no pinned assessment version");
+    const scores = assessment.criteria.map((criterion) => {
+      const result = changedSession.criterionResults.find((item) => item.criterionId === criterion.id);
+      return result ? String(result.score) : "";
+    });
+    if (changedSession.status === "completed") {
+      const revisionResources: readonly Tuition360Resource[] = ["screenings", "students", "enrolments", "reports"];
+      const expectedRevisions = Object.fromEntries(revisionResources.map((item) => [item, this.revisions.get(item) ?? 0]));
+      const result = await this.flushCommandMulti(`/api/screenings/${changedSession.id}/complete`, "POST", { screening: { scores, observations: changedSession.observations }, expectedRevisions }, revisionResources);
+      return { primary: result[0], sideEffects: result.slice(1), handledResources: ["screenings", "students", "enrolments", "reports"] };
+    }
+    return { primary: await this.flushCommand(`/api/screenings/${changedSession.id}`, "PATCH", { screening: { scores, observations: changedSession.observations } }, "screenings", expectedRevision) };
+  }
+
+  private async flushCommand(path: string, method: "POST" | "PATCH" | "DELETE", json: unknown, resource: Tuition360Resource, expectedRevision: number): Promise<ResourceResponse> {
     const commandBody = isRecord(json) ? { ...json, expectedRevision } : { expectedRevision };
     const value: unknown = await ky(path, { method, json: commandBody }).json<unknown>();
     const parsed = parseResourceResponse(resource, value);
@@ -185,6 +238,26 @@ export class RemoteStorageAdapter implements StorageAdapter {
     this.lastError = null;
     return parsed;
   }
+
+  private async flushCommandMulti(path: string, method: "POST" | "PATCH" | "DELETE", json: unknown, resources: readonly Tuition360Resource[]): Promise<ResourceResponse[]> {
+    const commandBody = isRecord(json) ? { ...json, expectedRevision: this.revisions.get("screenings") ?? 0 } : { expectedRevision: this.revisions.get("screenings") ?? 0 };
+    const value: unknown = await ky(path, { method, json: commandBody }).json<unknown>();
+    if (!isRecord(value) || !Array.isArray(value.responses)) throw new Error("Invalid multi-resource command response");
+    const responseList: unknown[] = value.responses;
+    const responses = resources.flatMap((resource) => {
+      const response = responseList.find((item) => isRecord(item) && item.resource === resource);
+      const parsed = response === undefined ? null : parseResourceResponse(resource, response);
+      return parsed ? [parsed] : [];
+    });
+    if (responses.length !== resources.length) throw new Error("Incomplete multi-resource command response");
+    this.lastError = null;
+    return responses;
+  }
+}
+
+function isScreeningCompletion(before: EduTrackDatabase, after: EduTrackDatabase): boolean {
+  const previous = new Map(before.assessmentSessions.map((session) => [session.id, session]));
+  return after.assessmentSessions.some((session) => session.kind === "screening" && session.status === "completed" && previous.get(session.id)?.status !== "completed");
 }
 
 function studentCreatePayload(student: EduTrackDatabase["students"][number]) {

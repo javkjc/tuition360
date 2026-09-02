@@ -40,8 +40,9 @@ snapshot rather than implementing a second set of business rules.
 
 ## Production persistence
 
-`migrations/0002_tuition360_normalized.sql` and
-`migrations/0003_student_guardian_metadata.sql` plus `worker/repositories/` provide
+`migrations/0002_tuition360_normalized.sql`,
+`migrations/0003_student_guardian_metadata.sql`, and
+`migrations/0004_t2_screening_history.sql` plus `worker/repositories/` provide
 the production D1 path. Domain collections are stored in normalized tables
 with explicit relationship columns, indexes, token hashes, a separate
 screening-result table, and per-resource revisions. The validated domain JSON
@@ -57,6 +58,22 @@ gate before parsing mutation bodies, applies the shared `EduTrackService` to a
 D1-loaded snapshot, and writes scoped student or enrolment resources. The
 client transport translates local service mutations into these command routes;
 it does not send aggregate state for T1 writes.
+
+Screenings use `worker/t2-api.ts`. Reads are permission-scoped and screening
+mutations run through the same service in both modes. Production screening
+completion validates the pinned assessment/rubric versions, writes the frozen
+session, recommendation, report snapshot, student state, normalized screening
+results, and application audit statements in one D1 batch. The browser sends
+bounded screening queries and commands rather than aggregate `/api/state`
+updates. Filtering on the current screening list is client-side over the
+bounded authenticated resource response; the service remains the business
+and isolation boundary.
+
+The recommendation is a stable pair of curriculum definition/version IDs. The
+screening and report retain that exact version, and the recommendation
+enrolment records its source screening. Staff acceptance is authorized by
+both `screenings.manage` and `enrolments.manage` before the T1 enrolment state
+changes. Public parent report links remain a separate token trust boundary.
 
 ## Auth/admin integration boundary
 
@@ -83,7 +100,7 @@ administration, access-denied, and parent report share routes.
 
 1. Install the reusable package boundary and run its auth tests.
 2. Register the Tuition360 permission manifest and default roles.
-3. Apply package-owned auth migrations and the normalized Tuition360 migration
+3. Apply package-owned auth migrations and the normalized Tuition360 migrations
    in a non-production environment.
 4. Run authenticated provision -> access -> revoke tests and domain regression
    tests against the resource APIs and parent-report boundary.

@@ -26,6 +26,8 @@ function validateReferences(database: EduTrackDatabase): void {
   const assessmentVersionIds = new Set(database.assessmentVersions.map((version) => version.id));
   const rubricVersionIds = new Set(database.rubricVersions.map((version) => version.id));
   const enrolments = new Map(database.enrolments.map((enrolment) => [enrolment.id, enrolment]));
+  const assessmentSessions = new Map(database.assessmentSessions.map((session) => [session.id, session]));
+  const curriculumVersions = new Map(database.curriculumVersions.map((version) => [version.id, version]));
   const reports = new Map(database.reportVersions.map((report) => [report.id, report]));
 
   const guardianIds = new Set(database.guardians.map((guardian) => guardian.id));
@@ -46,6 +48,12 @@ function validateReferences(database: EduTrackDatabase): void {
     if (!studentIds.has(enrolment.studentId) || !curriculumVersionIds.has(enrolment.curriculumVersionId)) {
       throw new InvalidDomainTransitionError("enrolment_reference");
     }
+    if (enrolment.sourceScreeningId !== undefined && enrolment.sourceScreeningId !== null) {
+      const source = assessmentSessions.get(enrolment.sourceScreeningId);
+      if (!source || source.kind !== "screening" || source.studentId !== enrolment.studentId || source.status !== "completed") {
+        throw new InvalidDomainTransitionError("enrolment_screening_reference");
+      }
+    }
   }
   for (const lesson of database.lessonSessions) {
     const enrolment = enrolments.get(lesson.enrolmentId);
@@ -56,6 +64,9 @@ function validateReferences(database: EduTrackDatabase): void {
   for (const session of database.assessmentSessions) {
     if (!studentIds.has(session.studentId) || !assessmentVersionIds.has(session.assessmentVersionId) || !rubricVersionIds.has(session.rubricVersionId)) {
       throw new InvalidDomainTransitionError("assessment_reference");
+    }
+    if (session.recommendationCurriculumVersionId !== undefined && session.recommendationCurriculumVersionId !== null && !curriculumVersionIds.has(session.recommendationCurriculumVersionId)) {
+      throw new InvalidDomainTransitionError("assessment_recommendation_reference");
     }
     if (session.enrolmentId !== null && enrolments.get(session.enrolmentId)?.studentId !== session.studentId) {
       throw new InvalidDomainTransitionError("assessment_student_scope");
@@ -70,6 +81,12 @@ function validateReferences(database: EduTrackDatabase): void {
     if (!studentIds.has(report.studentId)) throw new InvalidDomainTransitionError("report_student_reference");
     if (report.enrolmentId !== null && enrolments.get(report.enrolmentId)?.studentId !== report.studentId) {
       throw new InvalidDomainTransitionError("report_enrolment_scope");
+    }
+    if (report.recommendationCurriculumVersionId !== undefined && report.recommendationCurriculumVersionId !== null) {
+      const recommendation = curriculumVersions.get(report.recommendationCurriculumVersionId);
+      if (!recommendation || (report.recommendationCurriculumDefinitionId !== null && recommendation.definitionId !== report.recommendationCurriculumDefinitionId)) {
+        throw new InvalidDomainTransitionError("report_recommendation_reference");
+      }
     }
   }
   for (const share of database.reportShares) {

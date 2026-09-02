@@ -14,7 +14,10 @@ manage permission plus the reusable same-origin check.
 | `/api/curricula` | `curricula.read` | `curricula.manage` |
 | `/api/enrolments` | `enrolments.read` | `POST` `enrolments.manage` |
 | `/api/enrolments/:enrolmentId` | `enrolments.read` | `PATCH` `enrolments.manage` |
-| `/api/screenings` | `screenings.read` | `screenings.manage` |
+| `/api/screenings` | `screenings.read` | `POST` `screenings.manage` |
+| `/api/screenings/:screeningId` | `screenings.read` | `PATCH` `screenings.manage` |
+| `/api/screenings/:screeningId/complete` | none | `POST` `screenings.manage` |
+| `/api/screenings/:screeningId/decision` | none | `POST` `screenings.manage` + `enrolments.manage` |
 | `/api/lessons` | `lessons.read` | `lessons.manage` |
 | `/api/reviews` | `reviews.read` | `reviews.manage` |
 | `/api/reports` | `reports.read` | `reports.manage`; new `current` report versions additionally require `reports.publish` |
@@ -27,7 +30,7 @@ application defaults. Creating/correcting a non-published report requires
 `reports.manage`; a resource write that introduces a new `current` report also
 requires `reports.publish`.
 
-T1 command handlers authorize before parsing mutation bodies, invoke the shared
+T1/T2 command handlers authorize before parsing mutation bodies, invoke the shared
 domain service against a D1-loaded snapshot, and persist only the relevant
 resource envelope with its expected revision. They never accept actor identity,
 roles, permissions, or student ownership from the request body.
@@ -37,6 +40,13 @@ registered for the existing application capability surface. Assignments do not
 yet have a separate current API consumer. Parent-report links are public token
 routes and are not authorized by `parent_reports.manage`; that permission
 protects internal share/decision administration.
+
+Screening completion is a domain command rather than a generic resource PUT.
+It requires all four expected resource revisions (`screenings`, `students`,
+`enrolments`, and `reports`) and returns the atomically updated resource
+envelopes. The decision command requires both screening management and
+enrolment management, so a screening operator cannot create or accept an
+enrolment without the second permission.
 
 ## Application defaults
 

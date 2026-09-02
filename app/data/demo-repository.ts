@@ -25,6 +25,8 @@ export function createDemoRuntime(): DemoRuntime {
       storage.reset(buildSeedDatabase());
       repo.replaceSnapshot(storage.load());
     },
-    hydrate: async () => undefined,
+    hydrate: async () => {
+      repo.replaceSnapshot(storage.hydrateFromLocalStorage());
+    },
   };
 }

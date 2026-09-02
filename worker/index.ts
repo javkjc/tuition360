@@ -22,6 +22,7 @@ import { loadIntegrationConfig } from "@zeren/reusable-auth/integration";
 import { handleStateRequest } from "./state-api";
 import { handleResourceRequest } from "./resource-api";
 import { handleT1Request } from "./t1-api";
+import { handleT2Request } from "./t2-api";
 import { handleSessionPermissions } from "./session-api";
 import { handleParentReport } from "./parent-report";
 import { authenticationFailure, createTuition360AuthModule } from "./integration/access-control/route-guard";
@@ -96,6 +97,8 @@ async function handleApi(request: Request, env: Env): Promise<Response | null> {
     });
   }
   if (url.pathname.startsWith("/api/parent/report/")) return handleParentReport(request, env.DB);
+  const t2Response = await handleT2Request(request, env);
+  if (t2Response) return t2Response;
   const t1Response = await handleT1Request(request, env);
   if (t1Response) return t1Response;
   if (url.pathname === "/api/state") {

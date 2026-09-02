@@ -215,6 +215,9 @@ export interface AssessmentSession {
   overallScore: number | null;
   tierResult: PlacementTier | null;
   completedAt: string | null;
+  createdAt?: string;
+  updatedAt?: string;
+  recommendationCurriculumVersionId?: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -241,6 +244,7 @@ export interface Enrolment {
   status: EnrolmentStatus;
   createdAt: string;
   updatedAt: string;
+  sourceScreeningId?: string | null;
 }
 
 export type LessonSessionStatus = "upcoming" | "current" | "completed";
@@ -327,6 +331,7 @@ export interface ReportVersion {
   criterionBreakdown: Array<{ label: string; score: number }>;
   tierLabel: string | null;
   recommendationCurriculumDefinitionId: string | null;
+  recommendationCurriculumVersionId?: string | null;
   teacherSummary: string;
   strengths: string[];
   developmentAreas: string[];
@@ -371,11 +376,13 @@ export type ActivityType =
   | "student_guardian_linked"
   | "student_guardian_unlinked"
   | "screening_started"
+  | "screening_updated"
   | "screening_completed"
   | "report_published"
   | "report_shared"
   | "parent_viewed"
   | "parent_decision"
+  | "screening_decision"
   | "curriculum_recommended"
   | "enrolment_created"
   | "enrolment_updated"

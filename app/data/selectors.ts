@@ -43,19 +43,15 @@ export function staffName(db: EduTrackDatabase, staffId: string | null): string 
 }
 
 export function completedScreening(db: EduTrackDatabase, studentId: string): AssessmentSession | null {
-  return (
-    db.assessmentSessions.find(
-      (session) => session.studentId === studentId && session.kind === "screening" && session.status === "completed",
-    ) ?? null
-  );
+  return db.assessmentSessions
+    .filter((session) => session.studentId === studentId && session.kind === "screening" && session.status === "completed")
+    .sort((left, right) => (right.completedAt ?? right.updatedAt ?? "").localeCompare(left.completedAt ?? left.updatedAt ?? ""))[0] ?? null;
 }
 
 export function draftScreening(db: EduTrackDatabase, studentId: string): AssessmentSession | null {
-  return (
-    db.assessmentSessions.find(
-      (session) => session.studentId === studentId && session.kind === "screening" && session.status === "draft",
-    ) ?? null
-  );
+  return db.assessmentSessions
+    .filter((session) => session.studentId === studentId && session.kind === "screening" && session.status === "draft")
+    .sort((left, right) => (right.updatedAt ?? right.createdAt ?? "").localeCompare(left.updatedAt ?? left.createdAt ?? ""))[0] ?? null;
 }
 
 export function enrolmentsForStudent(db: EduTrackDatabase, studentId: string): EnrolmentDetail[] {
