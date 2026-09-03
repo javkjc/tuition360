@@ -104,6 +104,16 @@ export type Tuition360ResourceResponse = Readonly<{
   readonly payload: Tuition360ResourcePayload;
 }>;
 
+export type Tuition360ResourcePatchResponse = Readonly<{
+  readonly resource: "lessons" | "enrolments";
+  readonly revision: number;
+  readonly patch: Readonly<{
+    readonly lessonSessions?: LessonSession[];
+    readonly enrolments?: Enrolment[];
+    readonly activityRecords: ActivityRecord[];
+  }>;
+}>;
+
 export type Tuition360ResourceWrite = Readonly<{
   readonly expectedRevision: number;
   readonly payload: unknown;

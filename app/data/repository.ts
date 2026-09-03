@@ -85,11 +85,7 @@ export class EduTrackRepository {
       .filter((link) => link.studentId === studentId)
       .sort((left, right) => Number(right.isPrimary) - Number(left.isPrimary))
       .map((link) => link.guardianId);
-    const legacyIds = database.guardians
-      .filter((guardian) => guardian.studentId === studentId)
-      .map((guardian) => guardian.id);
-    const ids = [...new Set([...linkedIds, ...legacyIds])];
-    return ids.flatMap((id) => database.guardians.find((guardian) => guardian.id === id) ?? []);
+    return linkedIds.flatMap((id) => database.guardians.find((guardian) => guardian.id === id) ?? []);
   }
 
   studentGuardianLinksForStudent(studentId: string): StudentGuardian[] {

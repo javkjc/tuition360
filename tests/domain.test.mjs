@@ -4,7 +4,7 @@ import { buildSeedDatabase } from "../app/data/seed.ts";
 import { MemoryStorageAdapter } from "../app/data/storage.ts";
 import { EduTrackRepository } from "../app/data/repository.ts";
 import { DomainError, EduTrackService } from "../app/services/edu-track-service.ts";
-import { computeOverallScore, parseScore, resolveTier } from "../app/lib/domain/scoring.ts";
+import { computeOverallScore, isValidRubricThresholds, parseScore, resolveTier } from "../app/lib/domain/scoring.ts";
 import { activeEnrolment, findStudent } from "../app/data/selectors.ts";
 
 function makeRuntime() {
@@ -55,8 +55,16 @@ test("student J holds a completed curriculum and an in-progress curriculum simul
   assert.equal(jLessons.filter((s) => s.enrolmentId === "ENR-j-2" && s.status === "completed").length, 6);
 });
 
-test("completing a curriculum B lesson leaves completed curriculum A records untouched", () => {
+test("starting delivery preserves existing and completed lesson history", () => {
   const { repo, service } = makeRuntime();
+  const before = structuredClone(repo.getSnapshot().lessonSessions.filter((session) => session.enrolmentId === "ENR-j-2"));
+  service.startEnrolment("ENR-j-2");
+  assert.deepEqual(repo.getSnapshot().lessonSessions.filter((session) => session.enrolmentId === "ENR-j-2"), before);
+});
+
+test("completing a curriculum B lesson leaves completed curriculum A records untouched", () => {
+  const { repo } = makeRuntime();
+  const service = new EduTrackService(repo, "STF-audit");
   const beforeA = structuredClone(repo.getSnapshot().lessonSessions.filter((s) => s.enrolmentId === "ENR-j-1"));
   const current = repo.getSnapshot().lessonSessions.find((s) => s.enrolmentId === "ENR-j-2" && s.status === "current");
   assert.equal(current.lessonOrder, 7);
@@ -72,6 +80,7 @@ test("completing a curriculum B lesson leaves completed curriculum A records unt
   assert.equal(after.enrolments.find((e) => e.id === "ENR-j-1").status, "completed");
   assert.equal(after.enrolments.find((e) => e.id === "ENR-j-2").status, "in_progress");
   assert.equal(after.lessonSessions.find((s) => s.id === current.id).status, "completed");
+  assert.equal(after.activityRecords.find((record) => record.entityId === current.id && record.type === "lesson_completed").actorStaffId, "STF-audit");
   assert.equal(
     after.lessonSessions.filter((s) => s.enrolmentId === "ENR-j-2" && s.status === "completed").length,
     7,
@@ -292,6 +301,30 @@ test("resolveTier honours rubric boundaries exactly", () => {
   assert.equal(resolveTier(-1, BOUNDARY_RUBRIC), null);
 });
 
+test("rubric definitions require complete, finite, non-overlapping tier boundaries", () => {
+  assert.equal(isValidRubricThresholds(BOUNDARY_RUBRIC.thresholds), true);
+  assert.equal(isValidRubricThresholds([
+    { tier: "tier_a", minOverallScore: 70 },
+    { tier: "tier_b", minOverallScore: 40 },
+  ]), false);
+  assert.equal(isValidRubricThresholds([
+    { tier: "tier_a", minOverallScore: 70 },
+    { tier: "tier_b", minOverallScore: 40 },
+    { tier: "tier_b", minOverallScore: 0 },
+  ]), false);
+  assert.equal(isValidRubricThresholds([
+    { tier: "tier_a", minOverallScore: 70 },
+    { tier: "tier_b", minOverallScore: 40 },
+    { tier: "tier_c", minOverallScore: Number.NaN },
+  ]), false);
+  assert.equal(isValidRubricThresholds([
+    { tier: "tier_a", minOverallScore: 40 },
+    { tier: "tier_b", minOverallScore: 70 },
+    { tier: "tier_c", minOverallScore: 0 },
+  ]), false);
+  assert.equal(resolveTier(Number.POSITIVE_INFINITY, BOUNDARY_RUBRIC), null);
+});
+
 // ---------------------------------------------------------------------------
 // Screening lifecycle through the service.
 // ---------------------------------------------------------------------------
@@ -379,28 +412,52 @@ test("invalid criterion scores abort completion — nothing invalid reaches stor
 
 test("parent decision binds to the exact report version's own student and guardian", () => {
   const { repo, service } = makeRuntime();
-  service.recordParentDecision("RPV-m-scr-v1", "accepted");
+  service.recordParentDecision("RPV-m-scr-v1", "accepted", "GRD-m");
   const decision = repo.getSnapshot().parentDecisions.find((d) => d.reportVersionId === "RPV-m-scr-v1");
   assert.equal(decision.studentId, "STU-0002");
   const guardian = repo.getSnapshot().guardians.find((g) => g.id === decision.guardianId);
   assert.equal(guardian.studentId, "STU-0002");
 
-  service.recordParentDecision("RPV-k-comp-v1", "accepted");
+  service.recordParentDecision("RPV-k-comp-v1", "accepted", "GRD-k");
   const kDecision = repo.getSnapshot().parentDecisions.find((d) => d.reportVersionId === "RPV-k-comp-v1");
   assert.equal(kDecision.studentId, "STU-0004");
   assert.notEqual(kDecision.guardianId, decision.guardianId);
 
   const before = repo.getSnapshot().parentDecisions.length;
-  service.recordParentDecision("RPV-m-scr-v1", "discussion_requested");
+  service.recordParentDecision("RPV-m-scr-v1", "discussion_requested", "GRD-m");
   assert.equal(repo.getSnapshot().parentDecisions.length, before);
 
-  assert.throws(() => service.recordParentDecision("RPV-nope", "accepted"), DomainError);
+  assert.throws(() => service.recordParentDecision("RPV-nope", "accepted", "GRD-family"), DomainError);
+});
+
+test("demo parent decisions use the guardian bound to the report share", () => {
+  const { repo, service } = makeRuntime();
+  repo.replaceSnapshot({
+    ...repo.getSnapshot(),
+    reportShares: [
+      ...repo.getSnapshot().reportShares,
+      {
+        id: "SHR-j-family-test",
+        reportVersionId: "RPV-j-mid-v2",
+        guardianId: "GRD-family",
+        token: "share-token-j-family-test",
+        createdAt: "2026-09-03T08:00:00.000Z",
+        expiresAt: null,
+        status: "sent",
+        firstViewedAt: null,
+        lastViewedAt: null,
+      },
+    ],
+  });
+  service.recordParentDecision("RPV-j-mid-v2", "discussion_requested", "GRD-family");
+  assert.equal(repo.getSnapshot().parentDecisions.filter((decision) => decision.reportVersionId === "RPV-j-mid-v2").length, 2);
+  assert.equal(repo.getSnapshot().parentDecisions.find((decision) => decision.reportVersionId === "RPV-j-mid-v2" && decision.guardianId === "GRD-family")?.studentId, "STU-0001");
 });
 
 test("accepting a screening recommendation moves only that student's matching enrolment", () => {
   const { repo, service } = makeRuntime();
   const statusesBefore = new Map(repo.getSnapshot().enrolments.map((e) => [e.id, e.status]));
-  service.recordParentDecision("RPV-m-scr-v1", "accepted");
+  service.recordParentDecision("RPV-m-scr-v1", "accepted", "GRD-m");
   const db = repo.getSnapshot();
   assert.equal(db.enrolments.find((e) => e.id === "ENR-m-1").status, "parent_accepted");
   for (const enrolment of db.enrolments) {

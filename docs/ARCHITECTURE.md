@@ -15,7 +15,7 @@ and adds explicit production and portfolio runtime boundaries.
 | Local snapshot storage | Existing browser/device persistence | KEEP for demo |
 | Worker image handling | Existing asset/image Worker path | KEEP |
 | Worker resource APIs | Permission-scoped collection transport | KEEP, refine to command DTOs in T1 |
-| Worker `/api/state` | Transitional aggregate endpoint | RETIRE after caller verification |
+| Worker `/api/state` | Retired aggregate endpoint | KEEP retired with HTTP 410 |
 | D1 schema | Existing snapshot plus normalized additive migration | KEEP normalized path; snapshot remains transition knowledge |
 | Auth/RBAC/admin/audit | Sibling reusable module | INTEGRATE through package exports, do not duplicate |
 | Demo seed | Existing deterministic relational seed | KEEP, sanitize and label |
@@ -41,17 +41,18 @@ snapshot rather than implementing a second set of business rules.
 ## Production persistence
 
 `migrations/0002_tuition360_normalized.sql`,
-`migrations/0003_student_guardian_metadata.sql`, and
-`migrations/0004_t2_screening_history.sql` plus `worker/repositories/` provide
+`migrations/0003_student_guardian_metadata.sql`,
+`migrations/0004_t2_screening_history.sql`,
+`migrations/0005_t2_integrity_constraints.sql`, and
+`migrations/0006_t2_6_lesson_foundation.sql` plus `worker/repositories/` provide
 the production D1 path. Domain collections are stored in normalized tables
 with explicit relationship columns, indexes, token hashes, a separate
 screening-result table, and per-resource revisions. The validated domain JSON
 payload remains in each row so existing service behavior is preserved while
 SQL stays localized to the Worker repository.
 
-`/api/state` remains only as a deprecated compatibility path. It is protected
-by the reusable authorization adapter, applies same-origin checks to PUT, and
-has no current production caller. It is not used for new features.
+`/api/state` is retired and returns HTTP 410 for reads and writes. Generic
+resource PUT is retired the same way. There is no aggregate mutation fallback.
 
 Students and enrolments use `worker/t1-api.ts`. The handler performs the auth
 gate before parsing mutation bodies, applies the shared `EduTrackService` to a
@@ -68,6 +69,15 @@ bounded screening queries and commands rather than aggregate `/api/state`
 updates. Filtering on the current screening list is client-side over the
 bounded authenticated resource response; the service remains the business
 and isolation boundary.
+
+Lessons use typed `GET /api/lessons`, `GET /api/lessons/:lessonSessionId`, and
+`GET /api/lessons?enrolmentId=...` reads plus typed start and completion
+commands. Lesson mutations require `lessons.manage`; operations that start or
+complete an enrolment also require `enrolments.manage`. The D1 repository uses
+targeted lesson-session reads and writes and includes required application audit
+statements in the same batch. Lesson sessions store their student, enrolment,
+template, and planned-activity snapshot, so later curriculum/template
+publication cannot rewrite delivery history.
 
 The recommendation is a stable pair of curriculum definition/version IDs. The
 screening and report retain that exact version, and the recommendation
@@ -104,6 +114,72 @@ administration, access-denied, and parent report share routes.
    in a non-production environment.
 4. Run authenticated provision -> access -> revoke tests and domain regression
    tests against the resource APIs and parent-report boundary.
-5. Remove `/api/state` after confirming no external consumers remain.
+5. Rehearse migrations 0001 through 0006 against representative pre-0005 data.
+   Migration 0005 is the corrective pre-production rebuild and intentionally has
+   no explicit transaction wrapper: Wrangler/D1 applies each migration in its
+   migration transaction. Its preflight fails before table replacement for
+   orphaned/invalid rows; copy/postflight failures are surfaced and rolled back
+   by the migration runner. Migration 0006 applies the constrained Lesson
+   foundation after Lesson rows have been seeded/rehearsed.
 6. Create Cloudflare resources, set secrets, apply migrations, and deploy only
    as an explicitly authorized later operation.
+
+## T2.6 production integrity boundary
+
+Migration 0005 is a forward-only rebuild of the transitional T1/T2 tables.
+It preserves identifiers and payloads while adding relational primary keys,
+foreign keys, finite-status checks, version uniqueness, and one-primary-
+guardian-per-student uniqueness. Referenced records are retained; archive or
+status transitions are used instead of physical deletion.
+
+The D1 repository uses targeted upserts and targeted association/result
+updates. It does not delete and reinsert a historical parent collection.
+Resource reads query the collections needed by the requested resource. A
+resource revision, business mutation, and required application audit
+statements commit in one D1 batch.
+
+The authoritative recommendation assignment is the exact
+`curriculumVersionId`. Screening, report, and recommendation enrolment rows
+retain that version, and each recommendation enrolment has one exact
+`sourceScreeningId`. The current single-row lifecycle is
+`recommended -> parent_accepted -> enrolled -> in_progress -> completed`,
+with cancellation from active states; direct skips are rejected. A screening
+completion creates a recommendation row and requires both
+`screenings.manage` and `enrolments.manage`.
+
+Completed screenings require completion time, pinned assessment/rubric
+versions, all criterion results from the pinned assessment, a finite overall
+score, a tier, and a recommendation version where applicable. Guardian
+identity is shared across linked students; a guardian contact update
+intentionally updates the shared guardian record. Teacher row scope remains
+an unresolved product decision: current authorization is permission-level and
+does not invent assignment-only access.
+
+The session payload is the domain snapshot returned by the existing service;
+`tuition360_screening_results` is a synchronized relational projection used
+for uniqueness, student/session integrity, and SQL inspection. The repository
+updates both in one batch and does not expose an independent result-write API.
+
+`student_guardians` is the authoritative student/guardian relationship.
+The legacy nullable `guardians.student_id` column is retained only so migration
+and old stored rows remain readable; active service, selector, API, and
+repository paths do not read or write it. A guardian may therefore be shared
+safely across students and is updated as a reusable contact identity.
+
+Parent decisions are bound to the exact active report share, guardian, student,
+report, source screening, and pinned curriculum version. A first meaningful
+production decision writes the parent decision, activity record, resource
+revisions, and `PARENT_DECISION_RECORDED` application audit event in one D1
+batch. Repeated idempotent decisions do not create a second decision event.
+
+Migration-owned expression indexes and some cross-row/domain checks remain in
+SQL migrations; Drizzle mirrors the relational columns, keys, indexes, and
+important status checks without claiming to replace those migration-owned
+constraints. The assessment-session to enrolment composite foreign key is
+also migration-owned because declaring that cycle directly in Drizzle creates
+an inferred-initializer cycle; the deployed SQLite schema remains the
+authority for that relationship.
+
+`/api/state` and generic resource PUT are retired with HTTP 410. The demo
+repository remains in-memory and shares the same service lifecycle and
+reference rules as production.

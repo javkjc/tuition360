@@ -88,8 +88,24 @@ provides only:
 - worker/integration/access-control/route-guard.ts as the narrow adapter
   contract for the reusable module
 - permission-scoped resource handlers behind that adapter
-- a deprecated, fail-closed `/api/state` compatibility endpoint with no current
-  production caller
+- a retired `/api/state` endpoint returning HTTP 410; it is not a second
+  persistence model
+
+Production generic resource PUT is also retired with HTTP 410. T1/T2 writes
+use typed command routes, targeted D1 upserts, optimistic revisions, and
+atomic application-audit statements. Screening completion creates a
+recommendation row, so it requires both screening and enrolment management
+permissions. Recommendation enrolments retain exact `sourceScreeningId` and
+`curriculumVersionId` values.
+
+T2.6 adds the constrained Lesson template/session foundation and typed Lesson
+start/completion persistence. Existing Lesson sessions are preserved on retry;
+new sessions are created only when absent. `student_guardians` is the active
+guardian relationship source of truth, and the screening session payload is the
+authoritative mutable result representation while normalized result rows remain
+a synchronized SQL projection. Demo and production parent decisions use the
+exact share-bound guardian and emit an atomic application audit event in
+production.
 
 See docs/AUTH_INTEGRATION.md and docs/API_PERMISSIONS.md for the integration
 boundary and route matrix. The application manifest does not change

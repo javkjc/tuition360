@@ -22,7 +22,8 @@ import {
 import type { D1PreparedStatementLike } from "@zeren/reusable-auth/auth";
 import { createAuditLogger } from "@zeren/reusable-auth/logging";
 import { authorizeTuition360Request, type Tuition360AuthEnvironment, type Tuition360AuthorizedRequest } from "./integration/access-control/route-guard";
-import { D1EduTrackRepository, type Tuition360D1Statement } from "./repositories/d1-edutrack-repository";
+import { D1EduTrackRepository, payloadIntegrityLogFields, type Tuition360D1Statement } from "./repositories/d1-edutrack-repository";
+import { InvalidDomainTransitionError } from "./domain-validation";
 import type { EnrolmentStatus, StudentStatus } from "../app/lib/domain/types";
 
 type JsonRecord = Record<string, unknown>;
@@ -163,7 +164,7 @@ function isNativeD1Statement(value: D1PreparedStatementLike): value is Tuition36
   return "raw" in value && typeof value.raw === "function";
 }
 
-function applicationAuditStatement(
+export function applicationAuditStatement(
   environment: Tuition360AuthEnvironment,
   authorization: Tuition360AuthorizedRequest,
   event: ApplicationAuditEvent,
@@ -206,7 +207,7 @@ async function mutateResource(
   try {
     const before = await repository.readResource(resource);
     const localRepository = new EduTrackRepository(new MemoryStorageAdapter(await repository.load()));
-    const result = mutate(new EduTrackService(localRepository));
+    const result = mutate(new EduTrackService(localRepository, authorization.actor.id));
     const after = extractTuition360Resource(localRepository.getSnapshot(), resource);
     const resultId = auditResult(result).id;
     const effectiveTargetId = typeof resultId === "string" ? resultId : targetId;
@@ -216,9 +217,9 @@ async function mutateResource(
     const response: Tuition360ResourceResponse = { resource, revision, payload: after.payload };
     return Response.json(response);
   } catch (error: unknown) {
-    if (error instanceof DomainError) return Response.json({ error: "validation_failed", message: error.message }, { status: 400 });
+    if (error instanceof DomainError || error instanceof InvalidDomainTransitionError) return Response.json({ error: "validation_failed", message: error.message }, { status: 400 });
     const logger = createApplicationRuntimeLogger({ requestId: authorization.requestId });
-    logger.error({ event: "tuition360.t1.mutation_failed", fields: { action, errorName: error instanceof Error ? error.name : "UnknownError" } });
+    logger.error({ event: "tuition360.t1.mutation_failed", fields: { action, errorName: error instanceof Error ? error.name : "UnknownError", ...payloadIntegrityLogFields(error) } });
     return Response.json({ error: "t1_mutation_failed" }, { status: 500 });
   }
 }
@@ -246,7 +247,7 @@ async function readResource(request: Request, environment: Tuition360AuthEnviron
   try {
     return Response.json(await new D1EduTrackRepository(environment.DB).readResource(resource));
   } catch (error: unknown) {
-    createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({ event: "tuition360.t1.read_failed", fields: { resource, errorName: error instanceof Error ? error.name : "UnknownError" } });
+    createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({ event: "tuition360.t1.read_failed", fields: { resource, errorName: error instanceof Error ? error.name : "UnknownError", ...payloadIntegrityLogFields(error) } });
     return Response.json({ error: "t1_read_failed" }, { status: 500 });
   }
 }
@@ -255,33 +256,48 @@ async function readStudent(request: Request, environment: Tuition360AuthEnvironm
   const authorization = await authorizeTuition360Request(request, environment, "students.read");
   if (authorization instanceof Response) return authorization;
   if (!environment.DB) return Response.json({ error: "production_storage_unavailable" }, { status: 503 });
-  const database = await new D1EduTrackRepository(environment.DB).load();
-  const student = database.students.find((item) => item.id === studentId);
-  if (!student) return Response.json({ error: "student_not_found" }, { status: 404 });
-  const guardianIds = new Set(database.studentGuardians.filter((link) => link.studentId === studentId).map((link) => link.guardianId));
-  const guardians = database.guardians.filter((guardian) => guardianIds.has(guardian.id) || guardian.studentId === studentId);
-  return Response.json({ student, guardians, enrolments: database.enrolments.filter((item) => item.studentId === studentId) });
+  try {
+    const database = await new D1EduTrackRepository(environment.DB).loadForResources(["students", "enrolments"]);
+    const student = database.students.find((item) => item.id === studentId);
+    if (!student) return Response.json({ error: "student_not_found" }, { status: 404 });
+    const guardianIds = new Set(database.studentGuardians.filter((link) => link.studentId === studentId).map((link) => link.guardianId));
+    const guardians = database.guardians.filter((guardian) => guardianIds.has(guardian.id));
+    return Response.json({ student, guardians, enrolments: database.enrolments.filter((item) => item.studentId === studentId) });
+  } catch (error: unknown) {
+    createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({ event: "tuition360.t1.student_read_failed", fields: { resource: "students", errorName: error instanceof Error ? error.name : "UnknownError", ...payloadIntegrityLogFields(error) } });
+    return Response.json({ error: "t1_read_failed" }, { status: 500 });
+  }
 }
 
 async function readGuardians(request: Request, environment: Tuition360AuthEnvironment, studentId: string, guardianId: string | null): Promise<Response> {
   const authorization = await authorizeTuition360Request(request, environment, "students.read");
   if (authorization instanceof Response) return authorization;
   if (!environment.DB) return Response.json({ error: "production_storage_unavailable" }, { status: 503 });
-  const database = await new D1EduTrackRepository(environment.DB).load();
-  if (!database.students.some((student) => student.id === studentId)) return Response.json({ error: "student_not_found" }, { status: 404 });
-  const guardianIds = new Set(database.studentGuardians.filter((link) => link.studentId === studentId).map((link) => link.guardianId));
-  const guardians = database.guardians.filter((guardian) => guardianIds.has(guardian.id) || guardian.studentId === studentId);
-  if (guardianId && !guardians.some((guardian) => guardian.id === guardianId)) return Response.json({ error: "guardian_not_found" }, { status: 404 });
-  return Response.json({ studentId, guardians: guardianId ? guardians.filter((guardian) => guardian.id === guardianId) : guardians });
+  try {
+    const database = await new D1EduTrackRepository(environment.DB).loadForResources(["students"]);
+    if (!database.students.some((student) => student.id === studentId)) return Response.json({ error: "student_not_found" }, { status: 404 });
+    const guardianIds = new Set(database.studentGuardians.filter((link) => link.studentId === studentId).map((link) => link.guardianId));
+    const guardians = database.guardians.filter((guardian) => guardianIds.has(guardian.id));
+    if (guardianId && !guardians.some((guardian) => guardian.id === guardianId)) return Response.json({ error: "guardian_not_found" }, { status: 404 });
+    return Response.json({ studentId, guardians: guardianId ? guardians.filter((guardian) => guardian.id === guardianId) : guardians });
+  } catch (error: unknown) {
+    createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({ event: "tuition360.t1.guardians_read_failed", fields: { resource: "students", errorName: error instanceof Error ? error.name : "UnknownError", ...payloadIntegrityLogFields(error) } });
+    return Response.json({ error: "t1_read_failed" }, { status: 500 });
+  }
 }
 
 async function readEnrolment(request: Request, environment: Tuition360AuthEnvironment, enrolmentId: string): Promise<Response> {
   const authorization = await authorizeTuition360Request(request, environment, "enrolments.read");
   if (authorization instanceof Response) return authorization;
   if (!environment.DB) return Response.json({ error: "production_storage_unavailable" }, { status: 503 });
-  const database = await new D1EduTrackRepository(environment.DB).load();
-  const enrolment = database.enrolments.find((item) => item.id === enrolmentId);
-  return enrolment ? Response.json({ enrolment }) : Response.json({ error: "enrolment_not_found" }, { status: 404 });
+  try {
+    const database = await new D1EduTrackRepository(environment.DB).loadForResources(["enrolments"]);
+    const enrolment = database.enrolments.find((item) => item.id === enrolmentId);
+    return enrolment ? Response.json({ enrolment }) : Response.json({ error: "enrolment_not_found" }, { status: 404 });
+  } catch (error: unknown) {
+    createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({ event: "tuition360.t1.enrolment_read_failed", fields: { resource: "enrolments", errorName: error instanceof Error ? error.name : "UnknownError", ...payloadIntegrityLogFields(error) } });
+    return Response.json({ error: "t1_read_failed" }, { status: 500 });
+  }
 }
 
 async function handleStudentRequest(request: Request, environment: Tuition360AuthEnvironment, segments: readonly string[]): Promise<Response> {

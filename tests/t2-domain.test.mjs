@@ -78,3 +78,22 @@ test("recommendation acceptance does not promote another curriculum version", ()
   assert.equal(enrolments.find((item) => item.sourceScreeningId === sessionId)?.status, "parent_accepted");
   assert.equal(enrolments.find((item) => item.id === "ENR-other-version")?.status, "recommended");
 });
+
+test("two screenings recommending the same curriculum remain independent", () => {
+  const { repo, service } = makeRuntime();
+  const firstScreening = service.startScreening("STU-0003", "STF-tan", "SES-same-version-1");
+  service.completeScreening(firstScreening, ["80", "80", "80", "80"], "First screening.");
+  const secondScreening = service.startScreening("STU-0003", "STF-tan", "SES-same-version-2");
+  service.completeScreening(secondScreening, ["80", "80", "80", "80"], "Second screening.");
+
+  const recommendations = repo.getSnapshot().enrolments.filter((item) => item.studentId === "STU-0003" && item.curriculumVersionId === "CV-acp-c-v1");
+  assert.equal(recommendations.length, 2);
+  service.recordRecommendationDecision(firstScreening, "accepted");
+  assert.equal(repo.getSnapshot().enrolments.find((item) => item.sourceScreeningId === firstScreening)?.status, "parent_accepted");
+  assert.equal(repo.getSnapshot().enrolments.find((item) => item.sourceScreeningId === secondScreening)?.status, "recommended");
+});
+
+test("recommended enrolments cannot bypass parent acceptance", () => {
+  const { service } = makeRuntime();
+  assert.throws(() => service.startEnrolment("ENR-m-1"), DomainError);
+});

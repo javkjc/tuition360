@@ -93,10 +93,10 @@ export function ScreeningSessionView({ studentId, screeningId }: { studentId: st
     const report = db.reportVersions.find((item) => item.sessionId === session.id && item.type === "screening_evaluation");
     const share = report ? db.reportShares.find((item) => item.reportVersionId === report.id && item.status !== "revoked") : undefined;
     const studentInitial = db.students.find((item) => item.id === studentId)?.initial ?? "?";
-    const recommendationVersionId = session.recommendationCurriculumVersionId ?? report?.recommendationCurriculumVersionId ?? (report?.recommendationCurriculumDefinitionId ? db.curriculumDefinitions.find((item) => item.id === report.recommendationCurriculumDefinitionId)?.currentVersionId ?? null : null);
+    const recommendationVersionId = session.recommendationCurriculumVersionId ?? report?.recommendationCurriculumVersionId ?? null;
     const recommendationVersion = recommendationVersionId ? db.curriculumVersions.find((item) => item.id === recommendationVersionId) ?? null : null;
     const recommendation = recommendationVersion ? db.curriculumDefinitions.find((item) => item.id === recommendationVersion.definitionId) ?? null : null;
-    const recommendationEnrolment = recommendationVersion ? db.enrolments.find((item) => item.studentId === studentId && item.curriculumVersionId === recommendationVersion.id && (item.sourceScreeningId === screeningId || item.status === "recommended" || item.status === "parent_accepted")) ?? null : null;
+    const recommendationEnrolment = recommendationVersion ? db.enrolments.find((item) => item.studentId === studentId && item.curriculumVersionId === recommendationVersion.id && item.sourceScreeningId === screeningId) ?? null : null;
     const recordDecision = (decision: "accepted" | "declined") => {
       setDecisionError(null);
       setDecisionSaving(true);

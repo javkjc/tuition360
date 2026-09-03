@@ -18,7 +18,7 @@ test("resource APIs require an Access identity before reading D1", async () => {
   assert.deepEqual(await response.json(), { error: "authentication_required" });
 });
 
-test("resource mutations reject cross-origin requests before parsing client identity", async () => {
+test("generic resource mutations are retired", async () => {
   const response = await handleResourceRequest(
     new Request("https://portfolio.example.invalid/api/students", {
       method: "PUT",
@@ -27,8 +27,8 @@ test("resource mutations reject cross-origin requests before parsing client iden
     environment,
     "students",
   );
-  assert.equal(response.status, 403);
-  assert.deepEqual(await response.json(), { error: "cross_origin_request" });
+  assert.equal(response.status, 410);
+  assert.deepEqual(await response.json(), { error: "resource_mutation_retired" });
 });
 
 test("application mutation audit describes the changed report without retaining tokens", () => {

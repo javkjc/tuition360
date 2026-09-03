@@ -46,3 +46,32 @@ covers these behaviors before and after the mode retrofit.
 
 The demo repository must conform to these same service contracts. It may reset
 its storage, but it may not bypass or redefine these rules.
+
+T2.5 additionally requires one primary guardian per student, exact
+`sourceScreeningId` recommendation provenance, and exact curriculum-version
+consistency across screening, report, recommendation, and enrolment. Completed
+screenings are final records. Aggregate `/api/state` and generic resource PUT
+are not writable compatibility paths. Required audit statements are committed
+with the business mutation in the same D1 batch; a failed batch rolls back both.
+Referenced records are archived or superseded instead of physically deleted.
+
+T2.6 adds the following production foundation rules:
+
+- `student_guardians` is the only active relationship source of truth;
+  `guardians.student_id` is legacy-only compatibility data.
+- A delivered lesson session is an historical record pinned to its enrolment,
+  student, lesson template, and planned-activity snapshot. Starting an
+  enrolment creates only missing sessions and never replaces existing history.
+- Lesson reads and mutations use targeted typed repository/API operations;
+  generic resource mutation remains retired.
+- The session JSON contains the authoritative mutable screening result set.
+  `tuition360_screening_results` is a synchronized relational projection and
+  is not an independent result-write source.
+- Demo parent decisions use the exact guardian on the share, matching the
+  production token-bound path. Parent decisions are audited atomically and
+  exclude report tokens and contact data.
+- Malformed persisted JSON is an integrity failure. It is returned as a safe
+  request failure and logged only with request ID, resource type, and record ID.
+- Rubric versions require one finite threshold for each known tier, including
+  an inclusive zero floor; duplicate, out-of-domain, non-finite, or incomplete
+  thresholds are rejected before use.

@@ -82,8 +82,7 @@ export function GuardianManager({ studentId }: { studentId: string }) {
   const [existingId, setExistingId] = useState("");
   const [values, setValues] = useState({ name: "", relationship: "", email: "", phone: "", isPrimary: linked.length === 0 });
   const [error, setError] = useState("");
-  const primaryGuardianId = db.studentGuardians.find((link) => link.studentId === studentId && link.isPrimary)?.guardianId
-    ?? db.guardians.find((guardian) => guardian.studentId === studentId)?.id;
+  const primaryGuardianId = db.studentGuardians.find((link) => link.studentId === studentId && link.isPrimary)?.guardianId;
 
   const openNew = () => {
     setEditingId(null);

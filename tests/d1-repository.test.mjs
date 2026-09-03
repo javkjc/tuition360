@@ -42,7 +42,12 @@ const database = {
                 status: row.status,
               } : null;
             }
-            if (sql.includes("SELECT payload FROM tuition360_")) {
+            if (sql.includes("SELECT id FROM tuition360_enrolments")) {
+              const rows = tables.get("tuition360_enrolments") ?? new Map();
+              const row = [...rows.values()].find((candidate) => candidate.source_screening_id === values[0] && candidate.student_id === values[1] && candidate.curriculum_version_id === values[2] && candidate.status === "recommended");
+              return row ? { id: row.id } : null;
+            }
+            if (sql.includes("SELECT id, payload FROM tuition360_")) {
               const table = tableFor(sql);
               const rows = tables.get(table) ?? new Map();
               if (sql.includes("tuition360_parent_decisions")) {
@@ -86,19 +91,22 @@ const database = {
               }
               return { success: true, meta: { changes: row ? 1 : 0 } };
             }
-            if (sql.startsWith("UPDATE tuition360_enrolments")) {
+            if (sql.includes("UPDATE tuition360_enrolments")) {
               const enrolments = tables.get("tuition360_enrolments") ?? new Map();
               const versions = tables.get("tuition360_curriculum_versions") ?? new Map();
-              const exactVersionId = sql.includes("AND curriculum_version_id = ?") ? values[2] : null;
+              const exactSourceId = sql.includes("source_screening_id = ?") ? values[1] : null;
+              const exactVersionId = sql.includes("source_screening_id = ?") ? values[3] : sql.includes("AND curriculum_version_id = ?") ? values[2] : null;
               const definitionId = exactVersionId === null ? values[2] : null;
               let changes = 0;
               for (const row of enrolments.values()) {
-                if (row.student_id !== values[1] || row.status !== "recommended") continue;
+                if (row.student_id !== (exactSourceId === null ? values[1] : values[2]) || row.status !== "recommended") continue;
+                if (exactSourceId !== null && (row.source_screening_id ?? JSON.parse(row.payload).sourceScreeningId) !== exactSourceId) continue;
                 if (exactVersionId !== null && row.curriculum_version_id !== exactVersionId) continue;
                 const version = versions.get(row.curriculum_version_id);
                 if (exactVersionId === null && version?.definition_id !== definitionId) continue;
                 row.status = "parent_accepted";
                 row.payload = JSON.stringify({ ...JSON.parse(row.payload), status: "parent_accepted" });
+                row.source_screening_id = row.source_screening_id ?? JSON.parse(row.payload).sourceScreeningId;
                 changes += 1;
               }
               return { success: true, meta: { changes } };
@@ -117,6 +125,8 @@ const database = {
                 expires_at: values[19] ?? entity.expiresAt,
                 curriculum_version_id: values[6] ?? entity.curriculumVersionId,
                 definition_id: values[5] ?? entity.definitionId,
+                source_screening_id: values[22] ?? entity.sourceScreeningId,
+                id: values[0],
               });
               tables.set(table, rows);
             }
@@ -216,6 +226,24 @@ test("normalized D1 repository rejects cross-student references and report snaps
   tamperedScreenings.assessmentSessions.find((item) => item.id === "SES-j-screening").criterionResults[0].score = 1;
   await assert.rejects(
     repository.replaceResource(extractTuition360Resource(tamperedScreenings, "screenings"), screenings.revision),
+    /Invalid Tuition360 domain transition/,
+  );
+});
+
+test("normalized D1 repository rejects direct enrolment student and version mutations", async () => {
+  const seed = buildSeedDatabase();
+  const repository = new D1EduTrackRepository(database);
+  const enrolments = await repository.readResource("enrolments");
+  const studentMutation = structuredClone(seed);
+  studentMutation.enrolments.find((item) => item.id === "ENR-m-1").studentId = "STU-0001";
+  await assert.rejects(
+    repository.replaceResource(extractTuition360Resource(studentMutation, "enrolments"), enrolments.revision),
+    /Invalid Tuition360 domain transition/,
+  );
+  const versionMutation = structuredClone(seed);
+  versionMutation.enrolments.find((item) => item.id === "ENR-m-1").curriculumVersionId = "CV-fcp-a-v3";
+  await assert.rejects(
+    repository.replaceResource(extractTuition360Resource(versionMutation, "enrolments"), enrolments.revision),
     /Invalid Tuition360 domain transition/,
   );
 });

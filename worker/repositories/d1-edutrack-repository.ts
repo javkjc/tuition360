@@ -6,9 +6,19 @@ import {
   type Tuition360ResourceResponse,
 } from "../../app/data/api-contract";
 import { emptyDatabase, isEduTrackDatabase, type EduTrackDatabase } from "../../app/data/storage";
-import { validateResourceTransition } from "../domain-validation";
+import type {
+  ActivityRecord,
+  ActivityType,
+  CurriculumVersion,
+  Enrolment,
+  LessonSession,
+  LessonTemplate,
+  TakeHomeAssignment,
+} from "../../app/lib/domain/types";
+import { InvalidDomainTransitionError, validateResourceTransition } from "../domain-validation";
 
 type DomainEntity = Readonly<{ readonly id: string }>;
+type ParsedEntity = DomainEntity & Readonly<Record<string, unknown>>;
 type SqlValue = string | number | null;
 type CollectionKey = keyof EduTrackDatabase;
 export type Tuition360D1Statement = ReturnType<D1Database["prepare"]>;
@@ -42,9 +52,17 @@ const COLLECTION_TABLES = {
   activityRecords: "tuition360_activity_records",
 } as const satisfies Readonly<Record<CollectionKey, string>>;
 
+const PERSISTENCE_ORDER: readonly CollectionKey[] = [
+  "schools", "staffUsers", "students", "guardians", "assessmentDefinitions", "assessmentVersions",
+  "rubricDefinitions", "rubricVersions", "curriculumDefinitions", "curriculumVersions",
+  "lessonTemplates", "enrolments", "lessonSessions", "assessmentSessions", "reviews",
+  "reportVersions", "reportShares", "parentDecisions",
+  "studentGuardians", "activityRecords",
+];
+
 const RESOURCE_REVISION_TABLE = "tuition360_resource_revisions";
 
-type StoredRow = Readonly<{ readonly payload: string }>;
+type StoredRow = Readonly<{ readonly id?: string; readonly payload: string }>;
 type RevisionRow = Readonly<{ readonly revision: number }>;
 type TokenHashRow = Readonly<{ readonly id: string; readonly token_hash: string | null }>;
 type ParentShareRow = Readonly<{
@@ -59,6 +77,14 @@ type StudentGuardianRow = Readonly<{
   readonly guardian_id: string;
   readonly is_primary: number | boolean;
   readonly created_at: string;
+}>;
+
+export type Tuition360LessonMutation = Readonly<{
+  readonly enrolment: Enrolment | null;
+  readonly lessonSessions: readonly LessonSession[];
+  readonly activityRecords: readonly ActivityRecord[];
+  readonly expectedLessonRevision: number;
+  readonly expectedEnrolmentRevision: number;
 }>;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -100,10 +126,10 @@ function collectionEntries(database: EduTrackDatabase, key: CollectionKey): read
   }
 }
 
-function resourceCollections(envelope: Tuition360ResourceEnvelope): readonly CollectionKey[] {
-  switch (envelope.resource) {
+function resourceCollections(resource: Tuition360Resource): readonly CollectionKey[] {
+  switch (resource) {
     case "dashboard": return ["activityRecords"];
-    case "students": return ["schools", "staffUsers", "students", "guardians", "activityRecords"];
+    case "students": return ["schools", "staffUsers", "students", "guardians", "studentGuardians", "activityRecords"];
     case "curricula": return ["assessmentDefinitions", "assessmentVersions", "rubricDefinitions", "rubricVersions", "curriculumDefinitions", "curriculumVersions", "lessonTemplates", "activityRecords"];
     case "enrolments": return ["enrolments", "activityRecords"];
     case "screenings": return ["assessmentSessions", "activityRecords"];
@@ -185,20 +211,207 @@ function insertEntityStatement(
   const values = [...commonValues(collection, entity, payload, now, studentIdOverride), ...extraValues]
     .map((value, index) => index === 18 ? tokenHash : value);
   return database.prepare(
-    `INSERT INTO ${table} (${columns}) VALUES (${placeholders})`,
+    `INSERT INTO ${table} (${columns}) VALUES (${placeholders})
+     ON CONFLICT(id) DO UPDATE SET
+       school_id = excluded.school_id, student_id = excluded.student_id,
+       guardian_id = excluded.guardian_id, enrolment_id = excluded.enrolment_id,
+       definition_id = excluded.definition_id, curriculum_version_id = excluded.curriculum_version_id,
+       assessment_version_id = excluded.assessment_version_id, rubric_version_id = excluded.rubric_version_id,
+       lesson_template_id = excluded.lesson_template_id, session_id = excluded.session_id,
+       report_version_id = excluded.report_version_id, entity_type = excluded.entity_type,
+       entity_id = excluded.entity_id, teacher_id = excluded.teacher_id, status = excluded.status,
+       kind = excluded.kind, version_number = excluded.version_number,
+       token_hash = COALESCE(excluded.token_hash, token_hash), expires_at = excluded.expires_at,
+       payload = excluded.payload, updated_at = excluded.updated_at`,
   ).bind(...values);
 }
 
-function parseRows(rows: readonly StoredRow[]): readonly DomainEntity[] {
+export class D1PayloadIntegrityError extends Error {
+  readonly name = "D1PayloadIntegrityError";
+  constructor(readonly collection: CollectionKey | string, readonly recordId: string) {
+    super("Tuition360 persisted payload is invalid");
+  }
+}
+
+export function payloadIntegrityLogFields(error: unknown): Readonly<Record<string, string>> {
+  return error instanceof D1PayloadIntegrityError
+    ? { resourceType: error.collection, recordId: error.recordId }
+    : {};
+}
+
+function parseRows(rows: readonly StoredRow[], collection: CollectionKey | string): readonly ParsedEntity[] {
   return rows.flatMap((row) => {
     try {
       const value: unknown = JSON.parse(row.payload);
-      return isRecord(value) && typeof value.id === "string" ? [{ id: value.id, ...value }] : [];
+      const recordId = row.id ?? (isRecord(value) && typeof value.id === "string" ? value.id : "unknown");
+      if (!isRecord(value) || typeof value.id !== "string" || row.id !== undefined && row.id !== value.id) throw new D1PayloadIntegrityError(collection, recordId);
+      return [{ id: value.id, ...value }];
     } catch (error: unknown) {
-      if (error instanceof SyntaxError) return [];
+      if (error instanceof D1PayloadIntegrityError) throw error;
+      if (error instanceof SyntaxError) throw new D1PayloadIntegrityError(collection, row.id ?? "unknown");
       throw error;
     }
   });
+}
+
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === "string");
+}
+
+function isOptionalString(value: unknown): value is string | null | undefined {
+  return value === undefined || value === null || typeof value === "string";
+}
+
+function isInteger(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value);
+}
+
+function parseEnrolment(row: StoredRow): Enrolment {
+  const value = parseRows([row], "enrolments")[0];
+  if (!isRecord(value)
+    || typeof value.id !== "string"
+    || typeof value.studentId !== "string"
+    || typeof value.curriculumVersionId !== "string"
+    || typeof value.teacherId !== "string"
+    || !isOptionalString(value.startDate)
+    || !isOptionalString(value.expectedCompletionDate)
+    || !isOptionalString(value.completedAt)
+    || !["recommended", "parent_accepted", "enrolled", "in_progress", "completed", "cancelled"].includes(value.status as string)
+    || typeof value.createdAt !== "string"
+    || typeof value.updatedAt !== "string"
+    || !isOptionalString(value.sourceScreeningId)) {
+    throw new D1PayloadIntegrityError("enrolments", row.id ?? "unknown");
+  }
+  return {
+    id: value.id,
+    studentId: value.studentId,
+    curriculumVersionId: value.curriculumVersionId,
+    teacherId: value.teacherId,
+    startDate: value.startDate ?? null,
+    expectedCompletionDate: value.expectedCompletionDate ?? null,
+    completedAt: value.completedAt ?? null,
+    status: value.status as Enrolment["status"],
+    createdAt: value.createdAt,
+    updatedAt: value.updatedAt,
+    sourceScreeningId: value.sourceScreeningId ?? null,
+  };
+}
+
+function parseCurriculumVersion(row: StoredRow): CurriculumVersion {
+  const value = parseRows([row], "curriculumVersions")[0];
+  if (!isRecord(value)
+    || typeof value.id !== "string"
+    || typeof value.definitionId !== "string"
+    || !isInteger(value.versionNumber)
+    || value.versionNumber < 1
+    || !["draft", "published", "archived"].includes(value.status as string)
+    || !isInteger(value.midReviewLessonNumber)
+    || value.midReviewLessonNumber < 1
+    || !isOptionalString(value.publishedAt)
+    || !isStringArray(value.lessonTemplateIds)) {
+    throw new D1PayloadIntegrityError("curriculumVersions", row.id ?? "unknown");
+  }
+  return {
+    id: value.id,
+    definitionId: value.definitionId,
+    versionNumber: value.versionNumber,
+    status: value.status as CurriculumVersion["status"],
+    midReviewLessonNumber: value.midReviewLessonNumber,
+    publishedAt: value.publishedAt ?? null,
+    lessonTemplateIds: value.lessonTemplateIds,
+  };
+}
+
+function parseLessonTemplate(row: StoredRow): LessonTemplate {
+  const value = parseRows([row], "lessonTemplates")[0];
+  if (!isRecord(value)
+    || typeof value.id !== "string"
+    || typeof value.curriculumVersionId !== "string"
+    || !isInteger(value.order)
+    || value.order < 1
+    || typeof value.title !== "string"
+    || typeof value.overview !== "string"
+    || !isStringArray(value.objectives)
+    || !isStringArray(value.plannedActivities)) {
+    throw new D1PayloadIntegrityError("lessonTemplates", row.id ?? "unknown");
+  }
+  return {
+    id: value.id,
+    curriculumVersionId: value.curriculumVersionId,
+    order: value.order,
+    title: value.title,
+    overview: value.overview,
+    objectives: value.objectives,
+    plannedActivities: value.plannedActivities,
+  };
+}
+
+const ACTIVITY_TYPES: readonly ActivityType[] = [
+  "student_created", "student_updated", "guardian_added", "guardian_updated",
+  "student_guardian_linked", "student_guardian_unlinked", "screening_started",
+  "screening_updated", "screening_completed", "report_published", "report_shared",
+  "parent_viewed", "parent_decision", "screening_decision", "curriculum_recommended",
+  "enrolment_created", "enrolment_updated", "lesson_completed", "take_home_issued",
+  "review_completed", "curriculum_completed", "next_curriculum_recommended",
+];
+
+function parseActivityRecord(row: StoredRow): ActivityRecord {
+  const value = parseRows([row], "activityRecords")[0];
+  if (!isRecord(value)
+    || typeof value.id !== "string"
+    || !ACTIVITY_TYPES.includes(value.type as ActivityType)
+    || !isOptionalString(value.studentId)
+    || !isOptionalString(value.entityType)
+    || !isOptionalString(value.entityId)
+    || !isOptionalString(value.actorStaffId)
+    || typeof value.occurredAt !== "string"
+    || typeof value.summary !== "string"
+    || !["teal", "blue", "amber"].includes(value.tone as string)) {
+    throw new D1PayloadIntegrityError("activityRecords", row.id ?? "unknown");
+  }
+  return {
+    id: value.id,
+    type: value.type as ActivityType,
+    studentId: value.studentId ?? null,
+    entityType: value.entityType ?? null,
+    entityId: value.entityId ?? null,
+    actorStaffId: value.actorStaffId ?? null,
+    occurredAt: value.occurredAt,
+    summary: value.summary,
+    tone: value.tone as ActivityRecord["tone"],
+  };
+}
+
+function isTakeHomeAssignment(value: unknown): value is TakeHomeAssignment {
+  return isRecord(value)
+    && typeof value.templateTitle === "string"
+    && typeof value.objective === "string"
+    && isStringArray(value.instructions)
+    && typeof value.suggestedDuration === "string"
+    && (value.issuedAt === null || typeof value.issuedAt === "string");
+}
+
+function isLessonSession(value: unknown): value is LessonSession {
+  return isRecord(value)
+    && typeof value.id === "string"
+    && typeof value.enrolmentId === "string"
+    && typeof value.studentId === "string"
+    && typeof value.lessonTemplateId === "string"
+    && Number.isInteger(value.lessonOrder)
+    && (value.status === "upcoming" || value.status === "current" || value.status === "completed")
+    && (value.scheduledDate === null || typeof value.scheduledDate === "string")
+    && (value.conductedAt === null || typeof value.conductedAt === "string")
+    && isStringArray(value.plannedActivitiesSnapshot)
+    && isStringArray(value.activitiesConducted)
+    && typeof value.teacherObservations === "string"
+    && (value.resultSummary === null || typeof value.resultSummary === "string")
+    && (value.takeHome === null || isTakeHomeAssignment(value.takeHome));
+}
+
+function parseLessonSession(row: StoredRow): LessonSession {
+  const value = parseRows([row], "lessonSessions")[0];
+  if (!isLessonSession(value)) throw new D1PayloadIntegrityError("lessonSessions", row.id ?? "unknown");
+  return value;
 }
 
 async function hashToken(token: string): Promise<string> {
@@ -214,7 +427,7 @@ export class D1EduTrackRepository {
   constructor(private readonly database: D1Database) {}
 
   async readResource(resource: Tuition360Resource): Promise<Tuition360ResourceResponse> {
-    const database = await this.load();
+    const database = await this.loadCollections(resourceCollections(resource));
     const revisionRow = await this.database
       .prepare(`SELECT revision FROM ${RESOURCE_REVISION_TABLE} WHERE resource_key = ?`)
       .bind(revisionKey(resource))
@@ -259,18 +472,12 @@ export class D1EduTrackRepository {
     }
     statements.push(...additionalStatements);
     const resources = new Set(writes.map((write) => write.envelope.resource));
-    const collections = [...new Set(writes.flatMap((write) => resourceCollections(write.envelope)))];
-    if (resources.has("students") || resources.has("screenings")) {
-      statements.push(this.database.prepare("DELETE FROM tuition360_screening_results"));
-    }
-    if (resources.has("students")) statements.push(this.database.prepare("DELETE FROM tuition360_student_guardians"));
+    const requestedCollections = new Set(writes.flatMap((write) => resourceCollections(write.envelope.resource)));
+    const collections = PERSISTENCE_ORDER.filter((collection) => requestedCollections.has(collection));
     for (const collection of collections) {
-      const table = COLLECTION_TABLES[collection];
-      const predicate = collection === "assessmentSessions"
-        ? resources.has("screenings") ? " WHERE kind = 'screening'" : " WHERE kind <> 'screening'"
-        : "";
-      statements.push(this.database.prepare(`DELETE FROM ${table}${predicate}`));
+      const previous = new Map(collectionEntries(before, collection).map((entity) => [entity.id, JSON.stringify(entity)]));
       for (const entity of collectionEntries(nextDatabase, collection)) {
+        if (previous.get(entity.id) === JSON.stringify(entity)) continue;
         const tokenHash = collection === "reportShares"
           ? await this.shareTokenHash(entity, tokenHashes)
           : null;
@@ -281,19 +488,32 @@ export class D1EduTrackRepository {
       }
     }
     if (resources.has("students")) {
-      const legacyLinks = nextDatabase.guardians.flatMap((guardian) => guardian.studentId === undefined
-        ? []
-        : [{ studentId: guardian.studentId, guardianId: guardian.id, isPrimary: false, createdAt: now }]);
-      const links = [...nextDatabase.studentGuardians, ...legacyLinks].filter((link, index, all) =>
-        all.findIndex((candidate) => candidate.studentId === link.studentId && candidate.guardianId === link.guardianId) === index,
-      );
+      const links = nextDatabase.studentGuardians;
+      for (const link of before.studentGuardians) {
+        if (!links.some((candidate) => candidate.studentId === link.studentId && candidate.guardianId === link.guardianId)) {
+          statements.push(this.database.prepare(
+            "DELETE FROM tuition360_student_guardians WHERE student_id = ? AND guardian_id = ?",
+          ).bind(link.studentId, link.guardianId));
+        }
+      }
       for (const link of links) {
         statements.push(this.database.prepare(
-          "INSERT INTO tuition360_student_guardians (student_id, guardian_id, is_primary, created_at) VALUES (?, ?, ?, ?)",
+          `INSERT INTO tuition360_student_guardians (student_id, guardian_id, is_primary, created_at)
+           VALUES (?, ?, ?, ?) ON CONFLICT(student_id, guardian_id) DO UPDATE SET
+           is_primary = excluded.is_primary, created_at = excluded.created_at`,
         ).bind(link.studentId, link.guardianId, link.isPrimary ? 1 : 0, link.createdAt));
       }
     }
-    if (resources.has("students") || resources.has("screenings")) statements.push(...this.screeningResultStatements(nextDatabase, now));
+    if (resources.has("screenings")) {
+      const previousSessions = new Map(before.assessmentSessions.map((session) => [session.id, JSON.stringify(session)]));
+      const changedSessions = nextDatabase.assessmentSessions.filter((session) => session.kind === "screening" && previousSessions.get(session.id) !== JSON.stringify(session));
+      for (const session of changedSessions) {
+        statements.push(this.database.prepare(
+          "DELETE FROM tuition360_screening_results WHERE screening_session_id = ?",
+        ).bind(session.id));
+      }
+      statements.push(...this.screeningResultStatements(nextDatabase, now, new Set(changedSessions.map((session) => session.id))));
+    }
     let results: readonly D1Result[];
     try {
       results = await this.database.batch(statements);
@@ -313,14 +533,178 @@ export class D1EduTrackRepository {
   }
 
   async load(): Promise<EduTrackDatabase> {
-    const values = await Promise.all(Object.entries(COLLECTION_TABLES).filter(([collection]) => collection !== "studentGuardians").map(async ([collection, table]) => {
-      const rows = await this.database.prepare(`SELECT payload FROM ${table}`).all<StoredRow>();
-      return [collection, parseRows(rows.results)] as const;
+    return this.loadCollections(Object.keys(COLLECTION_TABLES) as CollectionKey[]);
+  }
+
+  async loadForResources(resources: readonly Tuition360Resource[]): Promise<EduTrackDatabase> {
+    return this.loadCollections([...new Set(resources.flatMap(resourceCollections))]);
+  }
+
+  async loadLessonCommandSnapshot(enrolmentId: string): Promise<EduTrackDatabase> {
+    const enrolmentRow = await this.database
+      .prepare("SELECT id, payload FROM tuition360_enrolments WHERE id = ? LIMIT 1")
+      .bind(enrolmentId)
+      .first<StoredRow>();
+    if (!enrolmentRow) return emptyDatabase();
+    const enrolment = parseEnrolment(enrolmentRow);
+    const [versionRow, templateRows, lessonRows, activityRows] = await Promise.all([
+      this.database
+        .prepare("SELECT id, payload FROM tuition360_curriculum_versions WHERE id = ? LIMIT 1")
+        .bind(enrolment.curriculumVersionId)
+        .first<StoredRow>(),
+      this.database
+        .prepare("SELECT id, payload FROM tuition360_lesson_templates WHERE curriculum_version_id = ? ORDER BY json_extract(payload, '$.order'), id")
+        .bind(enrolment.curriculumVersionId)
+        .all<StoredRow>(),
+      this.database
+        .prepare("SELECT id, payload FROM tuition360_lesson_sessions WHERE enrolment_id = ? ORDER BY json_extract(payload, '$.lessonOrder'), id")
+        .bind(enrolmentId)
+        .all<StoredRow>(),
+      this.database
+        .prepare(`SELECT id, payload FROM tuition360_activity_records
+          WHERE entity_id = ? OR entity_id IN (
+            SELECT id FROM tuition360_lesson_sessions WHERE enrolment_id = ?
+          )`)
+        .bind(enrolmentId, enrolmentId)
+        .all<StoredRow>(),
+    ]);
+    return {
+      ...emptyDatabase(),
+      enrolments: [enrolment],
+      curriculumVersions: versionRow ? [parseCurriculumVersion(versionRow)] : [],
+      lessonTemplates: templateRows.results.map(parseLessonTemplate),
+      lessonSessions: lessonRows.results.map(parseLessonSession),
+      activityRecords: activityRows.results.map(parseActivityRecord),
+    };
+  }
+
+  async persistLessonMutation(
+    mutation: Tuition360LessonMutation,
+    auditStatements: readonly Tuition360D1Statement[],
+  ): Promise<ReadonlyMap<Tuition360Resource, number> | null> {
+    if (auditStatements.length === 0) throw new Error("Lesson mutation requires an audit statement");
+    const [lessonRevision, enrolmentRevision] = await Promise.all([
+      this.readRevision("lessons"),
+      this.readRevision("enrolments"),
+    ]);
+    if (lessonRevision !== mutation.expectedLessonRevision || enrolmentRevision !== mutation.expectedEnrolmentRevision) return null;
+    if (mutation.enrolment === null && mutation.lessonSessions.length === 0 && mutation.activityRecords.length === 0) {
+      return new Map([["lessons", lessonRevision], ["enrolments", enrolmentRevision]]);
+    }
+
+    const enrolmentId = mutation.enrolment?.id ?? mutation.lessonSessions[0]?.enrolmentId ?? null;
+    if (!enrolmentId) throw new InvalidDomainTransitionError("lesson_enrolment_missing");
+    const currentEnrolmentRow = await this.database
+      .prepare("SELECT id, payload FROM tuition360_enrolments WHERE id = ? LIMIT 1")
+      .bind(enrolmentId)
+      .first<StoredRow>();
+    if (!currentEnrolmentRow) throw new InvalidDomainTransitionError("lesson_enrolment_missing");
+    const currentEnrolment = parseEnrolment(currentEnrolmentRow);
+    if (mutation.enrolment) {
+      if (currentEnrolment.studentId !== mutation.enrolment.studentId
+        || currentEnrolment.curriculumVersionId !== mutation.enrolment.curriculumVersionId
+        || currentEnrolment.teacherId !== mutation.enrolment.teacherId
+        || currentEnrolment.sourceScreeningId !== mutation.enrolment.sourceScreeningId) {
+        throw new InvalidDomainTransitionError("enrolment_identity_changed");
+      }
+      if (currentEnrolment.status === "completed" && JSON.stringify(currentEnrolment) !== JSON.stringify(mutation.enrolment)) {
+        throw new InvalidDomainTransitionError("enrolment_final_state_invalid");
+      }
+    }
+
+    const currentLessonRows = await this.database
+      .prepare("SELECT id, payload FROM tuition360_lesson_sessions WHERE enrolment_id = ?")
+      .bind(enrolmentId)
+      .all<StoredRow>();
+    const currentLessons = new Map(currentLessonRows.results.map((row) => {
+      const lesson = parseLessonSession(row);
+      return [lesson.id, lesson] as const;
     }));
-    const links = await this.database.prepare(
-      "SELECT student_id, guardian_id, is_primary, created_at FROM tuition360_student_guardians",
-    ).all<StudentGuardianRow>();
+    const changedLessons = new Map<string, LessonSession>();
+    for (const lesson of mutation.lessonSessions) {
+      if (lesson.enrolmentId !== enrolmentId || lesson.studentId !== currentEnrolment.studentId) {
+        throw new InvalidDomainTransitionError("lesson_reference");
+      }
+      const current = currentLessons.get(lesson.id);
+      if (current && (current.enrolmentId !== lesson.enrolmentId
+        || current.studentId !== lesson.studentId
+        || current.lessonTemplateId !== lesson.lessonTemplateId
+        || current.lessonOrder !== lesson.lessonOrder
+        || JSON.stringify(current.plannedActivitiesSnapshot) !== JSON.stringify(lesson.plannedActivitiesSnapshot))) {
+        throw new InvalidDomainTransitionError("lesson_history_changed");
+      }
+      if (current?.status === "completed" && JSON.stringify(current) !== JSON.stringify(lesson)) {
+        throw new InvalidDomainTransitionError("lesson_history_changed");
+      }
+      if (!current || JSON.stringify(current) !== JSON.stringify(lesson)) changedLessons.set(lesson.id, lesson);
+    }
+
+    const activityIds = [...new Set(mutation.activityRecords.map((record) => record.id))];
+    const currentActivityRows = activityIds.length === 0
+      ? { results: [] as StoredRow[] }
+      : await this.database
+        .prepare(`SELECT id, payload FROM tuition360_activity_records WHERE id IN (${activityIds.map(() => "?").join(", ")})`)
+        .bind(...activityIds)
+        .all<StoredRow>();
+    const currentActivities = new Map(currentActivityRows.results.map((row) => {
+      const activity = parseActivityRecord(row);
+      return [activity.id, activity] as const;
+    }));
+    const newActivities = mutation.activityRecords.filter((activity) => {
+      const current = currentActivities.get(activity.id);
+      if (current && JSON.stringify(current) !== JSON.stringify(activity)) {
+        throw new InvalidDomainTransitionError("activity_history_changed");
+      }
+      return !current;
+    });
+    if (mutation.enrolment === null && changedLessons.size === 0 && newActivities.length === 0) {
+      return new Map([["lessons", lessonRevision], ["enrolments", enrolmentRevision]]);
+    }
+
+    const now = new Date().toISOString();
+    const statements: D1Statement[] = [
+      ...this.revisionStatements("lessons", mutation.expectedLessonRevision, lessonRevision + 1, now),
+      ...(mutation.enrolment ? [insertEntityStatement(this.database, "enrolments", mutation.enrolment, now, null)] : []),
+      ...[...changedLessons.values()].map((lesson) => insertEntityStatement(this.database, "lessonSessions", lesson, now, null)),
+      ...newActivities.map((activity) => insertEntityStatement(this.database, "activityRecords", activity, now, null)),
+      ...auditStatements,
+    ];
+    if (mutation.enrolment) statements.unshift(...this.revisionStatements("enrolments", mutation.expectedEnrolmentRevision, enrolmentRevision + 1, now));
+    const results = await this.database.batch(statements);
+    if (results.some((result) => !result.success)) throw new Error("Tuition360 Lesson persistence failed");
+    return new Map([
+      ["lessons", lessonRevision + 1],
+      ["enrolments", mutation.enrolment ? enrolmentRevision + 1 : enrolmentRevision],
+    ]);
+  }
+
+  async getLessonSession(id: string): Promise<LessonSession | null> {
+    const row = await this.database
+      .prepare("SELECT id, payload FROM tuition360_lesson_sessions WHERE id = ? LIMIT 1")
+      .bind(id)
+      .first<StoredRow>();
+    return row ? parseLessonSession(row) : null;
+  }
+
+  async listLessonSessionsForEnrolment(enrolmentId: string): Promise<readonly LessonSession[]> {
+    const rows = await this.database
+      .prepare("SELECT id, payload FROM tuition360_lesson_sessions WHERE enrolment_id = ? ORDER BY json_extract(payload, '$.lessonOrder'), id")
+      .bind(enrolmentId)
+      .all<StoredRow>();
+    return rows.results.map(parseLessonSession);
+  }
+
+  private async loadCollections(collections: readonly CollectionKey[]): Promise<EduTrackDatabase> {
+    const values = await Promise.all(collections.filter((collection) => collection !== "studentGuardians").map(async (collection) => {
+      const table = COLLECTION_TABLES[collection];
+      const rows = await this.database.prepare(`SELECT id, payload FROM ${table}`).all<StoredRow>();
+      return [collection, parseRows(rows.results, collection)] as const;
+    }));
+    const links = collections.includes("studentGuardians")
+      ? await this.database.prepare("SELECT student_id, guardian_id, is_primary, created_at FROM tuition360_student_guardians").all<StudentGuardianRow>()
+      : { results: [] as StudentGuardianRow[] };
     const candidate = {
+      ...emptyDatabase(),
       ...Object.fromEntries(values),
       studentGuardians: links.results.map((link) => ({
         studentId: link.student_id,
@@ -337,41 +721,43 @@ export class D1EduTrackRepository {
     const share = await this.findActiveParentShare(tokenHash);
     if (!share) return null;
     const report = await this.database.prepare(
-      "SELECT payload FROM tuition360_report_versions WHERE id = ? AND student_id = ? LIMIT 1",
+      "SELECT id, payload FROM tuition360_report_versions WHERE id = ? AND student_id = ? LIMIT 1",
     ).bind(share.report_version_id, share.student_id).first<StoredRow>();
     const student = await this.database.prepare(
-      "SELECT payload FROM tuition360_students WHERE id = ? LIMIT 1",
+      "SELECT id, payload FROM tuition360_students WHERE id = ? LIMIT 1",
     ).bind(share.student_id).first<StoredRow>();
     const guardian = await this.database.prepare(
-      `SELECT payload FROM tuition360_guardians
-       WHERE id = ? AND (student_id = ? OR EXISTS (
+      `SELECT id, payload FROM tuition360_guardians
+       WHERE id = ? AND EXISTS (
          SELECT 1 FROM tuition360_student_guardians
          WHERE guardian_id = tuition360_guardians.id AND student_id = ?
-       )) LIMIT 1`,
-    ).bind(share.guardian_id, share.student_id, share.student_id).first<StoredRow>();
+       ) LIMIT 1`,
+    ).bind(share.guardian_id, share.student_id).first<StoredRow>();
     if (!report || !student || !guardian) return null;
-    const reportEntity = parseRows([report])[0] ?? null;
+    const reportEntity = parseRows([report], "reportVersions")[0] ?? null;
+    if (!reportEntity || stringField(reportEntity, "status") !== "current") return null;
     const recommendationId = reportEntity ? stringField(reportEntity, "recommendationCurriculumDefinitionId") : null;
     const recommendation = recommendationId
       ? await this.database.prepare(
-        "SELECT payload FROM tuition360_curriculum_definitions WHERE id = ? LIMIT 1",
+        "SELECT id, payload FROM tuition360_curriculum_definitions WHERE id = ? LIMIT 1",
       ).bind(recommendationId).first<StoredRow>()
       : null;
     const decision = await this.database.prepare(
-      "SELECT payload FROM tuition360_parent_decisions WHERE report_version_id = ? AND student_id = ? AND guardian_id = ? LIMIT 1",
+      "SELECT id, payload FROM tuition360_parent_decisions WHERE report_version_id = ? AND student_id = ? AND guardian_id = ? LIMIT 1",
     ).bind(share.report_version_id, share.student_id, share.guardian_id).first<StoredRow>();
     return {
       report: reportEntity,
-      student: parseRows([student])[0] ?? null,
-      guardian: parseRows([guardian])[0] ?? null,
-      recommendation: recommendation ? parseRows([recommendation])[0] ?? null : null,
-      decision: decision ? parseRows([decision])[0] ?? null : null,
+      student: parseRows([student], "students")[0] ?? null,
+      guardian: parseRows([guardian], "guardians")[0] ?? null,
+      recommendation: recommendation ? parseRows([recommendation], "curriculumDefinitions")[0] ?? null : null,
+      decision: decision ? parseRows([decision], "parentDecisions")[0] ?? null : null,
     };
   }
 
   async recordParentDecision(
     token: string,
     decision: "accepted" | "discussion_requested",
+    auditStatement: Tuition360D1Statement | null = null,
   ): Promise<Readonly<Record<string, unknown>> | null> {
     const tokenHash = await hashToken(token);
     const share = await this.findActiveParentShare(tokenHash);
@@ -381,12 +767,24 @@ export class D1EduTrackRepository {
     const report = current.report;
     const guardian = current.guardian;
     if (isRecord(current.decision)) return current;
+    if (stringField(report, "status") !== "current") return null;
     const now = new Date().toISOString();
     const reportVersionId = stringField(report, "id");
     const studentId = stringField(report, "studentId");
     const guardianId = stringField(guardian, "id");
     if (!reportVersionId || !studentId || guardianId !== share.guardian_id || studentId !== share.student_id) return null;
     const recommendationId = stringField(report, "recommendationCurriculumDefinitionId");
+    const sourceScreeningId = stringField(report, "sessionId");
+    const recommendationVersionId = stringField(report, "recommendationCurriculumVersionId");
+    if (decision === "accepted" && (!recommendationId || !sourceScreeningId || !recommendationVersionId)) return null;
+    if (decision === "accepted") {
+      const recommendation = await this.database.prepare(
+        `SELECT id FROM tuition360_enrolments
+         WHERE source_screening_id = ? AND student_id = ? AND curriculum_version_id = ? AND status = 'recommended'
+         LIMIT 1`,
+      ).bind(sourceScreeningId, studentId, recommendationVersionId).first<{ readonly id: string }>();
+      if (!recommendation) return null;
+    }
     const parentDecision = {
       id: `PD-${crypto.randomUUID()}`,
       reportVersionId,
@@ -413,33 +811,35 @@ export class D1EduTrackRepository {
       ...this.revisionStatements("reports", reportRevision, reportRevision + 1, now),
       insertEntityStatement(this.database, "parentDecisions", parentDecision, now, null),
       insertEntityStatement(this.database, "activityRecords", activity, now, null),
+      ...(auditStatement === null ? [] : [auditStatement]),
       this.database.prepare(
         `UPDATE tuition360_parent_report_access
          SET status = 'viewed', payload = json_set(payload, '$.status', 'viewed'), updated_at = ?
          WHERE token_hash = ? AND status IN ('sent', 'viewed')`,
       ).bind(now, tokenHash),
     ];
-    if (decision === "accepted" && recommendationId) {
+    if (decision === "accepted" && recommendationId && sourceScreeningId && recommendationVersionId) {
       if (enrolmentRevision === null) throw new Error("Missing enrolment revision");
       statements.unshift(...this.revisionStatements("enrolments", enrolmentRevision, enrolmentRevision + 1, now));
-      const recommendationVersionId = stringField(report, "recommendationCurriculumVersionId");
-      const update = recommendationVersionId
-        ? this.database.prepare(
-          `UPDATE tuition360_enrolments
-           SET status = 'parent_accepted', payload = json_set(payload, '$.status', 'parent_accepted'), updated_at = ?
-           WHERE student_id = ? AND status = 'recommended' AND curriculum_version_id = ?`,
-        ).bind(now, studentId, recommendationVersionId)
-        : this.database.prepare(
-          `UPDATE tuition360_enrolments
-           SET status = 'parent_accepted', payload = json_set(payload, '$.status', 'parent_accepted'), updated_at = ?
-           WHERE student_id = ? AND status = 'recommended'
-             AND curriculum_version_id IN (
-               SELECT id FROM tuition360_curriculum_versions WHERE definition_id = ?
-             )`,
-        ).bind(now, studentId, recommendationId);
-      statements.push(update);
+      statements.push(this.database.prepare(
+        `UPDATE tuition360_enrolments
+         SET status = 'parent_accepted', payload = json_set(payload, '$.status', 'parent_accepted'), updated_at = ?
+         WHERE source_screening_id = ? AND student_id = ? AND curriculum_version_id = ? AND status = 'recommended'`,
+      ).bind(now, sourceScreeningId, studentId, recommendationVersionId));
+      statements.push(this.database.prepare(
+        "INSERT INTO tuition360_resource_revisions (resource_key, revision, updated_at) SELECT NULL, NULL, NULL WHERE changes() = 0",
+      ));
     }
-    const results = await this.database.batch(statements);
+    let results: readonly D1Result[];
+    try {
+      results = await this.database.batch(statements);
+    } catch (error: unknown) {
+      if (error instanceof Error && error.message.toLowerCase().includes("unique")) {
+        const existing = await this.findParentReport(token);
+        if (existing) return existing;
+      }
+      throw error;
+    }
     if (results.some((result) => !result.success)) throw new Error("Tuition360 parent decision persistence failed");
     return this.findParentReport(token);
   }
@@ -494,10 +894,11 @@ export class D1EduTrackRepository {
     return token && token.length > 0 ? hashToken(token) : existing.get(entity.id) ?? null;
   }
 
-  private screeningResultStatements(database: EduTrackDatabase, now: string): readonly D1Statement[] {
+  private screeningResultStatements(database: EduTrackDatabase, now: string, sessionIds?: ReadonlySet<string>): readonly D1Statement[] {
     const statements: D1Statement[] = [];
     for (const session of database.assessmentSessions) {
       if (session.kind !== "screening") continue;
+      if (sessionIds && !sessionIds.has(session.id)) continue;
       for (const result of session.criterionResults) {
         statements.push(this.database.prepare(
           `INSERT INTO tuition360_screening_results

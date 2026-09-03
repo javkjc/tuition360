@@ -16,9 +16,11 @@ manage permission plus the reusable same-origin check.
 | `/api/enrolments/:enrolmentId` | `enrolments.read` | `PATCH` `enrolments.manage` |
 | `/api/screenings` | `screenings.read` | `POST` `screenings.manage` |
 | `/api/screenings/:screeningId` | `screenings.read` | `PATCH` `screenings.manage` |
-| `/api/screenings/:screeningId/complete` | none | `POST` `screenings.manage` |
+| `/api/screenings/:screeningId/complete` | none | `POST` `screenings.manage` + `enrolments.manage` (creates the recommendation row) |
 | `/api/screenings/:screeningId/decision` | none | `POST` `screenings.manage` + `enrolments.manage` |
 | `/api/lessons` | `lessons.read` | `lessons.manage` |
+| `/api/lessons/:lessonSessionId` | `lessons.read` | `POST /complete`: `lessons.manage` + `enrolments.manage` |
+| `/api/lessons/start` | none | `lessons.manage` + `enrolments.manage` |
 | `/api/reviews` | `reviews.read` | `reviews.manage` |
 | `/api/reports` | `reports.read` | `reports.manage`; new `current` report versions additionally require `reports.publish` |
 | `/api/session/permissions` | active authenticated user | none |
@@ -48,6 +50,12 @@ envelopes. The decision command requires both screening management and
 enrolment management, so a screening operator cannot create or accept an
 enrolment without the second permission.
 
+Lesson start and completion are also domain commands. They use targeted D1
+operations, preserve existing session rows, and require application audit in
+the same batch. `assignedTeacherId`/`teacherId` is assignment data; the actor
+for audit and authorization always comes from reusable-auth and cannot be
+supplied in the request body.
+
 ## Application defaults
 
 `CENTRE_ADMIN` receives all Tuition360 application permissions.
@@ -73,10 +81,8 @@ only the two existing decision values. Invalid, expired, revoked, and
 cross-student cases return the same safe not-found response and reveal no
 internal permissions or unrelated records.
 
-## Transitional aggregate route
+## Retired aggregate route
 
-`/api/state` is deprecated and has no current `RemoteStorageAdapter` caller.
-It remains temporarily for controlled migration/rollback, is protected by
-`administration.manage`, applies same-origin checks to PUT, and is not a path
-for new feature code. Remove it after authenticated deployment verification
-confirms there are no external consumers.
+`/api/state` has no current caller and returns HTTP 410 for both reads and
+writes. It is not a second persistence model. Generic resource PUT likewise
+returns HTTP 410; production mutations use typed command routes.

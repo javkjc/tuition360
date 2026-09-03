@@ -1,0 +1,486 @@
+{
+  "/Users/javk/projects/tuition360/postcss.config.mjs": {
+    "mtime": 1787227828.3412194,
+    "hash": "239f3ebf717465dc636818a1a619398d"
+  },
+  "/Users/javk/projects/tuition360/env.d.ts": {
+    "mtime": 1787230613.2684782,
+    "hash": "c766bab60f5f52e662ae5fd9a3555f10"
+  },
+  "/Users/javk/projects/tuition360/next-env.d.ts": {
+    "mtime": 1787227828.3418639,
+    "hash": "58404279f55fdc795ee06c4277509a09"
+  },
+  "/Users/javk/projects/tuition360/drizzle.config.ts": {
+    "mtime": 1787227828.3475914,
+    "hash": "a4048d3140637afcadca6526760827fb"
+  },
+  "/Users/javk/projects/tuition360/vite.config.ts": {
+    "mtime": 1788192582.9638805,
+    "hash": "35e1f9115e594c02d8ba047c26c199bf"
+  },
+  "/Users/javk/projects/tuition360/eslint.config.mjs": {
+    "mtime": 1787227828.3484337,
+    "hash": "f76ed3873624188aa5f59037eb14d32e"
+  },
+  "/Users/javk/projects/tuition360/worker-configuration.d.ts": {
+    "mtime": 1788185677.5340393,
+    "hash": "f1ef6a1357ab1ac0b2c18f5afffb1921"
+  },
+  "/Users/javk/projects/tuition360/next.config.ts": {
+    "mtime": 1787227828.3486838,
+    "hash": "9b77af189a21a7a64e4bd7a426f64176"
+  },
+  "/Users/javk/projects/tuition360/migrations/0003_student_guardian_metadata.sql": {
+    "mtime": 1788360867.5182536,
+    "hash": "ebf5c86478e021fd14c3c7b063409fe3"
+  },
+  "/Users/javk/projects/tuition360/migrations/0002_tuition360_normalized.sql": {
+    "mtime": 1788189556.5108242,
+    "hash": "2d85a81651f163455a4e81faabc70584"
+  },
+  "/Users/javk/projects/tuition360/migrations/0001_edutrack_snapshots.sql": {
+    "mtime": 1788185570.8888822,
+    "hash": "c233a972b6ac294d0ed07c5147f32a48"
+  },
+  "/Users/javk/projects/tuition360/migrations/0004_t2_screening_history.sql": {
+    "mtime": 1788365994.0231583,
+    "hash": "6ac210754479ed0c0a9c9dbda6c0926e"
+  },
+  "/Users/javk/projects/tuition360/app/layout.tsx": {
+    "mtime": 1788185002.7791598,
+    "hash": "8ae3cfa308817a0760cabbae508aeb5e"
+  },
+  "/Users/javk/projects/tuition360/app/page.tsx": {
+    "mtime": 1787386483.0158095,
+    "hash": "cfd4842cc6996290e7d8ef4b709fcecd"
+  },
+  "/Users/javk/projects/tuition360/app/not-found.tsx": {
+    "mtime": 1787386484.4589868,
+    "hash": "30872dadcbdd2424d2388745c2204d7e"
+  },
+  "/Users/javk/projects/tuition360/app/curriculum/page.tsx": {
+    "mtime": 1787460059.5726452,
+    "hash": "3d5b664fee5e0380a3b01c9ecfb1e1df"
+  },
+  "/Users/javk/projects/tuition360/app/curriculum/[curriculumId]/page.tsx": {
+    "mtime": 1787460077.7084236,
+    "hash": "5da99463a953f5674599adb01ff3e64b"
+  },
+  "/Users/javk/projects/tuition360/app/content/page.tsx": {
+    "mtime": 1787460059.5739205,
+    "hash": "3a9a915feda2b76cf89ef2c36ebc5c00"
+  },
+  "/Users/javk/projects/tuition360/app/dashboard/DashboardClient.tsx": {
+    "mtime": 1787421409.5209398,
+    "hash": "5879f91f92c92909099923da20adb977"
+  },
+  "/Users/javk/projects/tuition360/app/dashboard/page.tsx": {
+    "mtime": 1787460059.5702207,
+    "hash": "27083ae329c83b5df66edf90399fabe2"
+  },
+  "/Users/javk/projects/tuition360/app/students/page.tsx": {
+    "mtime": 1787460059.5706887,
+    "hash": "e103e353f55fef507e6b18d7d35c1a2c"
+  },
+  "/Users/javk/projects/tuition360/app/students/[studentId]/page.tsx": {
+    "mtime": 1787460077.710947,
+    "hash": "fdc5207cb65aa670a3c2428f12bb803f"
+  },
+  "/Users/javk/projects/tuition360/app/students/[studentId]/screenings/[screeningId]/page.tsx": {
+    "mtime": 1787460077.7115717,
+    "hash": "0539a862089ba171ba990c1b2933df8d"
+  },
+  "/Users/javk/projects/tuition360/app/students/[studentId]/enrolments/[enrolmentId]/page.tsx": {
+    "mtime": 1787460077.711851,
+    "hash": "7f2f33e10bd227f977014b890ebae365"
+  },
+  "/Users/javk/projects/tuition360/app/students/[studentId]/enrolments/[enrolmentId]/lessons/[lessonId]/page.tsx": {
+    "mtime": 1787460077.7122595,
+    "hash": "fc8ddb675ab3d48184f27284bf5147db"
+  },
+  "/Users/javk/projects/tuition360/app/students/[studentId]/reviews/[reviewId]/page.tsx": {
+    "mtime": 1787460077.7112749,
+    "hash": "3fb4035ae337ec37a270d41619fd1d9a"
+  },
+  "/Users/javk/projects/tuition360/app/components/T1Management.tsx": {
+    "mtime": 1788362252.0588872,
+    "hash": "5530e55de33810adbb45134c772c7960"
+  },
+  "/Users/javk/projects/tuition360/app/components/ReportsView.tsx": {
+    "mtime": 1787461005.0332825,
+    "hash": "50d90876020c10ee1821d95e60693848"
+  },
+  "/Users/javk/projects/tuition360/app/components/ContentView.tsx": {
+    "mtime": 1788185122.404055,
+    "hash": "ed5719e665908fbc43d36e90d9f61fc1"
+  },
+  "/Users/javk/projects/tuition360/app/components/AdminView.tsx": {
+    "mtime": 1788185114.4710288,
+    "hash": "1a44098294dff8f2181f839edfadca8c"
+  },
+  "/Users/javk/projects/tuition360/app/components/CurriculumView.tsx": {
+    "mtime": 1787461005.0339139,
+    "hash": "b837bcb8843c1bfa046e11141e83d3cb"
+  },
+  "/Users/javk/projects/tuition360/app/components/AppShell.tsx": {
+    "mtime": 1788186019.1721375,
+    "hash": "9101ec7ef9dd3e11aabc728842437514"
+  },
+  "/Users/javk/projects/tuition360/app/components/ReviewsView.tsx": {
+    "mtime": 1788186019.1704955,
+    "hash": "77e77469ec3f55e3d0d2aa7069e86fea"
+  },
+  "/Users/javk/projects/tuition360/app/components/LessonsView.tsx": {
+    "mtime": 1787387792.1515772,
+    "hash": "b1b00453e51587c831c1b7f8bd541be9"
+  },
+  "/Users/javk/projects/tuition360/app/components/DashboardView.tsx": {
+    "mtime": 1788186019.169191,
+    "hash": "83b38842e703d1d2d927275851a2af01"
+  },
+  "/Users/javk/projects/tuition360/app/components/LessonView.tsx": {
+    "mtime": 1788186019.169775,
+    "hash": "0e204ae46e24b58c7f481850527d8953"
+  },
+  "/Users/javk/projects/tuition360/app/components/not-found-view.tsx": {
+    "mtime": 1787461005.034324,
+    "hash": "cb93f3b7a7a5f51721f4610d5f3f2d91"
+  },
+  "/Users/javk/projects/tuition360/app/components/ScreeningView.tsx": {
+    "mtime": 1788366753.7736897,
+    "hash": "45f1272b47b12bc5a8b7d71990040228"
+  },
+  "/Users/javk/projects/tuition360/app/components/StudentsView.tsx": {
+    "mtime": 1788361641.2690086,
+    "hash": "3717a92b83b16c85cca96f0930aa8c8e"
+  },
+  "/Users/javk/projects/tuition360/app/components/Student360View.tsx": {
+    "mtime": 1788365699.008088,
+    "hash": "8b3428191e89e1df90f7dc5b17b34087"
+  },
+  "/Users/javk/projects/tuition360/app/components/ParentReportView.tsx": {
+    "mtime": 1788192566.1516945,
+    "hash": "80ab25a837517e98c0ebb0105b893842"
+  },
+  "/Users/javk/projects/tuition360/app/components/EnrolmentDetailView.tsx": {
+    "mtime": 1788361357.2173343,
+    "hash": "63ce2af1a9e7ce4452295562ef8aff74"
+  },
+  "/Users/javk/projects/tuition360/app/components/ui.tsx": {
+    "mtime": 1787325771.3467221,
+    "hash": "446aab818b861b3ca49fd1c90955f295"
+  },
+  "/Users/javk/projects/tuition360/app/access-denied/page.tsx": {
+    "mtime": 1788185002.779384,
+    "hash": "5e12fc0b1f0adfa6a4431cb4bcf6906f"
+  },
+  "/Users/javk/projects/tuition360/app/hooks/edu-track.tsx": {
+    "mtime": 1788366813.5772007,
+    "hash": "248142496b4c01dffcca3e02cd899ee5"
+  },
+  "/Users/javk/projects/tuition360/app/parent/report/[token]/page.tsx": {
+    "mtime": 1787388624.2444477,
+    "hash": "cfa596c5aea7ddf91767b91db06c5c66"
+  },
+  "/Users/javk/projects/tuition360/app/lib/timezone.ts": {
+    "mtime": 1787327824.5316246,
+    "hash": "a1c4ab5252c71ec1d0e86c2e3aeb27dc"
+  },
+  "/Users/javk/projects/tuition360/app/lib/runtime/mode.ts": {
+    "mtime": 1788184460.3500447,
+    "hash": "7eaf29aabab7a255b34001be21b8a181"
+  },
+  "/Users/javk/projects/tuition360/app/lib/domain/ids.ts": {
+    "mtime": 1787331847.9523096,
+    "hash": "d8cc04a276ea948524897afbc0c4c403"
+  },
+  "/Users/javk/projects/tuition360/app/lib/domain/types.ts": {
+    "mtime": 1788365994.0223775,
+    "hash": "8e9e662004489abb4fdfc4bc894eb4da"
+  },
+  "/Users/javk/projects/tuition360/app/lib/domain/scoring.ts": {
+    "mtime": 1787331838.3320634,
+    "hash": "2aa0c13ee081dada24c3671636ca316e"
+  },
+  "/Users/javk/projects/tuition360/app/lib/domain/config.ts": {
+    "mtime": 1787332073.4501338,
+    "hash": "addb362619c991dd590523fa0de59933"
+  },
+  "/Users/javk/projects/tuition360/app/lessons/page.tsx": {
+    "mtime": 1787460059.5737002,
+    "hash": "121dcdb2fe9681bb9d3abbd7522a0285"
+  },
+  "/Users/javk/projects/tuition360/app/screenings/page.tsx": {
+    "mtime": 1787460059.5734842,
+    "hash": "5625b7057dab4cfd03c0270a78da396a"
+  },
+  "/Users/javk/projects/tuition360/app/administration/AdministrationClient.tsx": {
+    "mtime": 1787420068.8286848,
+    "hash": "74e4e58198227d7c7c1740e30b61b8b1"
+  },
+  "/Users/javk/projects/tuition360/app/administration/page.tsx": {
+    "mtime": 1787460077.7125185,
+    "hash": "cf43bfac70483d718ccddf2ae12cc48c"
+  },
+  "/Users/javk/projects/tuition360/app/data/demo-repository.ts": {
+    "mtime": 1788366813.5767498,
+    "hash": "0fa202a1d760b103362a5ba02b1ca94c"
+  },
+  "/Users/javk/projects/tuition360/app/data/api-contract.ts": {
+    "mtime": 1788360293.3620436,
+    "hash": "91658c3e017029b5c6c55632400ef54f"
+  },
+  "/Users/javk/projects/tuition360/app/data/repository.ts": {
+    "mtime": 1788360804.07751,
+    "hash": "285c41df2ea00fd030aa214866ef71de"
+  },
+  "/Users/javk/projects/tuition360/app/data/storage.ts": {
+    "mtime": 1788366813.5742848,
+    "hash": "54fe7ff97b4d7efc71f13434ad5d2041"
+  },
+  "/Users/javk/projects/tuition360/app/data/seed.ts": {
+    "mtime": 1788365560.6455579,
+    "hash": "cf3902e1f121d8f130a4b14022ebc021"
+  },
+  "/Users/javk/projects/tuition360/app/data/remote-storage.ts": {
+    "mtime": 1788365687.8165467,
+    "hash": "7b566ca4571c91c7d55bc6055b6e171a"
+  },
+  "/Users/javk/projects/tuition360/app/data/selectors.ts": {
+    "mtime": 1788365490.2954657,
+    "hash": "ab8994300ea34f6f01df5bf83d653f9d"
+  },
+  "/Users/javk/projects/tuition360/app/data/parent-report-api.ts": {
+    "mtime": 1788192566.1512916,
+    "hash": "7bbfbb292ce6b7aebd0af29825a9f2f3"
+  },
+  "/Users/javk/projects/tuition360/app/services/edu-track-service.ts": {
+    "mtime": 1788365994.021251,
+    "hash": "70b7c6126ec7ed0b5097ae4ebd8df215"
+  },
+  "/Users/javk/projects/tuition360/app/reports/page.tsx": {
+    "mtime": 1787460059.5729473,
+    "hash": "309f5d0477882e97b6b100d0f07311f4"
+  },
+  "/Users/javk/projects/tuition360/app/reports/[reportVersionId]/page.tsx": {
+    "mtime": 1787460059.5741467,
+    "hash": "dcede0043a920ba574379e0d69cd6f25"
+  },
+  "/Users/javk/projects/tuition360/app/reviews/page.tsx": {
+    "mtime": 1787460059.5732517,
+    "hash": "81908dce94dda32abe4a9725fc7736ff"
+  },
+  "/Users/javk/projects/tuition360/tests/demo-runtime.test.mjs": {
+    "mtime": 1788184303.6611855,
+    "hash": "8a886664134a200db5ebdc9ae26acddc"
+  },
+  "/Users/javk/projects/tuition360/tests/mode.test.mjs": {
+    "mtime": 1788184303.6608443,
+    "hash": "74ec2f326fcce3311a6bc23b6bfd1199"
+  },
+  "/Users/javk/projects/tuition360/tests/t2-api.test.mjs": {
+    "mtime": 1788365618.8047066,
+    "hash": "ec5a76ed4816f09a750ff2d226b937d1"
+  },
+  "/Users/javk/projects/tuition360/tests/rendered-html.test.mjs": {
+    "mtime": 1788367187.2732282,
+    "hash": "d52a32f6c420ccae10feab08ba63078e"
+  },
+  "/Users/javk/projects/tuition360/tests/state-api.test.mjs": {
+    "mtime": 1788189967.6920612,
+    "hash": "289dbbf20a65257d09485fc01b9a8059"
+  },
+  "/Users/javk/projects/tuition360/tests/t1-domain.test.mjs": {
+    "mtime": 1788361423.4057038,
+    "hash": "85aa65c524293b8aba410150f3fd17d8"
+  },
+  "/Users/javk/projects/tuition360/tests/access-control-manifest.test.mjs": {
+    "mtime": 1788189967.6925728,
+    "hash": "57ed536ed130523d70d44b717899f71b"
+  },
+  "/Users/javk/projects/tuition360/tests/parent-report.test.mjs": {
+    "mtime": 1788192671.920861,
+    "hash": "0ce16b92a816e1762074ea0c94df544a"
+  },
+  "/Users/javk/projects/tuition360/tests/t1-remote-storage.test.mjs": {
+    "mtime": 1788364048.5024,
+    "hash": "d41f96f265e545c481c3c0a178b942eb"
+  },
+  "/Users/javk/projects/tuition360/tests/domain.test.mjs": {
+    "mtime": 1787387358.4031,
+    "hash": "16cacdd27430815614268f0baf136933"
+  },
+  "/Users/javk/projects/tuition360/tests/t2-remote-storage.test.mjs": {
+    "mtime": 1788366231.0815318,
+    "hash": "c70523d18b5e4c17d3c303dabb33b1ae"
+  },
+  "/Users/javk/projects/tuition360/tests/timezone.test.mjs": {
+    "mtime": 1787327817.5976264,
+    "hash": "75131e1ab1dd591202be3821e93e240b"
+  },
+  "/Users/javk/projects/tuition360/tests/typescript-module-loader.mjs": {
+    "mtime": 1788190252.561523,
+    "hash": "9521cb1d522197a26d2120d64d223c6a"
+  },
+  "/Users/javk/projects/tuition360/tests/reusable-auth-package.test.mjs": {
+    "mtime": 1788196567.1966012,
+    "hash": "3c90036960c2531715725718d3bb3010"
+  },
+  "/Users/javk/projects/tuition360/tests/config-isolation.test.mjs": {
+    "mtime": 1788192730.9554214,
+    "hash": "3fabff3ebdbde39ba3c6cc6ca2e26ede"
+  },
+  "/Users/javk/projects/tuition360/tests/t2-domain.test.mjs": {
+    "mtime": 1788366164.63871,
+    "hash": "39dd69f4bc6b82e6c41016b57d53d376"
+  },
+  "/Users/javk/projects/tuition360/tests/auth-integration.test.mjs": {
+    "mtime": 1788190374.8966455,
+    "hash": "447672a5a7b02e308a73b94d448faf1e"
+  },
+  "/Users/javk/projects/tuition360/tests/resource-api.test.mjs": {
+    "mtime": 1788191454.7384179,
+    "hash": "0a112d55a8fe608799369c64261ea2b4"
+  },
+  "/Users/javk/projects/tuition360/tests/t1-api.test.mjs": {
+    "mtime": 1788361531.5775998,
+    "hash": "853a414cc9955db38386a9fc021c26fa"
+  },
+  "/Users/javk/projects/tuition360/tests/d1-repository.test.mjs": {
+    "mtime": 1788366258.9766974,
+    "hash": "cf6a10747ff825c2cbbb3460df42f525"
+  },
+  "/Users/javk/projects/tuition360/examples/d1/app/api/notes/route.ts": {
+    "mtime": 1787227828.3453987,
+    "hash": "53b3a9412f9a63240c469a3534aa1150"
+  },
+  "/Users/javk/projects/tuition360/examples/d1/db/schema.ts": {
+    "mtime": 1787227828.3459072,
+    "hash": "0c59b17771e02fc72bd1139ef6abd670"
+  },
+  "/Users/javk/projects/tuition360/scripts/sync-auth-migrations.mjs": {
+    "mtime": 1788190497.9813359,
+    "hash": "5968f706b674b0ed54a735a5bd1c5f9f"
+  },
+  "/Users/javk/projects/tuition360/scripts/bootstrap-admin.mjs": {
+    "mtime": 1788190114.5399568,
+    "hash": "8029c76daaeb9c43b5ff9139f14d779b"
+  },
+  "/Users/javk/projects/tuition360/db/schema.ts": {
+    "mtime": 1788366138.5638297,
+    "hash": "f224c434d51dd2dde287ca62cf27cd4a"
+  },
+  "/Users/javk/projects/tuition360/db/index.ts": {
+    "mtime": 1787460031.1545446,
+    "hash": "246331ecb787dab6b5cf8319c5e4a39d"
+  },
+  "/Users/javk/projects/tuition360/worker/t1-api.ts": {
+    "mtime": 1788363544.994125,
+    "hash": "9e249a6e5d0fa8979432a10817624d58"
+  },
+  "/Users/javk/projects/tuition360/worker/demo.ts": {
+    "mtime": 1788192279.3536656,
+    "hash": "95ff4eb69d12395856fc442204d120ed"
+  },
+  "/Users/javk/projects/tuition360/worker/session-api.ts": {
+    "mtime": 1788361574.894271,
+    "hash": "c16425c003c38e5b33d3acb5cb0c4b67"
+  },
+  "/Users/javk/projects/tuition360/worker/resource-api.ts": {
+    "mtime": 1788191547.8661249,
+    "hash": "526fc1bc0a18ae505d60f9016f14393b"
+  },
+  "/Users/javk/projects/tuition360/worker/t2-api.ts": {
+    "mtime": 1788366303.6536713,
+    "hash": "adb57fc334151307f99705c0995c966f"
+  },
+  "/Users/javk/projects/tuition360/worker/index.ts": {
+    "mtime": 1788365139.3726547,
+    "hash": "81db13f9cde67ae75840990bc3e8ba17"
+  },
+  "/Users/javk/projects/tuition360/worker/state-api.ts": {
+    "mtime": 1788189896.0486603,
+    "hash": "1aa5fe4566f8b439e841d62bf01d1995"
+  },
+  "/Users/javk/projects/tuition360/worker/parent-report.ts": {
+    "mtime": 1788192511.9511487,
+    "hash": "44ab35a35a143a0f551bee925ca34a17"
+  },
+  "/Users/javk/projects/tuition360/worker/domain-validation.ts": {
+    "mtime": 1788366036.7697206,
+    "hash": "9bda2b8e3559f683c1283b156133fbb7"
+  },
+  "/Users/javk/projects/tuition360/worker/integration/access-control/route-guard.ts": {
+    "mtime": 1788190328.748649,
+    "hash": "c27a9956899cd918df921b38fd5f7a46"
+  },
+  "/Users/javk/projects/tuition360/worker/integration/access-control/application-manifest.ts": {
+    "mtime": 1788189245.2485747,
+    "hash": "1c2e0a05a4620c234f099882371501e2"
+  },
+  "/Users/javk/projects/tuition360/worker/repositories/d1-edutrack-repository.ts": {
+    "mtime": 1788365994.0218909,
+    "hash": "a64c13c5448e12bee1c5eb0246cfcec1"
+  },
+  "/Users/javk/projects/tuition360/README.md": {
+    "mtime": 1788366110.0162451,
+    "hash": "c00f2334861a70ef7f15d958283b8aab"
+  },
+  "/Users/javk/projects/tuition360/AUDIT.md": {
+    "mtime": 1788186069.5294466,
+    "hash": "44a8e7d098167a22813130a825029ed3"
+  },
+  "/Users/javk/projects/tuition360/DESIGN.md": {
+    "mtime": 1787461005.0348957,
+    "hash": "915c5ed0d4827de4618bee01970cb4ea"
+  },
+  "/Users/javk/projects/tuition360/docs/ARCHITECTURE.md": {
+    "mtime": 1788366110.0154233,
+    "hash": "3952e657a22346657170613e4bd724c5"
+  },
+  "/Users/javk/projects/tuition360/docs/AUTH_INTEGRATION.md": {
+    "mtime": 1788195638.638051,
+    "hash": "a637094da4330bca50d7f27dbc59bc78"
+  },
+  "/Users/javk/projects/tuition360/docs/API_PERMISSIONS.md": {
+    "mtime": 1788367191.6647809,
+    "hash": "b29d2daeb09c40909897244e4e514422"
+  },
+  "/Users/javk/projects/tuition360/docs/DEPENDENCY_AUDIT.md": {
+    "mtime": 1788191117.071315,
+    "hash": "cab6e4d0c3ae0d4a12800e80a0a5955b"
+  },
+  "/Users/javk/projects/tuition360/docs/DOMAIN_INVARIANTS.md": {
+    "mtime": 1788366110.0158856,
+    "hash": "ca8719960ee15ac595695db07dcbe826"
+  },
+  "/Users/javk/projects/tuition360/docs/DEPLOYMENT.md": {
+    "mtime": 1788361790.7432444,
+    "hash": "8a258b62a1b1d2f83bfa27d95dd869ca"
+  },
+  "/Users/javk/projects/tuition360/docs/PORTFOLIO_MODE.md": {
+    "mtime": 1788366110.0165594,
+    "hash": "82965be354ad3979b162fd459a138157"
+  },
+  "/Users/javk/projects/tuition360/screenings-clean.png": {
+    "mtime": 1788366384.5108318,
+    "hash": "421ff8023802773045ca4cc8fb61202a"
+  },
+  "/Users/javk/projects/tuition360/public/file.svg": {
+    "mtime": 1787227828.3425055,
+    "hash": "5a7cf15203348f0915990406e4fe2fc2"
+  },
+  "/Users/javk/projects/tuition360/public/globe.svg": {
+    "mtime": 1787227828.342735,
+    "hash": "0666a56cc38cb6872fad06c182ef2660"
+  },
+  "/Users/javk/projects/tuition360/public/window.svg": {
+    "mtime": 1787227828.3429465,
+    "hash": "f2d60ec0c2c0d62aac6a19dc14ea108d"
+  },
+  "/Users/javk/projects/tuition360/public/favicon.svg": {
+    "mtime": 1787227828.3431442,
+    "hash": "65d2d7d0b0f2cb5580c3808f8282568d"
+  }
+}

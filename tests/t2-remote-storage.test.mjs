@@ -71,3 +71,90 @@ test("production remote storage uses the T2 screening command and atomic complet
     globalThis.fetch = nativeFetch;
   }
 });
+
+test("production remote storage uses typed Lesson commands without replacing history", async () => {
+  const nativeRequest = globalThis.Request;
+  const nativeFetch = globalThis.fetch;
+  const serverRepository = new EduTrackRepository(new MemoryStorageAdapter(buildSeedDatabase()));
+  const serverService = new EduTrackService(serverRepository);
+  const revisions = new Map(TUITION360_RESOURCES.map((resource) => [resource, 0]));
+  const calls = [];
+
+  globalThis.Request = class RelativeRequest extends nativeRequest {
+    constructor(input, init) {
+      super(typeof input === "string" && input.startsWith("/") ? "https://tuition.example.invalid" + input : input, init);
+    }
+  };
+  globalThis.fetch = async (input) => {
+    const request = input instanceof globalThis.Request ? input : new globalThis.Request(input);
+    const path = new URL(request.url).pathname;
+    const body = await request.clone().json();
+    calls.push(path);
+    if (path === "/api/lessons/start" && request.method === "POST") {
+      assert.deepEqual(body.expectedRevisions, { lessons: 0, enrolments: 0 });
+      serverService.startEnrolment(body.enrolmentId);
+      revisions.set("lessons", revisions.get("lessons") + 1);
+      revisions.set("enrolments", revisions.get("enrolments") + 1);
+      const serverState = serverRepository.getSnapshot();
+      return Response.json({
+        responses: [
+          {
+            resource: "lessons",
+            revision: revisions.get("lessons"),
+            patch: {
+              lessonSessions: serverState.lessonSessions.filter((session) => session.enrolmentId === body.enrolmentId),
+              activityRecords: serverState.activityRecords.filter((record) => record.entityId === body.enrolmentId),
+            },
+          },
+          {
+            resource: "enrolments",
+            revision: revisions.get("enrolments"),
+            patch: {
+              enrolments: serverState.enrolments.filter((enrolment) => enrolment.id === body.enrolmentId),
+              activityRecords: [],
+            },
+          },
+        ],
+      });
+    }
+    const complete = path.match(/^\/api\/lessons\/([^/]+)\/complete$/);
+    if (complete && request.method === "POST") {
+      assert.deepEqual(body.expectedRevisions, { lessons: 1, enrolments: 1 });
+      serverService.completeLesson(complete[1], body.lesson);
+      revisions.set("lessons", revisions.get("lessons") + 1);
+      const serverState = serverRepository.getSnapshot();
+      return Response.json({
+        responses: [{
+          resource: "lessons",
+          revision: revisions.get("lessons"),
+          patch: {
+            lessonSessions: serverState.lessonSessions.filter((session) => session.enrolmentId === "ENR-k-2"),
+            activityRecords: serverState.activityRecords.filter((record) => record.entityId === complete[1]),
+          },
+        }],
+      });
+    }
+    return new Response("Not found", { status: 404 });
+  };
+
+  try {
+    const initialCount = serverRepository.getSnapshot().lessonSessions.filter((session) => session.enrolmentId === "ENR-k-2").length;
+    const remote = new RemoteStorageAdapter(new MemoryStorageAdapter(buildSeedDatabase()));
+    const repository = new EduTrackRepository(remote);
+    const service = new EduTrackService(repository);
+    service.startEnrolment("ENR-k-2");
+    for (let attempt = 0; attempt < 50 && calls.length < 1; attempt += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+    const lesson = repository.getSnapshot().lessonSessions.find((session) => session.enrolmentId === "ENR-k-2" && session.status === "current");
+    assert.ok(lesson);
+    service.completeLesson(lesson.id, { activitiesConducted: ["Delivered"], teacherObservations: "Recorded", resultSummary: "Complete", issueTakeHome: false });
+    for (let attempt = 0; attempt < 50; attempt += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(remote.getLastError(), null);
+    assert.deepEqual(calls, ["/api/lessons/start", "/api/lessons/" + lesson.id + "/complete"]);
+    assert.equal(serverRepository.getSnapshot().lessonSessions.filter((session) => session.enrolmentId === "ENR-k-2").length, initialCount);
+    assert.equal(serverRepository.getSnapshot().lessonSessions.find((session) => session.id === lesson.id)?.status, "completed");
+    assert.equal(repository.getSnapshot().lessonSessions.filter((session) => session.enrolmentId === "ENR-j-2").length, 12);
+  } finally {
+    globalThis.Request = nativeRequest;
+    globalThis.fetch = nativeFetch;
+  }
+});

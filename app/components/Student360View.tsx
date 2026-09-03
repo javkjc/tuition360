@@ -285,7 +285,7 @@ function OriginalScreeningPanel({ studentId }: { studentId: string }) {
   );
   const assessmentVersion = db.assessmentVersions.find((version) => version.id === screening.assessmentVersionId);
   const rubricVersion = db.rubricVersions.find((version) => version.id === screening.rubricVersionId);
-  const recommendationVersionId = screening.recommendationCurriculumVersionId ?? report?.recommendationCurriculumVersionId ?? (report?.recommendationCurriculumDefinitionId ? db.curriculumDefinitions.find((item) => item.id === report.recommendationCurriculumDefinitionId)?.currentVersionId ?? null : null);
+  const recommendationVersionId = screening.recommendationCurriculumVersionId ?? report?.recommendationCurriculumVersionId ?? null;
   const recommendationVersion = recommendationVersionId ? db.curriculumVersions.find((version) => version.id === recommendationVersionId) ?? null : null;
   const recommendation = recommendationVersion ? db.curriculumDefinitions.find((definition) => definition.id === recommendationVersion.definitionId) ?? null : null;
   return (

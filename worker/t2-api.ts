@@ -22,7 +22,7 @@ import {
   type Tuition360AuthEnvironment,
   type Tuition360AuthorizedRequest,
 } from "./integration/access-control/route-guard";
-import { D1EduTrackRepository, type Tuition360D1Statement } from "./repositories/d1-edutrack-repository";
+import { D1EduTrackRepository, payloadIntegrityLogFields, type Tuition360D1Statement } from "./repositories/d1-edutrack-repository";
 import { InvalidDomainTransitionError } from "./domain-validation";
 
 type JsonRecord = Record<string, unknown>;
@@ -56,6 +56,12 @@ function scoresValue(value: unknown): string[] | null {
 
 function recommendationDecision(value: unknown): RecommendationDecision | null {
   return value === "pending" || value === "accepted" || value === "declined" ? value : null;
+}
+
+export function screeningMutationPermissions(command: string | null): readonly string[] {
+  return command === "complete" || command === "decision"
+    ? ["screenings.manage", "enrolments.manage"]
+    : ["screenings.manage"];
 }
 
 function expectedRevisions(body: JsonRecord | null, resources: readonly T2Resource[]): ReadonlyMap<T2Resource, number> | null {
@@ -165,7 +171,7 @@ async function readScreenings(request: Request, environment: Tuition360AuthEnvir
   try {
     return Response.json(await new D1EduTrackRepository(environment.DB).readResource("screenings"));
   } catch (error: unknown) {
-    createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({ event: "tuition360.t2.screenings_read_failed", fields: { errorName: error instanceof Error ? error.name : "UnknownError" } });
+    createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({ event: "tuition360.t2.screenings_read_failed", fields: { errorName: error instanceof Error ? error.name : "UnknownError", ...payloadIntegrityLogFields(error) } });
     return Response.json({ error: "screenings_read_failed" }, { status: 500 });
   }
 }
@@ -175,7 +181,7 @@ async function readScreening(request: Request, environment: Tuition360AuthEnviro
   if (authorization instanceof Response) return authorization;
   if (!environment.DB) return Response.json({ error: "production_storage_unavailable" }, { status: 503 });
   try {
-    const database = await new D1EduTrackRepository(environment.DB).load();
+    const database = await new D1EduTrackRepository(environment.DB).loadForResources(["screenings", "students", "curricula"]);
     const screening = database.assessmentSessions.find((item) => item.id === screeningId && item.kind === "screening");
     if (!screening) return Response.json({ error: "screening_not_found" }, { status: 404 });
     const student = database.students.find((item) => item.id === screening.studentId);
@@ -186,7 +192,7 @@ async function readScreening(request: Request, environment: Tuition360AuthEnviro
       : null;
     return Response.json({ screening, student: student ?? null, assessmentVersion: assessmentVersion ?? null, rubricVersion: rubricVersion ?? null, recommendation });
   } catch (error: unknown) {
-    createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({ event: "tuition360.t2.screening_read_failed", fields: { errorName: error instanceof Error ? error.name : "UnknownError" } });
+    createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({ event: "tuition360.t2.screening_read_failed", fields: { errorName: error instanceof Error ? error.name : "UnknownError", ...payloadIntegrityLogFields(error) } });
     return Response.json({ error: "screening_read_failed" }, { status: 500 });
   }
 }
@@ -207,7 +213,7 @@ async function handleSingleResourceMutation(
   try {
     const before = await repository.readResource(resource);
     const localRepository = new EduTrackRepository(new MemoryStorageAdapter(await repository.load()));
-    const result = mutate(new EduTrackService(localRepository));
+    const result = mutate(new EduTrackService(localRepository, authorization.actor.id));
     const after = extractTuition360Resource(localRepository.getSnapshot(), resource);
     const resultId = typeof result === "string" ? result : isRecord(result) && typeof result.id === "string" ? result.id : targetId;
     const audit = mutationEvent(action, "assessment_session", resultId, screeningSummary(before.payload, resultId), screeningSummary(after.payload, resultId));
@@ -216,7 +222,7 @@ async function handleSingleResourceMutation(
     return Response.json(resourceResponse(resource, nextRevision, after));
   } catch (error: unknown) {
     if (error instanceof DomainError || error instanceof InvalidDomainTransitionError) return Response.json({ error: "validation_failed", message: error.message }, { status: 400 });
-    createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({ event: "tuition360.t2.screening_mutation_failed", fields: { action, errorName: error instanceof Error ? error.name : "UnknownError" } });
+    createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({ event: "tuition360.t2.screening_mutation_failed", fields: { action, errorName: error instanceof Error ? error.name : "UnknownError", ...payloadIntegrityLogFields(error) } });
     return Response.json({ error: "screening_mutation_failed" }, { status: 500 });
   }
 }
@@ -250,7 +256,7 @@ async function completeScreening(request: Request, environment: Tuition360AuthEn
   try {
     const before = await repository.load();
     const localRepository = new EduTrackRepository(new MemoryStorageAdapter(before));
-    new EduTrackService(localRepository).completeScreening(screeningId, scores, observations);
+    new EduTrackService(localRepository, authorization.actor.id).completeScreening(screeningId, scores, observations);
     const afterDatabase = localRepository.getSnapshot();
     const resources: readonly T2Resource[] = ["screenings", "students", "enrolments", "reports"];
     const envelopes = resources.map((resource) => extractTuition360Resource(afterDatabase, resource));
@@ -277,7 +283,7 @@ async function completeScreening(request: Request, environment: Tuition360AuthEn
     return Response.json({ responses });
   } catch (error: unknown) {
     if (error instanceof DomainError || error instanceof InvalidDomainTransitionError) return Response.json({ error: "validation_failed", message: error.message }, { status: 400 });
-    createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({ event: "tuition360.t2.screening_completion_failed", fields: { errorName: error instanceof Error ? error.name : "UnknownError" } });
+    createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({ event: "tuition360.t2.screening_completion_failed", fields: { errorName: error instanceof Error ? error.name : "UnknownError", ...payloadIntegrityLogFields(error) } });
     return Response.json({ error: "screening_completion_failed" }, { status: 500 });
   }
 }
@@ -291,15 +297,16 @@ async function recordDecision(request: Request, environment: Tuition360AuthEnvir
   try {
     const before = await repository.readResource("enrolments");
     const localRepository = new EduTrackRepository(new MemoryStorageAdapter(await repository.load()));
-    new EduTrackService(localRepository).recordRecommendationDecision(screeningId, decision);
+    new EduTrackService(localRepository, authorization.actor.id).recordRecommendationDecision(screeningId, decision);
     const after = extractTuition360Resource(localRepository.getSnapshot(), "enrolments");
+    if (JSON.stringify(before.payload) === JSON.stringify(after.payload)) return Response.json(resourceResponse("enrolments", before.revision, after));
     const audit = mutationEvent("SCREENING_DECISION_RECORDED", "assessment_session", screeningId, enrolmentSummary(before.payload, screeningId), enrolmentSummary(after.payload, screeningId), { decision });
     const nextRevision = await repository.replaceResource(after, revision, [applicationAuditStatement(environment, authorization, audit)]);
     if (nextRevision === null) return conflict(new Map([["enrolments", (await repository.readResource("enrolments")).revision]]));
     return Response.json(resourceResponse("enrolments", nextRevision, after));
   } catch (error: unknown) {
     if (error instanceof DomainError || error instanceof InvalidDomainTransitionError) return Response.json({ error: "validation_failed", message: error.message }, { status: 400 });
-    createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({ event: "tuition360.t2.screening_decision_failed", fields: { errorName: error instanceof Error ? error.name : "UnknownError" } });
+    createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({ event: "tuition360.t2.screening_decision_failed", fields: { errorName: error instanceof Error ? error.name : "UnknownError", ...payloadIntegrityLogFields(error) } });
     return Response.json({ error: "screening_decision_failed" }, { status: 500 });
   }
 }
@@ -314,8 +321,8 @@ async function handleScreeningRequest(request: Request, environment: Tuition360A
   }
   const authorization = await authorizeTuition360Request(request, environment, "screenings.manage", { mutation: true });
   if (authorization instanceof Response) return authorization;
-  if (command === "decision") {
-    const enrolmentAuthorization = await authorizeTuition360Request(request, environment, "enrolments.manage", { mutation: true });
+  for (const permission of screeningMutationPermissions(command).slice(1)) {
+    const enrolmentAuthorization = await authorizeTuition360Request(request, environment, permission, { mutation: true });
     if (enrolmentAuthorization instanceof Response) return enrolmentAuthorization;
   }
   const body = requestRecord(await request.json().catch(() => null));

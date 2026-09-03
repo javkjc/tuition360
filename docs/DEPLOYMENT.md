@@ -35,6 +35,24 @@ in source control.
 
 Use npm run db:migrate:local for a local migration rehearsal.
 
+If no real Tuition360 D1 has ever applied migration 0005, replacing 0005
+before deployment is safer than layering another correction migration. It
+performs preflight validation, preserves historical IDs and payloads, and
+relies on Wrangler/D1 migration rollback semantics rather than embedding
+`BEGIN`/`COMMIT` in the SQL file. Do not mark the migration applied after an
+error or after any non-empty `PRAGMA foreign_key_check`. Migration 0006 then
+creates the constrained Lesson foundation. The local suite exercises valid
+upgrade, orphan rejection, copy failure/recovery, and FK checks; a real
+staging D1 rehearsal is still required before production.
+
+If 0005 fails, leave it pending, use the reported resource type and safe
+constraint error to repair the legacy row, and rerun the same migration after
+rehearsing the repaired data locally. The migration runner must roll back the
+rename/copy operation; do not manually drop a legacy table or mark 0005
+applied after a failed attempt. If a deployment runner reports an ambiguous
+outcome, stop and verify the migration history and `PRAGMA foreign_key_check`
+before retrying.
+
 5. Bootstrap an authorized admin through the reusable module's supported
    process:
 
@@ -67,5 +85,7 @@ The Worker entry point, D1 binding, normalized repository, resource APIs,
 reusable auth integration, audit/logging/security adapters, production mode,
 and safe configuration templates build locally. A successful build is not live
 deployment or authenticated Access proof. Live infrastructure, Access
-provisioning, D1 migration rehearsal, and the final `/api/state` removal remain
-deployment-stage verification items.
+provisioning, D1 migration rehearsal, concurrency/network behavior, and
+authenticated route verification remain deployment-stage verification items.
+`/api/state` and generic resource PUT are already retired in source and return
+HTTP 410; their live response still needs to be confirmed after deployment.

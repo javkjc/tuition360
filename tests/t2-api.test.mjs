@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { handleT2Request } from "../worker/t2-api.ts";
+import { handleT2Request, screeningMutationPermissions } from "../worker/t2-api.ts";
 
 const environment = {
   DB: {},
@@ -33,4 +33,10 @@ test("T2 recommendation decisions reject cross-origin requests before domain wor
   }), environment);
   assert.equal(response?.status, 403);
   assert.deepEqual(await response?.json(), { error: "cross_origin_request" });
+});
+
+test("T2 completion and acceptance require the enrolment side-effect permission", () => {
+  assert.deepEqual(screeningMutationPermissions("complete"), ["screenings.manage", "enrolments.manage"]);
+  assert.deepEqual(screeningMutationPermissions("decision"), ["screenings.manage", "enrolments.manage"]);
+  assert.deepEqual(screeningMutationPermissions(null), ["screenings.manage"]);
 });

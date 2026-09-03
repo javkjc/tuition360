@@ -23,6 +23,7 @@ import { handleStateRequest } from "./state-api";
 import { handleResourceRequest } from "./resource-api";
 import { handleT1Request } from "./t1-api";
 import { handleT2Request } from "./t2-api";
+import { handleLessonRequest } from "./lesson-api";
 import { handleSessionPermissions } from "./session-api";
 import { handleParentReport } from "./parent-report";
 import { authenticationFailure, createTuition360AuthModule } from "./integration/access-control/route-guard";
@@ -97,6 +98,10 @@ async function handleApi(request: Request, env: Env): Promise<Response | null> {
     });
   }
   if (url.pathname.startsWith("/api/parent/report/")) return handleParentReport(request, env.DB);
+  if (url.pathname === "/api/lessons" || url.pathname.startsWith("/api/lessons/")) {
+    const suffix = url.pathname.slice("/api/lessons".length).split("/").filter(Boolean);
+    return handleLessonRequest(request, env, suffix);
+  }
   const t2Response = await handleT2Request(request, env);
   if (t2Response) return t2Response;
   const t1Response = await handleT1Request(request, env);

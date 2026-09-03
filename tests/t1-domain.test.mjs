@@ -39,6 +39,20 @@ test("student commands create and update a profile without changing enrolment hi
   assert.equal(repo.enrolmentsForStudent(student.id).length, 0);
 });
 
+test("typed mutations record the authenticated actor separately from assignment data", () => {
+  const repo = new EduTrackRepository(new MemoryStorageAdapter(buildSeedDatabase()));
+  const service = new EduTrackService(repo, "STF-authenticated");
+  service.createEnrolment({
+    studentId: "STU-0003",
+    curriculumId: "CUR-fcp-a",
+    curriculumVersionId: "CV-fcp-a-v3",
+    teacherId: "STF-tan",
+    startDate: "2026-09-01",
+  });
+  assert.equal(repo.getSnapshot().activityRecords[0].actorStaffId, "STF-authenticated");
+  assert.equal(repo.getSnapshot().enrolments.at(-1)?.teacherId, "STF-tan");
+});
+
 test("guardian commands use normalized links and allow one guardian across students", () => {
   const { repo, service } = makeRuntime();
   const guardian = service.addGuardian("STU-0003", {

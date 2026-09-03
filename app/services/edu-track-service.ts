@@ -78,7 +78,7 @@ export type RecommendationDecision = "pending" | "accepted" | "declined";
  *  - new events carry real timestamps
  */
 export class EduTrackService {
-  constructor(private repo: EduTrackRepository) {}
+  constructor(private repo: EduTrackRepository, private readonly actorStaffId: string | null = null) {}
 
   private requireStudent(database: EduTrackDatabase, studentId: string): Student {
     const student = database.students.find((item) => item.id === studentId);
@@ -87,8 +87,7 @@ export class EduTrackService {
   }
 
   private isGuardianLinked(database: EduTrackDatabase, studentId: string, guardianId: string): boolean {
-    return database.studentGuardians.some((link) => link.studentId === studentId && link.guardianId === guardianId) ||
-      database.guardians.some((guardian) => guardian.id === guardianId && guardian.studentId === studentId);
+    return database.studentGuardians.some((link) => link.studentId === studentId && link.guardianId === guardianId);
   }
 
   createStudent(input: CreateStudentInput): Student {
@@ -121,7 +120,7 @@ export class EduTrackService {
     this.repo.mutate((current) => ({
       ...current,
       students: [...current.students, student],
-      activityRecords: [activity("student_created", student.id, "student", student.id, teacher.id, "Student profile created", "blue"), ...current.activityRecords],
+      activityRecords: [activity("student_created", student.id, "student", student.id, this.actorStaffId ?? teacher.id, "Student profile created", "blue"), ...current.activityRecords],
     }));
     return student;
   }
@@ -151,7 +150,7 @@ export class EduTrackService {
     this.repo.mutate((current) => ({
       ...current,
       students: current.students.map((student) => student.id === studentId ? updated : student),
-      activityRecords: [activity("student_updated", studentId, "student", studentId, assignedTeacherId, "Student profile updated", "blue"), ...current.activityRecords],
+      activityRecords: [activity("student_updated", studentId, "student", studentId, this.actorStaffId ?? assignedTeacherId, "Student profile updated", "blue"), ...current.activityRecords],
     }));
     return updated;
   }
@@ -176,7 +175,7 @@ export class EduTrackService {
         ...current,
         guardians: hasGuardian ? current.guardians : [...current.guardians, guardian],
         studentGuardians: links,
-        activityRecords: [activity(hasGuardian ? "student_guardian_linked" : "guardian_added", studentId, "guardian", guardian.id, null, hasGuardian ? "Guardian linked" : "Guardian added", "blue"), ...current.activityRecords],
+        activityRecords: [activity(hasGuardian ? "student_guardian_linked" : "guardian_added", studentId, "guardian", guardian.id, this.actorStaffId, hasGuardian ? "Guardian linked" : "Guardian added", "blue"), ...current.activityRecords],
       };
     });
     return guardian;
@@ -190,7 +189,7 @@ export class EduTrackService {
     this.repo.mutate((current) => ({
       ...current,
       studentGuardians: linkGuardian(current.studentGuardians, studentId, guardianId, isPrimary),
-      activityRecords: [activity("student_guardian_linked", studentId, "guardian", guardianId, null, "Guardian linked", "blue"), ...current.activityRecords],
+      activityRecords: [activity("student_guardian_linked", studentId, "guardian", guardianId, this.actorStaffId, "Guardian linked", "blue"), ...current.activityRecords],
     }));
   }
 
@@ -214,7 +213,7 @@ export class EduTrackService {
     this.repo.mutate((current) => ({
       ...current,
       guardians: current.guardians.map((guardian) => guardian.id === guardianId ? updated : guardian),
-      activityRecords: [activity("guardian_updated", studentId, "guardian", guardianId, null, "Guardian details updated", "blue"), ...current.activityRecords],
+      activityRecords: [activity("guardian_updated", studentId, "guardian", guardianId, this.actorStaffId, "Guardian details updated", "blue"), ...current.activityRecords],
     }));
     return updated;
   }
@@ -225,8 +224,7 @@ export class EduTrackService {
     this.repo.mutate((current) => ({
       ...current,
       studentGuardians: promotePrimaryAfterUnlink(current.studentGuardians.filter((link) => !(link.studentId === studentId && link.guardianId === guardianId)), studentId),
-      guardians: current.guardians.map((guardian) => guardian.studentId === studentId && guardian.id === guardianId ? { ...guardian, studentId: undefined } : guardian),
-      activityRecords: [activity("student_guardian_unlinked", studentId, "guardian", guardianId, null, "Guardian unlinked", "amber"), ...current.activityRecords],
+      activityRecords: [activity("student_guardian_unlinked", studentId, "guardian", guardianId, this.actorStaffId, "Guardian unlinked", "amber"), ...current.activityRecords],
     }));
   }
 
@@ -254,7 +252,7 @@ export class EduTrackService {
     this.repo.mutate((current) => ({
       ...current,
       enrolments: [...current.enrolments, enrolment],
-      activityRecords: [activity("enrolment_created", input.studentId, "enrolment", enrolment.id, teacherId, "Enrolment created", "blue"), ...current.activityRecords],
+      activityRecords: [activity("enrolment_created", input.studentId, "enrolment", enrolment.id, this.actorStaffId ?? teacherId, "Enrolment created", "blue"), ...current.activityRecords],
     }));
     return enrolment;
   }
@@ -278,7 +276,7 @@ export class EduTrackService {
     this.repo.mutate((current) => ({
       ...current,
       enrolments: current.enrolments.map((enrolment) => enrolment.id === enrolmentId ? updated : enrolment),
-      activityRecords: [activity("enrolment_updated", existing.studentId, "enrolment", enrolmentId, existing.teacherId, "Enrolment updated", "blue"), ...current.activityRecords],
+      activityRecords: [activity("enrolment_updated", existing.studentId, "enrolment", enrolmentId, this.actorStaffId ?? existing.teacherId, "Enrolment updated", "blue"), ...current.activityRecords],
     }));
     return updated;
   }
@@ -333,7 +331,7 @@ export class EduTrackService {
           studentId,
           entityType: "assessment_session",
           entityId: sessionId,
-          actorStaffId: effectiveTeacherId,
+          actorStaffId: this.actorStaffId ?? effectiveTeacherId,
           occurredAt: nowIso(),
           summary: `Screening started · ${assessmentVersion.criteria.length}-category assessment`,
           tone: "blue" as const,
@@ -369,7 +367,7 @@ export class EduTrackService {
     this.repo.mutate((current) => ({
       ...current,
       assessmentSessions: current.assessmentSessions.map((item) => item.id === sessionId ? updated : item),
-      activityRecords: [activity("screening_updated", session.studentId, "assessment_session", sessionId, session.teacherId, "Screening progress saved", "blue"), ...current.activityRecords],
+      activityRecords: [activity("screening_updated", session.studentId, "assessment_session", sessionId, this.actorStaffId ?? session.teacherId, "Screening progress saved", "blue"), ...current.activityRecords],
     }));
     return updated;
   }
@@ -408,7 +406,8 @@ export class EduTrackService {
       (enrolment) =>
         enrolment.studentId === session.studentId &&
         enrolment.status === "recommended" &&
-        enrolment.curriculumVersionId === recommendationVersion.id,
+        enrolment.curriculumVersionId === recommendationVersion.id &&
+        enrolment.sourceScreeningId === sessionId,
     );
 
     const previousCurrentReport = db.reportVersions.find(
@@ -443,7 +442,7 @@ export class EduTrackService {
             studentId: session.studentId,
             entityType: "assessment_session",
             entityId: sessionId,
-            actorStaffId: session.teacherId,
+            actorStaffId: this.actorStaffId ?? session.teacherId,
             occurredAt: completedAt,
             summary: `Screening completed · ${overall} / 100 · ${TIER_PROFILES[tier].label}`,
             tone: "teal" as const,
@@ -479,7 +478,7 @@ export class EduTrackService {
               studentId: session.studentId,
               entityType: "curriculum_definition",
               entityId: recommendedDefinitionId,
-              actorStaffId: session.teacherId,
+              actorStaffId: this.actorStaffId ?? session.teacherId,
               occurredAt: completedAt,
               summary: `${TIER_PROFILES[tier].label} recommendation recorded`,
               tone: "blue" as const,
@@ -529,7 +528,7 @@ export class EduTrackService {
             studentId: session.studentId,
             entityType: "report_version",
             entityId: sessionId,
-            actorStaffId: session.teacherId,
+              actorStaffId: this.actorStaffId ?? session.teacherId,
             occurredAt: completedAt,
             summary: "Screening Evaluation report published",
             tone: "blue" as const,
@@ -550,14 +549,28 @@ export class EduTrackService {
    * student + guardian. Idempotent: a second decision for the same report
    * version returns without duplicating.
    */
-  recordParentDecision(reportVersionId: string, decision: "accepted" | "discussion_requested"): void {
+  recordParentDecision(reportVersionId: string, decision: "accepted" | "discussion_requested", guardianId: string): void {
     const db = this.repo.getSnapshot();
     const report = db.reportVersions.find((item) => item.id === reportVersionId);
     if (!report) throw new DomainError(`Unknown report version: ${reportVersionId}`);
-    if (db.parentDecisions.some((existing) => existing.reportVersionId === reportVersionId)) return;
+    if (report.status !== "current") throw new DomainError("Only the current report can receive a parent decision");
+    const existingDecision = db.parentDecisions.find((existing) => existing.reportVersionId === reportVersionId && existing.guardianId === guardianId);
+    if (existingDecision) {
+      return;
+    }
 
-    const guardian = this.repo.guardianByStudent(report.studentId);
-    if (!guardian) throw new DomainError("No guardian on file for this student");
+    const guardian = db.guardians.find((item) => item.id === guardianId);
+    if (!guardian || !db.studentGuardians.some((link) => link.studentId === report.studentId && link.guardianId === guardianId)) {
+      throw new DomainError("Guardian is not associated with this report");
+    }
+    const share = db.reportShares.find((item) =>
+      item.reportVersionId === reportVersionId &&
+      item.guardianId === guardianId &&
+      item.status !== "revoked" &&
+      item.status !== "expired" &&
+      (item.expiresAt === null || item.expiresAt > new Date().toISOString()),
+    );
+    if (!share) throw new DomainError("Guardian does not have an active share for this report");
     const decidedAt = nowIso();
 
     this.repo.mutate((database) => {
@@ -578,27 +591,29 @@ export class EduTrackService {
       };
 
       if (decision === "accepted" && report.recommendationCurriculumDefinitionId) {
-        const recommendationVersionId = report.recommendationCurriculumVersionId ?? null;
+        const recommendationVersionId = report.recommendationCurriculumVersionId;
+        if (!recommendationVersionId || !report.sessionId) throw new DomainError("Report recommendation is missing exact provenance");
         nextDb = {
           ...nextDb,
           enrolments: nextDb.enrolments.map((enrolment) => {
-            const enrolmentDefinition = database.curriculumVersions.find(
-              (version) => version.id === enrolment.curriculumVersionId,
-            )?.definitionId;
             const matches =
               enrolment.studentId === report.studentId &&
               enrolment.status === "recommended" &&
-              enrolmentDefinition === report.recommendationCurriculumDefinitionId &&
-              (recommendationVersionId === null || enrolment.curriculumVersionId === recommendationVersionId);
-            return matches ? { ...enrolment, status: "parent_accepted" as const, updatedAt: nextTimestamp(enrolment.updatedAt) } : enrolment;
+              enrolment.curriculumVersionId === recommendationVersionId &&
+              enrolment.sourceScreeningId === report.sessionId;
+            return matches
+              ? { ...enrolment, status: "parent_accepted" as const, updatedAt: nextTimestamp(enrolment.updatedAt) }
+              : enrolment;
           }),
         };
       }
 
       nextDb = {
         ...nextDb,
-        reportShares: nextDb.reportShares.map((share) =>
-          share.reportVersionId === reportVersionId ? { ...share, status: "viewed" as const } : share,
+        reportShares: nextDb.reportShares.map((candidate) =>
+          candidate.reportVersionId === reportVersionId && candidate.guardianId === guardianId
+            ? { ...candidate, status: "viewed" as const }
+            : candidate,
         ),
         activityRecords: [
           {
@@ -625,12 +640,10 @@ export class EduTrackService {
     if (!session) throw new DomainError(`Unknown screening: ${screeningId}`);
     if (session.status !== "completed") throw new DomainError("Complete the screening before recording a recommendation decision");
     const report = database.reportVersions.find((item) => item.sessionId === screeningId && item.type === "screening_evaluation");
-    const recommendationDefinitionId = report?.recommendationCurriculumDefinitionId ?? null;
-    const recommendationVersionId = session.recommendationCurriculumVersionId ?? report?.recommendationCurriculumVersionId ??
-      (recommendationDefinitionId ? database.curriculumDefinitions.find((item) => item.id === recommendationDefinitionId)?.currentVersionId : null);
+    const recommendationVersionId = session.recommendationCurriculumVersionId ?? null;
     if (!recommendationVersionId) throw new DomainError("Screening recommendation is missing");
-    const recommendation = database.enrolments.find((item) => item.studentId === session.studentId && item.curriculumVersionId === recommendationVersionId && item.sourceScreeningId === screeningId) ??
-      database.enrolments.find((item) => item.studentId === session.studentId && item.curriculumVersionId === recommendationVersionId && item.sourceScreeningId == null && item.status === "recommended");
+    if (!report || report.recommendationCurriculumVersionId !== recommendationVersionId) throw new DomainError("Screening recommendation provenance is inconsistent");
+    const recommendation = database.enrolments.find((item) => item.studentId === session.studentId && item.curriculumVersionId === recommendationVersionId && item.sourceScreeningId === screeningId);
     if (!recommendation) throw new DomainError("Recommendation enrolment not found");
     if (decision === "pending") {
       if (recommendation.status !== "recommended") throw new DomainError("Recommendation decision cannot be reset");
@@ -643,7 +656,7 @@ export class EduTrackService {
     this.repo.mutate((current) => ({
       ...current,
       enrolments: current.enrolments.map((item) => item.id === recommendation.id ? updated : item),
-      activityRecords: [activity("screening_decision", session.studentId, "assessment_session", screeningId, session.teacherId, decision === "accepted" ? "Recommendation accepted" : "Recommendation declined", decision === "accepted" ? "teal" : "amber"), ...current.activityRecords],
+      activityRecords: [activity("screening_decision", session.studentId, "assessment_session", screeningId, this.actorStaffId ?? session.teacherId, decision === "accepted" ? "Recommendation accepted" : "Recommendation declined", decision === "accepted" ? "teal" : "amber"), ...current.activityRecords],
     }));
     return updated;
   }
@@ -686,9 +699,18 @@ export class EduTrackService {
     const db = this.repo.getSnapshot();
     const enrolment = db.enrolments.find((item) => item.id === enrolmentId);
     if (!enrolment) throw new DomainError(`Unknown enrolment: ${enrolmentId}`);
-    if (enrolment.status === "in_progress") return;
-    if (!["parent_accepted", "recommended"].includes(enrolment.status)) {
+    if (enrolment.status !== "parent_accepted" && enrolment.status !== "in_progress") {
       throw new DomainError(`Enrolment cannot start from status "${enrolment.status}"`);
+    }
+    if (enrolment.status === "in_progress") {
+      const version = db.curriculumVersions.find((item) => item.id === enrolment.curriculumVersionId);
+      const templates = version
+        ? db.lessonTemplates.filter((template) => template.curriculumVersionId === version.id)
+        : [];
+      const existingOrders = new Set(
+        db.lessonSessions.filter((session) => session.enrolmentId === enrolmentId).map((session) => session.lessonOrder),
+      );
+      if (templates.length > 0 && templates.every((template) => existingOrders.has(template.order))) return;
     }
     const today = nowIso().slice(0, 10);
 
@@ -736,7 +758,7 @@ export class EduTrackService {
               }
             : item,
         ),
-        lessonSessions: [...database.lessonSessions.filter((session) => session.enrolmentId !== enrolmentId), ...newSessions],
+        lessonSessions: [...database.lessonSessions, ...newSessions],
         activityRecords: [
           {
             id: nextId("ACT"),
@@ -744,7 +766,7 @@ export class EduTrackService {
             studentId: enrolment.studentId,
             entityType: "enrolment",
             entityId: enrolmentId,
-            actorStaffId: enrolment.teacherId,
+            actorStaffId: this.actorStaffId ?? enrolment.teacherId,
             occurredAt: nowIso(),
             summary: "Curriculum delivery started",
             tone: "blue" as const,
@@ -837,7 +859,7 @@ export class EduTrackService {
               studentId: session.studentId,
               entityType: "lesson_session",
               entityId: lessonSessionId,
-              actorStaffId: enrolment?.teacherId ?? null,
+              actorStaffId: this.actorStaffId ?? enrolment?.teacherId ?? null,
               occurredAt: conductedAt,
               summary: `Lesson ${session.lessonOrder} completed · ${session.title}`,
               tone: "teal" as const,
@@ -850,7 +872,7 @@ export class EduTrackService {
                     studentId: session.studentId,
                     entityType: "lesson_session",
                     entityId: lessonSessionId,
-                    actorStaffId: enrolment?.teacherId ?? null,
+                    actorStaffId: this.actorStaffId ?? enrolment?.teacherId ?? null,
                     occurredAt: conductedAt,
                     summary: "Take-home activity issued",
                     tone: "blue" as const,
@@ -1005,7 +1027,7 @@ export class EduTrackService {
             studentId: review.studentId,
             entityType: "assessment_session",
             entityId: session.id,
-            actorStaffId: session.teacherId,
+            actorStaffId: this.actorStaffId ?? session.teacherId,
             occurredAt: completedAt,
             summary: `${review.kind === "mid_review" ? "Mid review" : "Final review"} completed · ${overall} / 100 · ${TIER_PROFILES[tier].label}`,
             tone: "teal" as const,
@@ -1077,7 +1099,7 @@ function activity(type: ActivityRecord["type"], studentId: string | null, entity
 }
 
 function canTransition(from: EnrolmentStatus, to: EnrolmentStatus): boolean {
-  if (from === "recommended") return ["parent_accepted", "enrolled", "cancelled"].includes(to);
+  if (from === "recommended") return ["parent_accepted", "cancelled"].includes(to);
   if (from === "parent_accepted") return ["enrolled", "in_progress", "cancelled"].includes(to);
   if (from === "enrolled") return ["in_progress", "cancelled"].includes(to);
   if (from === "in_progress") return ["completed", "cancelled"].includes(to);

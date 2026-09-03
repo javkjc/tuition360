@@ -1,5 +1,6 @@
 import type { Tuition360Resource } from "../app/data/api-contract";
 import type { EduTrackDatabase } from "../app/data/storage";
+import { computeOverallScore, isValidRubricThresholds, resolveTier } from "../app/lib/domain/scoring";
 
 export class InvalidDomainTransitionError extends Error {
   readonly name = "InvalidDomainTransitionError";
@@ -19,7 +20,112 @@ function existingById<T extends { readonly id: string }>(before: readonly T[], i
   return before.find((item) => item.id === id) ?? null;
 }
 
+function assertUniqueIds(database: EduTrackDatabase): void {
+  const collections = [
+    database.schools, database.staffUsers, database.students, database.guardians,
+    database.assessmentDefinitions, database.assessmentVersions, database.rubricDefinitions,
+    database.rubricVersions, database.curriculumDefinitions, database.curriculumVersions,
+    database.enrolments, database.assessmentSessions, database.reportVersions,
+  ];
+  for (const collection of collections) {
+    if (new Set(collection.map((item) => item.id)).size !== collection.length) {
+      throw new InvalidDomainTransitionError("duplicate_entity_id");
+    }
+  }
+}
+
+function validateDefinitionContent(database: EduTrackDatabase): void {
+  const assessmentDefinitions = new Set(database.assessmentDefinitions.map((item) => item.id));
+  for (const version of database.assessmentVersions) {
+    if (!assessmentDefinitions.has(version.definitionId) || !Number.isFinite(version.maxCriterionScore) || version.maxCriterionScore <= 0 || version.criteria.length === 0) {
+      throw new InvalidDomainTransitionError("assessment_definition_invalid");
+    }
+    const criterionIds = new Set(version.criteria.map((criterion) => criterion.id));
+    const weightTotal = version.criteria.reduce((total, criterion) => total + criterion.weight, 0);
+    if (criterionIds.size !== version.criteria.length || version.criteria.some((criterion) => criterion.id.trim() === "" || criterion.label.trim() === "" || !Number.isFinite(criterion.weight) || criterion.weight <= 0) || !Number.isFinite(weightTotal) || Math.abs(weightTotal - 1) > 0.000001) {
+      throw new InvalidDomainTransitionError("assessment_criteria_invalid");
+    }
+  }
+  const rubricDefinitions = new Set(database.rubricDefinitions.map((item) => item.id));
+  for (const version of database.rubricVersions) {
+    if (!rubricDefinitions.has(version.definitionId) || !isValidRubricThresholds(version.thresholds)) {
+      throw new InvalidDomainTransitionError("rubric_thresholds_invalid");
+    }
+  }
+  const curriculumDefinitions = new Set(database.curriculumDefinitions.map((item) => item.id));
+  for (const version of database.curriculumVersions) {
+    if (!curriculumDefinitions.has(version.definitionId) || !Number.isInteger(version.versionNumber) || version.versionNumber < 1) {
+      throw new InvalidDomainTransitionError("curriculum_version_invalid");
+    }
+  }
+}
+
+function validateLifecycleAndResults(database: EduTrackDatabase): void {
+  const assessmentVersions = new Map(database.assessmentVersions.map((item) => [item.id, item]));
+  const rubricVersions = new Map(database.rubricVersions.map((item) => [item.id, item]));
+  const primaryCounts = new Map<string, number>();
+  for (const link of database.studentGuardians) {
+    if (link.isPrimary) primaryCounts.set(link.studentId, (primaryCounts.get(link.studentId) ?? 0) + 1);
+  }
+  if ([...primaryCounts.values()].some((count) => count > 1)) throw new InvalidDomainTransitionError("multiple_primary_guardians");
+  for (const enrolment of database.enrolments) {
+    if (!Number.isFinite(Date.parse(enrolment.createdAt)) || (enrolment.status === "completed" && !enrolment.completedAt)) {
+      throw new InvalidDomainTransitionError("enrolment_final_state_invalid");
+    }
+  }
+  for (const session of database.assessmentSessions) {
+    const assessment = assessmentVersions.get(session.assessmentVersionId);
+    const rubric = rubricVersions.get(session.rubricVersionId);
+    if (!assessment || !rubric) throw new InvalidDomainTransitionError("assessment_version_missing");
+    const criteria = new Map(assessment.criteria.map((criterion) => [criterion.id, criterion]));
+    const resultIds = new Set<string>();
+    for (const result of session.criterionResults) {
+      const criterion = criteria.get(result.criterionId);
+      if (!criterion || resultIds.has(result.criterionId) || !Number.isFinite(result.score) || result.score < 0 || result.score > assessment.maxCriterionScore || result.label !== criterion.label || result.weight !== criterion.weight) {
+        throw new InvalidDomainTransitionError("screening_result_invalid");
+      }
+      resultIds.add(result.criterionId);
+    }
+    if (session.status !== "completed") {
+      if (session.completedAt !== null || session.overallScore !== null || session.tierResult !== null) throw new InvalidDomainTransitionError("screening_draft_state_invalid");
+      continue;
+    }
+    if (!session.completedAt || session.overallScore === null || session.tierResult === null || session.criterionResults.length !== assessment.criteria.length || !Number.isFinite(session.overallScore)) {
+      throw new InvalidDomainTransitionError("screening_final_state_invalid");
+    }
+    const expectedScore = computeOverallScore(assessment, session.criterionResults);
+    const expectedTier = resolveTier(session.overallScore, rubric);
+    if (session.overallScore !== expectedScore || expectedTier !== session.tierResult || (session.kind === "screening" && !session.recommendationCurriculumVersionId)) {
+      throw new InvalidDomainTransitionError("screening_score_state_invalid");
+    }
+  }
+}
+
+function canTransition(from: EduTrackDatabase["enrolments"][number]["status"], to: EduTrackDatabase["enrolments"][number]["status"]): boolean {
+  if (from === "recommended") return to === "parent_accepted" || to === "cancelled";
+  if (from === "parent_accepted") return to === "enrolled" || to === "in_progress" || to === "cancelled";
+  if (from === "enrolled") return to === "in_progress" || to === "cancelled";
+  if (from === "in_progress") return to === "completed" || to === "cancelled";
+  return false;
+}
+
+function validateEnrolmentTransitions(before: EduTrackDatabase, after: EduTrackDatabase): void {
+  for (const previous of before.enrolments) {
+    const next = existingById(after.enrolments, previous.id);
+    if (!next) throw new InvalidDomainTransitionError("enrolment_history_removed");
+    if (previous.studentId !== next.studentId || previous.curriculumVersionId !== next.curriculumVersionId || previous.teacherId !== next.teacherId || previous.sourceScreeningId !== next.sourceScreeningId) {
+      throw new InvalidDomainTransitionError("enrolment_identity_changed");
+    }
+    if (previous.status !== next.status && !canTransition(previous.status, next.status)) {
+      throw new InvalidDomainTransitionError("enrolment_transition_invalid");
+    }
+  }
+}
+
 function validateReferences(database: EduTrackDatabase): void {
+  assertUniqueIds(database);
+  validateDefinitionContent(database);
+  validateLifecycleAndResults(database);
   const studentIds = new Set(database.students.map((student) => student.id));
   const curriculumVersionIds = new Set(database.curriculumVersions.map((version) => version.id));
   const templateIds = new Set(database.lessonTemplates.map((template) => template.id));
@@ -32,11 +138,6 @@ function validateReferences(database: EduTrackDatabase): void {
 
   const guardianIds = new Set(database.guardians.map((guardian) => guardian.id));
   const guardianLinks = new Set<string>();
-  for (const guardian of database.guardians) {
-    if (guardian.studentId !== undefined && !studentIds.has(guardian.studentId)) {
-      throw new InvalidDomainTransitionError("guardian_student_reference");
-    }
-  }
   for (const link of database.studentGuardians) {
     const key = `${link.studentId}:${link.guardianId}`;
     if (!studentIds.has(link.studentId) || !guardianIds.has(link.guardianId) || guardianLinks.has(key)) {
@@ -50,7 +151,7 @@ function validateReferences(database: EduTrackDatabase): void {
     }
     if (enrolment.sourceScreeningId !== undefined && enrolment.sourceScreeningId !== null) {
       const source = assessmentSessions.get(enrolment.sourceScreeningId);
-      if (!source || source.kind !== "screening" || source.studentId !== enrolment.studentId || source.status !== "completed") {
+      if (!source || source.kind !== "screening" || source.studentId !== enrolment.studentId || source.status !== "completed" || source.recommendationCurriculumVersionId !== enrolment.curriculumVersionId) {
         throw new InvalidDomainTransitionError("enrolment_screening_reference");
       }
     }
@@ -93,15 +194,13 @@ function validateReferences(database: EduTrackDatabase): void {
     const report = reports.get(share.reportVersionId);
     const guardian = database.guardians.find((item) => item.id === share.guardianId);
     const linked = database.studentGuardians.some((link) => link.studentId === report?.studentId && link.guardianId === share.guardianId);
-    const legacyLinked = guardian?.studentId === report?.studentId;
-    if (!report || !guardian || (!linked && !legacyLinked)) throw new InvalidDomainTransitionError("report_share_scope");
+    if (!report || !guardian || !linked) throw new InvalidDomainTransitionError("report_share_scope");
   }
   for (const decision of database.parentDecisions) {
     const report = reports.get(decision.reportVersionId);
     const guardian = database.guardians.find((item) => item.id === decision.guardianId);
     const linked = database.studentGuardians.some((link) => link.studentId === decision.studentId && link.guardianId === decision.guardianId);
-    const legacyLinked = guardian?.studentId === decision.studentId;
-    if (!report || report.studentId !== decision.studentId || !guardian || (!linked && !legacyLinked)) {
+    if (!report || report.studentId !== decision.studentId || !guardian || !linked) {
       throw new InvalidDomainTransitionError("parent_decision_scope");
     }
   }
@@ -156,5 +255,8 @@ export function validateResourceTransition(
   resource: Tuition360Resource,
 ): void {
   validateReferences(after);
-  if (resource !== "dashboard") validateImmutableCollections(before, after);
+  if (resource !== "dashboard") {
+    validateImmutableCollections(before, after);
+    validateEnrolmentTransitions(before, after);
+  }
 }

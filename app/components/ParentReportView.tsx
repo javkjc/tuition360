@@ -25,7 +25,7 @@ export function ParentReportView({ token }: { token: string }) {
     : share ? db.guardians.find((item) => item.id === share.guardianId) : null;
   const decision = mode === "production"
     ? parentReport?.decision
-    : report ? db.parentDecisions.find((item) => item.reportVersionId === report.id) : undefined;
+    : report && share ? db.parentDecisions.find((item) => item.reportVersionId === report.id && item.guardianId === share.guardianId) : undefined;
   const recommendation = mode === "production"
     ? parentReport?.recommendation ?? null
     : report?.recommendationCurriculumDefinitionId
@@ -110,7 +110,8 @@ export function ParentReportView({ token }: { token: string }) {
         setParentReport((current) => current ? { ...current, decision: parsed } : current);
         return;
       }
-      service.recordParentDecision(report.id, choice);
+      if (!share) throw new Error("This report link is invalid or no longer active.");
+      service.recordParentDecision(report.id, choice, share.guardianId);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not record the decision");
     }
