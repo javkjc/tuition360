@@ -19,7 +19,7 @@ manage permission plus the reusable same-origin check.
 | `/api/screenings/:screeningId/complete` | none | `POST` `screenings.manage` + `enrolments.manage` (creates the recommendation row) |
 | `/api/screenings/:screeningId/decision` | none | `POST` `screenings.manage` + `enrolments.manage` |
 | `/api/lessons` | `lessons.read` | `lessons.manage` |
-| `/api/lessons/:lessonSessionId` | `lessons.read` | `POST /complete`: `lessons.manage` + `enrolments.manage` |
+| `/api/lessons/:lessonSessionId` | `lessons.read` | `PATCH` progress: `lessons.manage`; `POST /complete`: `lessons.manage` + `enrolments.manage` |
 | `/api/lessons/start` | none | `lessons.manage` + `enrolments.manage` |
 | `/api/reviews` | `reviews.read` | `reviews.manage` |
 | `/api/reports` | `reports.read` | `reports.manage`; new `current` report versions additionally require `reports.publish` |
@@ -55,6 +55,11 @@ operations, preserve existing session rows, and require application audit in
 the same batch. `assignedTeacherId`/`teacherId` is assignment data; the actor
 for audit and authorization always comes from reusable-auth and cannot be
 supplied in the request body.
+
+Lesson progress saves use `PATCH /api/lessons/:lessonSessionId` with only the
+mutable delivery fields. They do not change status or enrolment state. Lesson
+start and completion return HTTP 409 on stale resource revisions, while
+repeated idempotent commands do not create duplicate audit events.
 
 ## Application defaults
 

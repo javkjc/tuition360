@@ -153,7 +153,7 @@ function commonValues(
   return [
     entity.id,
     stringField(entity, "schoolId"),
-    stringField(entity, "studentId") ?? studentIdOverride,
+    collection === "guardians" ? null : stringField(entity, "studentId") ?? studentIdOverride,
     stringField(entity, "guardianId"),
     stringField(entity, "enrolmentId"),
     stringField(entity, "definitionId"),
@@ -352,7 +352,7 @@ const ACTIVITY_TYPES: readonly ActivityType[] = [
   "screening_updated", "screening_completed", "report_published", "report_shared",
   "parent_viewed", "parent_decision", "screening_decision", "curriculum_recommended",
   "enrolment_created", "enrolment_updated", "lesson_completed", "take_home_issued",
-  "review_completed", "curriculum_completed", "next_curriculum_recommended",
+  "review_completed", "curriculum_completed", "next_curriculum_recommended", "lesson_updated",
 ];
 
 function parseActivityRecord(row: StoredRow): ActivityRecord {
@@ -620,12 +620,41 @@ export class D1EduTrackRepository {
       const lesson = parseLessonSession(row);
       return [lesson.id, lesson] as const;
     }));
+    const mutationLessonIds = [...new Set(mutation.lessonSessions.map((lesson) => lesson.id))];
+    const storedLessonRows = mutationLessonIds.length === 0
+      ? { results: [] as StoredRow[] }
+      : await this.database
+        .prepare(`SELECT id, payload FROM tuition360_lesson_sessions WHERE id IN (${mutationLessonIds.map(() => "?").join(", ")})`)
+        .bind(...mutationLessonIds)
+        .all<StoredRow>();
+    const storedLessons = new Map(storedLessonRows.results.map((row) => {
+      const lesson = parseLessonSession(row);
+      return [lesson.id, lesson] as const;
+    }));
+    const templateIds = [...new Set(mutation.lessonSessions.map((lesson) => lesson.lessonTemplateId))];
+    const templateRows = templateIds.length === 0
+      ? { results: [] as StoredRow[] }
+      : await this.database
+        .prepare(`SELECT id, payload FROM tuition360_lesson_templates WHERE id IN (${templateIds.map(() => "?").join(", ")})`)
+        .bind(...templateIds)
+        .all<StoredRow>();
+    const templates = new Map(templateRows.results.map((row) => {
+      const template = parseLessonTemplate(row);
+      return [template.id, template] as const;
+    }));
     const changedLessons = new Map<string, LessonSession>();
     for (const lesson of mutation.lessonSessions) {
       if (lesson.enrolmentId !== enrolmentId || lesson.studentId !== currentEnrolment.studentId) {
         throw new InvalidDomainTransitionError("lesson_reference");
       }
+      const template = templates.get(lesson.lessonTemplateId);
+      if (!template || template.curriculumVersionId !== currentEnrolment.curriculumVersionId || template.order !== lesson.lessonOrder) {
+        throw new InvalidDomainTransitionError("lesson_template_reference");
+      }
       const current = currentLessons.get(lesson.id);
+      if (!current && storedLessons.has(lesson.id)) {
+        throw new InvalidDomainTransitionError("lesson_reference");
+      }
       if (current && (current.enrolmentId !== lesson.enrolmentId
         || current.studentId !== lesson.studentId
         || current.lessonTemplateId !== lesson.lessonTemplateId

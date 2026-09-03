@@ -1,0 +1,130 @@
+     1	import assert from "node:assert/strict";
+     2	import test from "node:test";
+     3	
+     4	async function render(path = "/", requestHeaders = {}) {
+     5	  const workerUrl = new URL("../dist/server/index.js", import.meta.url);
+     6	  workerUrl.searchParams.set("test", `${process.pid}-${Date.now()}`);
+     7	  const { default: worker } = await import(workerUrl.href);
+     8	
+     9	  return worker.fetch(
+    10	    new Request(new URL(path, "http://localhost"), { headers: { accept: "text/html", ...requestHeaders } }),
+    11	    {
+    12	      ASSETS: { fetch: async () => new Response("Not found", { status: 404 }) },
+    13	      waitUntil() {},
+    14	      passThroughOnException() {},
+    15	    },
+    16	  );
+    17	}
+    18	
+    19	async function renderWorkspace(path) {
+    20	  return render(path);
+    21	}
+    22	
+    23	test("the workspace root forwards to the dashboard route", async () => {
+    24	  const response = await render("/");
+    25	  assert.ok(
+    26	    [301, 302, 303, 307, 308].includes(response.status),
+    27	    `expected a redirect status, received ${response.status}`,
+    28	  );
+    29	});
+    30	
+    31	test("dashboard renders derived workspace figures from seed records", async () => {
+    32	  const response = await renderWorkspace("/dashboard");
+    33	  assert.equal(response.status, 200);
+    34	  const html = await response.text();
+    35	  assert.match(html, /<title>Tuition360 · Student journey operations<\/title>/i);
+    36	  assert.match(html, /Welcome back, Demo Administrator/);
+    37	  assert.match(html, /Portfolio Demo — synthetic data/);
+    38	  assert.match(html, /Reset demo data/);
+    39	  assert.match(html, /Total students/);
+    40	  assert.match(html, /aria-label="Total students: 4\./);
+    41	  assert.match(html, /GMT[+]8 Singapore/);
+    42	  assert.match(html, /Ready to continue/);
+    43	  assert.match(html, /Student (<!-- -->)?J/);
+    44	  assert.match(html, /class="breadcrumb"[^>]*aria-label="Breadcrumb"/);
+    45	  assert.match(html, /class="breadcrumb"[\s\S]*?href="\/dashboard"[\s\S]*?Workspace/);
+    46	  assert.match(html, /aria-current="page">Dashboard/);
+    47	  assert.doesNotMatch(html, /Your site is taking shape|codex-preview|Building your site/i);
+    48	  assert.match(html, /href="\/students"/);
+    49	  assert.match(html, /Parent preview/);
+    50	});
+    51	
+    52	test("student list and student 360 render from relational records", async () => {
+    53	  const students = await renderWorkspace("/students");
+    54	  assert.equal(students.status, 200);
+    55	  const studentsHtml = await students.text();
+    56	  assert.match(studentsHtml, /Students and current curriculum progress/);
+    57	  assert.match(studentsHtml, /STU-0001/);
+    58	
+    59	  const detail = await renderWorkspace("/students/STU-0001");
+    60	  assert.equal(detail.status, 200);
+    61	  const detailHtml = await detail.text();
+    62	  assert.match(detailHtml, /Student J/);
+    63	  assert.match(detailHtml, /Foundation Development Programme/);
+    64	  assert.match(detailHtml, /class="breadcrumb"[\s\S]*?href="\/dashboard"[\s\S]*?Workspace[\s\S]*?href="\/students"[\s\S]*?Students/);
+    65	  assert.match(detailHtml, /aria-current="page">Student (<!-- -->)?J/);
+    66	});
+    67	
+    68	test("unknown identifiers produce explicit not-found states — never another record", async () => {
+    69	  const unknownStudent = await renderWorkspace("/students/STU-9999");
+    70	  assert.equal(unknownStudent.status, 200);
+    71	  const unknownHtml = await unknownStudent.text();
+    72	  assert.match(unknownHtml, /Student not found/);
+    73	  assert.doesNotMatch(unknownHtml, /Student M/);
+    74	  assert.doesNotMatch(unknownHtml, /Student J/);
+    75	});
+    76	
+    77	test("deep-linked lesson sessions render for their owning enrolment", async () => {
+    78	  const lesson = await renderWorkspace("/students/STU-0001/enrolments/ENR-j-2/lessons/ENR-j-2-LES-07");
+    79	  assert.equal(lesson.status, 200);
+    80	  const lessonHtml = await lesson.text();
+    81	  assert.match(lessonHtml, /Lesson 7/);
+    82	  assert.match(lessonHtml, /Planned/);
+    83	});
+    84	
+    85	test("a lesson requested under the wrong student is rejected, not substituted", async () => {
+    86	  const wrong = await renderWorkspace("/students/STU-0002/enrolments/ENR-j-2/lessons/ENR-j-2-LES-07");
+    87	  assert.equal(wrong.status, 200);
+    88	  const html = await wrong.text();
+    89	  assert.match(html, /Lesson not found/);
+    90	  assert.doesNotMatch(html, /Sentence Development/);
+    91	});
+    92	
+    93	test("enrolment pages render curriculum history with lessons and reviews", async () => {
+    94	  const enrolment = await renderWorkspace("/students/STU-0001/enrolments/ENR-j-1");
+    95	  assert.equal(enrolment.status, 200);
+    96	  const html = await enrolment.text();
+    97	  assert.match(html, /Foundation Communication Programme/);
+    98	  assert.match(html, /completed/);
+    99	});
+   100	
+   101	test("detail routes expose contextual breadcrumbs and deterministic parent links", async () => {
+   102	  const cases = [
+   103	    ["/students/STU-0001", "/students", "Back to students"],
+   104	    ["/students/STU-0001/screenings/SES-j-screening", "/students/STU-0001", "Back to student"],
+   105	    ["/students/STU-0001/enrolments/ENR-j-2", "/students/STU-0001", "Back to student"],
+   106	    ["/students/STU-0001/enrolments/ENR-j-2/lessons/ENR-j-2-LES-07", "/students/STU-0001/enrolments/ENR-j-2", "Back to curriculum"],
+   107	    ["/students/STU-0001/reviews/REV-j-e1-mid", "/students/STU-0001", "Back to student"],
+   108	    ["/reports/RPV-j-scr-v1", "/reports", "Back to reports"],
+   109	    ["/curriculum/CUR-fdp-b", "/curriculum", "Back to curriculum"],
+   110	  ];
+   111	
+   112	  for (const [path, backHref, backLabel] of cases) {
+   113	    const response = await renderWorkspace(path);
+   114	    assert.equal(response.status, 200, `${path} failed`);
+   115	    const html = await response.text();
+   116	    assert.match(html, /aria-label="Breadcrumb"/i, `${path} has no breadcrumb`);
+   117	    assert.match(html, new RegExp(`href="${backHref.replaceAll("/", "\\/")}"`), `${path} has no parent link`);
+   118	    assert.match(html, new RegExp(backLabel), `${path} has no contextual back action`);
+   119	  }
+   120	});
+   121	
+   122	test("report routes render frozen report versions and reject unknown ids", async () => {
+   123	  const report = await renderWorkspace("/reports/RPV-j-scr-v1");
+   124	  assert.equal(report.status, 200);
+   125	  const reportHtml = await report.text();
+   126	  assert.match(reportHtml, /Screening Evaluation/);
+   127	  assert.match(reportHtml, /Student J/);
+   128	
+   129	  const missing = await renderWorkspace("/reports/RPV-nope");
+   130	  assert.equal(missing.status, 200);

@@ -33,6 +33,12 @@ export interface LessonCompletionInput {
   issueTakeHome: boolean;
 }
 
+export interface LessonProgressInput {
+  activitiesConducted: string[];
+  teacherObservations: string;
+  resultSummary?: string | null;
+}
+
 export interface CreateStudentInput {
   name: string;
   dateOfBirth: string;
@@ -787,6 +793,7 @@ export class EduTrackService {
     const session = db.lessonSessions.find((item) => item.id === lessonSessionId);
     if (!session) throw new DomainError(`Unknown lesson session: ${lessonSessionId}`);
     if (session.status === "completed") return; // idempotent
+    assertOpenLessonContext(db, session);
 
     const conductedAt = nowIso();
     this.repo.mutate((database) => {
@@ -885,6 +892,32 @@ export class EduTrackService {
       }
       return nextDb;
     });
+  }
+
+  saveLessonProgress(lessonSessionId: string, input: LessonProgressInput): LessonSession {
+    const database = this.repo.getSnapshot();
+    const session = database.lessonSessions.find((item) => item.id === lessonSessionId);
+    if (!session) throw new DomainError(`Unknown lesson session: ${lessonSessionId}`);
+    if (session.status === "completed") throw new DomainError("Completed lesson history cannot be edited");
+    assertOpenLessonContext(database, session);
+
+    const updated: LessonSession = {
+      ...session,
+      activitiesConducted: [...input.activitiesConducted],
+      teacherObservations: input.teacherObservations,
+      resultSummary: input.resultSummary === undefined ? session.resultSummary : input.resultSummary,
+    };
+    if (JSON.stringify(updated) === JSON.stringify(session)) return session;
+
+    this.repo.mutate((current) => ({
+      ...current,
+      lessonSessions: current.lessonSessions.map((item) => item.id === lessonSessionId ? updated : item),
+      activityRecords: [
+        activity("lesson_updated", session.studentId, "lesson_session", lessonSessionId, this.actorStaffId ?? null, "Lesson progress saved", "blue"),
+        ...current.activityRecords,
+      ],
+    }));
+    return updated;
   }
 
   // ---------------------------------------------------------------------
@@ -1104,4 +1137,15 @@ function canTransition(from: EnrolmentStatus, to: EnrolmentStatus): boolean {
   if (from === "enrolled") return ["in_progress", "cancelled"].includes(to);
   if (from === "in_progress") return ["completed", "cancelled"].includes(to);
   return false;
+}
+
+function assertOpenLessonContext(database: EduTrackDatabase, session: LessonSession): void {
+  const enrolment = database.enrolments.find((item) => item.id === session.enrolmentId);
+  const template = database.lessonTemplates.find((item) => item.id === session.lessonTemplateId);
+  if (!enrolment || enrolment.studentId !== session.studentId) throw new DomainError("Lesson is not attached to this student enrolment");
+  if (!template || template.curriculumVersionId !== enrolment.curriculumVersionId || template.order !== session.lessonOrder) {
+    throw new DomainError("Lesson template does not belong to the enrolment curriculum version");
+  }
+  if (enrolment.status !== "in_progress") throw new DomainError("Lesson delivery is not open for this enrolment");
+  if (session.status !== "current") throw new DomainError("Only the current lesson can be edited or completed");
 }

@@ -107,6 +107,14 @@ a synchronized SQL projection. Demo and production parent decisions use the
 exact share-bound guardian and emit an atomic application audit event in
 production.
 
+T3 adds the Lesson Delivery flow on that foundation: staff can open the pinned
+enrolment lessons, save typed progress, complete the current lesson, and
+continue to the next session. Lesson templates are immutable version-bound
+reference content; delivery sessions preserve their enrolment, student,
+template, planned-activity snapshot, final record, and audit history. Production
+uses targeted D1 Lesson commands with `lessons.read`/`lessons.manage`; the demo
+uses the same lifecycle rules. Take-home Support is intentionally not included.
+
 See docs/AUTH_INTEGRATION.md and docs/API_PERMISSIONS.md for the integration
 boundary and route matrix. The application manifest does not change
 SUPER_ADMIN semantics.

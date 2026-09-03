@@ -4,6 +4,7 @@ import { buildSeedDatabase } from "../app/data/seed.ts";
 import { MemoryStorageAdapter } from "../app/data/storage.ts";
 import { EduTrackRepository } from "../app/data/repository.ts";
 import { DomainError, EduTrackService } from "../app/services/edu-track-service.ts";
+import { validateResourceTransition } from "../worker/domain-validation.ts";
 
 function makeRuntime() {
   const repo = new EduTrackRepository(new MemoryStorageAdapter(buildSeedDatabase()));
@@ -96,4 +97,64 @@ test("two screenings recommending the same curriculum remain independent", () =>
 test("recommended enrolments cannot bypass parent acceptance", () => {
   const { service } = makeRuntime();
   assert.throws(() => service.startEnrolment("ENR-m-1"), DomainError);
+});
+
+test("lesson progress saves without completing the current session", () => {
+  const { repo, service } = makeRuntime();
+  const lesson = repo.getSnapshot().lessonSessions.find((session) => session.id === "ENR-j-2-LES-07");
+  const beforeActivities = [...lesson.activitiesConducted];
+
+  service.saveLessonProgress(lesson.id, {
+    activitiesConducted: ["Warm-up recognition drill"],
+    teacherObservations: "Needed one prompt.",
+    resultSummary: "In progress",
+  });
+
+  const saved = repo.getSnapshot().lessonSessions.find((session) => session.id === lesson.id);
+  assert.equal(saved.status, "current");
+  assert.equal(saved.conductedAt, null);
+  assert.deepEqual(saved.activitiesConducted, ["Warm-up recognition drill"]);
+  assert.equal(saved.teacherObservations, "Needed one prompt.");
+  assert.equal(saved.resultSummary, "In progress");
+  assert.notDeepEqual(saved.activitiesConducted, beforeActivities);
+});
+
+test("completed lesson history rejects progress edits", () => {
+  const { repo, service } = makeRuntime();
+  const lesson = repo.getSnapshot().lessonSessions.find((session) => session.id === "ENR-j-2-LES-01");
+  const before = structuredClone(lesson);
+
+  assert.throws(() => service.saveLessonProgress(lesson.id, {
+    activitiesConducted: ["Attempted overwrite"],
+    teacherObservations: "Attempted overwrite",
+    resultSummary: "Attempted overwrite",
+  }), DomainError);
+  assert.deepEqual(repo.getSnapshot().lessonSessions.find((session) => session.id === lesson.id), before);
+});
+
+test("lesson delivery rejects a template from another curriculum version", () => {
+  const { repo, service } = makeRuntime();
+  const lesson = repo.getSnapshot().lessonSessions.find((session) => session.id === "ENR-j-2-LES-07");
+  const foreignTemplate = repo.getSnapshot().lessonTemplates.find((template) => template.curriculumVersionId === "CV-fcp-a-v3");
+  repo.mutate((database) => ({
+    ...database,
+    lessonSessions: database.lessonSessions.map((session) => session.id === lesson.id ? { ...session, lessonTemplateId: foreignTemplate.id } : session),
+  }));
+
+  assert.throws(() => service.saveLessonProgress(lesson.id, {
+    activitiesConducted: ["Should not save"],
+    teacherObservations: "Should not save",
+  }), /curriculum version/);
+});
+
+test("lesson templates remain immutable so historical reference content cannot drift", () => {
+  const repo = new EduTrackRepository(new MemoryStorageAdapter(buildSeedDatabase()));
+  const before = repo.getSnapshot();
+  const changed = {
+    ...before,
+    lessonTemplates: before.lessonTemplates.map((template) => template.id === "CV-fdp-b-v2-TPL-07"
+      ? { ...template, overview: "Changed after delivery" }
+      : template),
+  };
+  assert.throws(() => validateResourceTransition(before, changed, "curricula"), /Invalid Tuition360 domain transition/);
 });

@@ -158,3 +158,62 @@ test("production remote storage uses typed Lesson commands without replacing his
     globalThis.fetch = nativeFetch;
   }
 });
+
+test("production remote storage saves Lesson progress through the typed PATCH command", async () => {
+  const nativeRequest = globalThis.Request;
+  const nativeFetch = globalThis.fetch;
+  const serverRepository = new EduTrackRepository(new MemoryStorageAdapter(buildSeedDatabase()));
+  const serverService = new EduTrackService(serverRepository, "STF-lim");
+  const calls = [];
+
+  globalThis.Request = class RelativeRequest extends nativeRequest {
+    constructor(input, init) {
+      super(typeof input === "string" && input.startsWith("/") ? `https://tuition.example.invalid${input}` : input, init);
+    }
+  };
+  globalThis.fetch = async (input) => {
+    const request = input instanceof globalThis.Request ? input : new globalThis.Request(input);
+    const path = new URL(request.url).pathname;
+    const body = await request.clone().json();
+    calls.push(path);
+    const lessonMatch = path.match(/^\/api\/lessons\/([^/]+)$/);
+    if (lessonMatch && request.method === "PATCH") {
+      assert.deepEqual(body.expectedRevisions, { lessons: 0, enrolments: 0 });
+      serverService.saveLessonProgress(lessonMatch[1], body.lesson);
+      const serverState = serverRepository.getSnapshot();
+      return Response.json({
+        responses: [{
+          resource: "lessons",
+          revision: 1,
+          patch: {
+            lessonSessions: serverState.lessonSessions.filter((session) => session.enrolmentId === "ENR-j-2"),
+            activityRecords: serverState.activityRecords.filter((record) => record.entityId === lessonMatch[1]),
+          },
+        }],
+      });
+    }
+    return new Response("Not found", { status: 404 });
+  };
+
+  try {
+    const remote = new RemoteStorageAdapter(new MemoryStorageAdapter(buildSeedDatabase()));
+    const repository = new EduTrackRepository(remote);
+    const service = new EduTrackService(repository);
+    const lesson = repository.getSnapshot().lessonSessions.find((session) => session.id === "ENR-j-2-LES-07");
+    assert.ok(lesson);
+    service.saveLessonProgress(lesson.id, {
+      activitiesConducted: ["Guided practice"],
+      teacherObservations: "Progress saved remotely.",
+      resultSummary: "On track",
+    });
+    for (let attempt = 0; attempt < 50 && calls.length < 1; attempt += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(remote.getLastError(), null);
+    assert.deepEqual(calls, [`/api/lessons/${lesson.id}`]);
+    assert.equal(serverRepository.getSnapshot().lessonSessions.find((item) => item.id === lesson.id)?.status, "current");
+    assert.equal(serverRepository.getSnapshot().lessonSessions.find((item) => item.id === lesson.id)?.teacherObservations, "Progress saved remotely.");
+    assert.equal(repository.getSnapshot().lessonSessions.find((item) => item.id === lesson.id)?.status, "current");
+  } finally {
+    globalThis.Request = nativeRequest;
+    globalThis.fetch = nativeFetch;
+  }
+});

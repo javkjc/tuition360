@@ -1,0 +1,25 @@
+surface=browser production Student360 tabs at 375x800
+invocation=open /students/STU-0001; click tab Curriculum; inspect selected tab and content
+✓ Done
+✓ Done
+"{\"selected\":[\"Curriculum\"],\"panels\":[\"Curriculum history\"],\"startDelivery\":[]}"
+- link "Skip to main content" [ref=e1]
+- button "Open navigation" [expanded=false, ref=e4]
+- navigation "Breadcrumb" [ref=e5]
+  - link "Workspace" [ref=e19]
+  - link "Students" [ref=e20]
+- button "Reset demo data" [ref=e6]
+- navigation "Breadcrumb" [ref=e2]
+  - link "Students" [ref=e18]
+- link "Back to students" [ref=e3]
+- heading "Jules Arden" [level=1, ref=e7]
+- link "Open parent preview" [ref=e8]
+- link "Continue lesson" [ref=e9]
+- tab "Overview" [ref=e10]
+- tab "Journey" [ref=e11]
+- tab "Assessments" [ref=e12]
+- tab "Curriculum" [selected, ref=e13]
+- tab "Reviews" [ref=e14]
+- tab "Reports" [ref=e15]
+- tab "Activity" [ref=e16]
+- heading "Curriculum history" [level=2, ref=e17]

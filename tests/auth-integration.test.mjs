@@ -80,3 +80,15 @@ test("SUPER_ADMIN remains module-owned and can resolve an application permission
   );
   assert.equal(result instanceof Response, false);
 });
+
+test("lesson read and manage permissions are enforced by the reusable auth boundary", async () => {
+  const { privateKey, publicKey } = await generateKeyPair("RS256");
+  const token = await createIdentityToken(privateKey, "teacher@example.invalid");
+  const environment = { DB: createAuthDatabase("ACTIVE", ["lessons.read", "lessons.manage"], "TEACHER"), CLOUDFLARE_ACCESS_TEAM_DOMAIN: "access.example.invalid", CLOUDFLARE_ACCESS_AUD: "tuition360-test-audience" };
+  const read = await authorizeTuition360Request(new Request("https://tuition.example.invalid/api/lessons", { headers: { "Cf-Access-Jwt-Assertion": token } }), environment, "lessons.read", { keySet: async () => publicKey });
+  const manage = await authorizeTuition360Request(new Request("https://tuition.example.invalid/api/lessons/lesson", { method: "PATCH", headers: { "Cf-Access-Jwt-Assertion": token, Origin: "https://tuition.example.invalid" } }), environment, "lessons.manage", { keySet: async () => publicKey, mutation: true });
+  assert.equal(read instanceof Response, false);
+  assert.equal(manage instanceof Response, false);
+  const denied = await authorizeTuition360Request(new Request("https://tuition.example.invalid/api/lessons/lesson", { headers: { "Cf-Access-Jwt-Assertion": token } }), { ...environment, DB: createAuthDatabase("ACTIVE", ["lessons.read"], "TEACHER") }, "lessons.manage", { keySet: async () => publicKey });
+  assert.deepEqual(await denied.json(), { error: "permission_denied" });
+});

@@ -1,0 +1,25 @@
+surface=browser production Student360 Curriculum tab with parent_accepted enrolment (STU-0004) at 375x800
+invocation=open /students/STU-0004; click tab Curriculum; inspect Start delivery affordance
+✓ Done
+✓ Done
+"{\"selected\":[\"Curriculum\"],\"startDelivery\":[\"Start delivery →\",\"Start delivery\"],\"curriculum\":true}"
+- link "Skip to main content" [ref=e1]
+- button "Open navigation" [expanded=false, ref=e4]
+- navigation "Breadcrumb" [ref=e5]
+  - link "Workspace" [ref=e19]
+  - link "Students" [ref=e20]
+- button "Reset demo data" [ref=e6]
+- navigation "Breadcrumb" [ref=e2]
+  - link "Students" [ref=e18]
+- link "Back to students" [ref=e3]
+- heading "Kai Mercer" [level=1, ref=e7]
+- button "Start delivery" [ref=e8]
+- tab "Overview" [ref=e9]
+- tab "Journey" [ref=e10]
+- tab "Assessments" [ref=e11]
+- tab "Curriculum" [selected, ref=e12]
+- tab "Reviews" [ref=e13]
+- tab "Reports" [ref=e14]
+- tab "Activity" [ref=e15]
+- heading "Curriculum history" [level=2, ref=e16]
+- button "Start delivery" [ref=e17]

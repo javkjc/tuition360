@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 import { enrolmentDetail, findStudent, staffName } from "../data/selectors";
-import { useEduTrackDatabase } from "../hooks/edu-track";
+import { useEduTrackDatabase, useEduTrackService, useTuition360Permission } from "../hooks/edu-track";
 import { ContextualNavigation, PageHeader } from "./AppShell";
 import { NotFoundView } from "./not-found-view";
-import { Icon, Panel, ProgressBar, StatusPill } from "./ui";
+import { Button, Icon, Panel, ProgressBar, StatusPill } from "./ui";
 import { EnrolmentStatusEditor } from "./T1Management";
 
 const STATUS_TONES = {
@@ -19,6 +20,10 @@ const STATUS_TONES = {
 
 export function EnrolmentDetailView({ studentId, enrolmentId }: { studentId: string; enrolmentId: string }) {
   const db = useEduTrackDatabase();
+  const service = useEduTrackService();
+  const canManageEnrolments = useTuition360Permission("enrolments.manage");
+  const canManageLessons = useTuition360Permission("lessons.manage");
+  const [lessonError, setLessonError] = useState<string | null>(null);
   const student = findStudent(db, studentId);
   const enrolment = db.enrolments.find((item) => item.id === enrolmentId);
   if (!student || !enrolment || enrolment.studentId !== studentId) {
@@ -35,6 +40,15 @@ export function EnrolmentDetailView({ studentId, enrolmentId }: { studentId: str
   const statusTone =
     STATUS_TONES[detail.enrolment.status as keyof typeof STATUS_TONES] ?? "neutral";
   const completedLessons = detail.lessons.filter((lesson) => lesson.status === "completed");
+  const currentLesson = detail.lessons.find((lesson) => lesson.status === "current") ?? null;
+  const startDelivery = () => {
+    setLessonError(null);
+    try {
+      service.startEnrolment(enrolmentId);
+    } catch (cause) {
+      setLessonError(cause instanceof Error ? cause.message : "Lesson delivery could not be started");
+    }
+  };
 
   return (
     <div className="page-stack">
@@ -81,7 +95,7 @@ export function EnrolmentDetailView({ studentId, enrolmentId }: { studentId: str
       <Panel title="Operational details" eyebrow="Manage enrolment">
         <EnrolmentStatusEditor enrolmentId={detail.enrolment.id} initialStatus={detail.enrolment.status} startDate={detail.enrolment.startDate} expectedCompletionDate={detail.enrolment.expectedCompletionDate} />
       </Panel>
-      <Panel title="Lessons" eyebrow={`${detail.lessons.length} sessions`}>
+      <Panel title="Lessons" eyebrow={`${detail.lessons.length} sessions`} action={canManageEnrolments && canManageLessons && detail.enrolment.status === "parent_accepted" ? <Button variant="primary" size="compact" onClick={startDelivery}>Start delivery <Icon glyph="→" /></Button> : detail.enrolment.status === "in_progress" && currentLesson ? <Link href={`/students/${studentId}/enrolments/${enrolmentId}/lessons/${currentLesson.id}`} className="button button-ghost button-compact">Continue lesson <Icon glyph="→" /></Link> : undefined}>
         <ProgressBar
           value={detail.progressPercent}
           label={`${completedLessons.length} of ${detail.lessons.length} lessons`}
@@ -115,6 +129,7 @@ export function EnrolmentDetailView({ studentId, enrolmentId }: { studentId: str
             <p className="table-secondary">No lesson sessions recorded yet.</p>
           ) : null}
         </div>
+        {lessonError ? <p className="form-error" role="alert">{lessonError}</p> : null}
       </Panel>
       <Panel title="Reviews" eyebrow="Review points">
         <div className="review-summary-grid">

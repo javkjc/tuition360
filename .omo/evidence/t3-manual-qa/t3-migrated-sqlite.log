@@ -1,0 +1,13 @@
+Command:
+rtk node --experimental-transform-types --loader ./tests/typescript-module-loader.mjs --test tests/t2-integrity-sqlite.test.mjs
+
+Result: exit_code=0; tests=19; pass=19; fail=0; skipped=0; todo=0.
+
+Key passing scenarios:
+* 0006 establishes constrained Lesson templates, sessions, and review rows
+* targeted production Lesson persistence preserves history and makes start/complete retries idempotent
+* targeted production Lesson progress persists its audit activity and remains readable
+* real Lesson persistence rejects stale revisions and cross-enrolment session swaps
+* D1 batch rollback leaves business data and revision unchanged when audit fails
+
+The file contained exactly 19 test declarations (tests/t2-integrity-sqlite.test.mjs:97-532); all 19 executed and passed.

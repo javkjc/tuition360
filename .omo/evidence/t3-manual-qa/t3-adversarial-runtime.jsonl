@@ -1,0 +1,10 @@
+Command:
+rtk node --experimental-transform-types --loader ./tests/typescript-module-loader.mjs --input-type=module - <<'NODE' ... NODE
+
+Driver surface: service-level in-memory runtime plus migrated SQLite/D1 adapter setup; no files or tests were created.
+
+Observed output:
+{"scenario":"partial_current_row_missing","sessionCount":12,"currentOrders":[],"completedOrders":[1,2,3,4,5,6],"missingOrders":[]}
+{"scenario":"final_lesson_and_complete_idempotence","enrolment":"completed","completedCount":16,"currentCount":0,"activityCount":16,"lastConductedAt":"2026-09-03T16:47:08.846Z","repeatSnapshotUnchanged":true}
+
+The partial-initialization case is a failure: rows were repaired, but no current lesson was established, blocking resume. The 16-lesson completion mechanics and repeat no-op were otherwise observed as expected.

@@ -1,0 +1,19 @@
+surface=HTTP localhost:3001 production route responses
+invocation=curl -i http://localhost:3001/students/STU-0001/enrolments/ENR-j-2/lessons/ENR-j-2-LES-07
+HTTP/1.1 200 OK
+content-type: text/html; charset=utf-8
+link: </_next/static/_vinext_fonts/geist-8ac0455e797f/geist-98bbbccb.woff2>; rel=preload; as=font; type=font/woff2; crossorigin, </_next/static/_vinext_fonts/geist-mono-00e989178794/geist-mono-013b2f2f.woff2>; rel=preload; as=font; type=font/woff2; crossorigin
+vary: RSC, Next-Router-State-Tree, Next-Router-Prefetch, Next-Router-Segment-Prefetch, Next-Url, X-Vinext-Interception-Context, X-Vinext-Interception-Id, X-Vinext-Mounted-Slots, X-V... (25074 bytes total)
+[full output: ~/Library/Application Support/rtk/tee/1788452490_curl.log]
+invocation=curl -i http://localhost:3001/students/STU-0001/enrolments/ENR-j-2/lessons/ENR-j-2-LES-01
+HTTP/1.1 200 OK
+content-type: text/html; charset=utf-8
+link: </_next/static/_vinext_fonts/geist-8ac0455e797f/geist-98bbbccb.woff2>; rel=preload; as=font; type=font/woff2; crossorigin, </_next/static/_vinext_fonts/geist-mono-00e989178794/geist-mono-013b2f2f.woff2>; rel=preload; as=font; type=font/woff2; crossorigin
+vary: RSC, Next-Router-State-Tree, Next-Router-Prefetch, Next-Router-Segment-Prefetch, Next-Url, X-Vinext-Interception-Context, X-Vinext-Interception-Id, X-Vinext-Mounted-Slots, X-V... (25194 bytes total)
+[full output: ~/Library/Application Support/rtk/tee/1788452490_curl.log]
+invocation=curl -i http://localhost:3001/students/STU-0001/enrolments/ENR-j-2/lessons/ENR-j-2-LES-07 (wrong student route)
+HTTP/1.1 200 OK
+content-type: text/html; charset=utf-8
+link: </_next/static/_vinext_fonts/geist-8ac0455e797f/geist-98bbbccb.woff2>; rel=preload; as=font; type=font/woff2; crossorigin, </_next/static/_vinext_fonts/geist-mono-00e989178794/geist-mono-013b2f2f.woff2>; rel=preload; as=font; type=font/woff2; crossorigin
+vary: RSC, Next-Router-State-Tree, Next-Router-Prefetch, Next-Router-Segment-Prefetch, Next-Url, X-Vinext-Interception-Context, X-Vinext-Interception-Id, X-Vinext-Mounted-Slots, X-V... (20780 bytes total)
+[full output: ~/Library/Application Support/rtk/tee/1788452491_curl.log]

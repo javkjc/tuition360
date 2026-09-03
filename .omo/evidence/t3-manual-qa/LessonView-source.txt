@@ -1,0 +1,214 @@
+     1	"use client";
+     2	
+     3	import Link from "next/link";
+     4	import { useState } from "react";
+     5	import type { LessonCompletionInput, LessonProgressInput } from "../services/edu-track-service";
+     6	import type { LessonSessionStatus } from "../lib/domain/types";
+     7	import { useEduTrackDatabase, useEduTrackService, useTuition360Permission } from "../hooks/edu-track";
+     8	import { ContextualNavigation, PageHeader } from "./AppShell";
+     9	import { NotFoundView } from "./not-found-view";
+    10	import { Button, Icon, Panel, StatusPill } from "./ui";
+    11	
+    12	export function LessonSessionView({ studentId, enrolmentId, lessonSessionId }: { studentId: string; enrolmentId: string; lessonSessionId: string }) {
+    13	  const db = useEduTrackDatabase();
+    14	  const service = useEduTrackService();
+    15	  const canManageLessons = useTuition360Permission("lessons.manage");
+    16	  const [error, setError] = useState<string | null>(null);
+    17	
+    18	  const session = db.lessonSessions.find((item) => item.id === lessonSessionId);
+    19	  if (!session || session.enrolmentId !== enrolmentId || session.studentId !== studentId) {
+    20	    return <NotFoundView title="Lesson not found" description={`No lesson ${lessonSessionId} exists for this student and enrolment.`} backHref={`/students/${studentId}`} backLabel="Back to student" />;
+    21	  }
+    22	  const template = db.lessonTemplates.find((item) => item.id === session.lessonTemplateId) ?? null;
+    23	  const enrolment = db.enrolments.find((item) => item.id === enrolmentId) ?? null;
+    24	  const version = db.curriculumVersions.find(
+    25	    (item) => item.id === enrolment?.curriculumVersionId,
+    26	  );
+    27	  const definition = version
+    28	    ? db.curriculumDefinitions.find((item) => item.id === version.definitionId)
+    29	    : undefined;
+    30	  const isTemplateBoundToEnrolment = Boolean(enrolment && template && template.curriculumVersionId === enrolment.curriculumVersionId && template.order === session.lessonOrder);
+    31	  const canEdit = canManageLessons && isTemplateBoundToEnrolment && enrolment?.status === "in_progress" && session.status === "current";
+    32	  const nextLesson = db.lessonSessions.find((item) => item.enrolmentId === enrolmentId && item.status === "current" && item.id !== session.id) ?? null;
+    33	  const completedCount = db.lessonSessions.filter((item) => item.enrolmentId === enrolmentId && item.status === "completed").length;
+    34	  return (
+    35	    <LessonSessionBody
+    36	      key={session.id}
+    37	      initial={db.students.find((item) => item.id === studentId)?.initial ?? "?"}
+    38	      programmeName={definition?.name ?? "Curriculum"}
+    39	      programmeCode={definition?.code ?? ""}
+    40	      studentId={studentId}
+    41	      versionNumber={version?.versionNumber ?? null}
+    42	      totalLessons={db.lessonSessions.filter((item) => item.enrolmentId === enrolmentId).length}
+    43	      completedCount={completedCount}
+    44	      title={session.title}
+    45	      lessonOrder={session.lessonOrder}
+    46	      status={session.status}
+    47	      objectives={template?.objectives ?? []}
+    48	      overview={template?.overview ?? null}
+    49	      plannedActivitiesSnapshot={session.plannedActivitiesSnapshot}
+    50	      activitiesConductedInitial={session.activitiesConducted}
+    51	      observationsInitial={session.teacherObservations}
+    52	      resultSummary={session.resultSummary}
+    53	      canEdit={canEdit}
+    54	      nextLessonHref={nextLesson ? `/students/${studentId}/enrolments/${enrolmentId}/lessons/${nextLesson.id}` : null}
+    55	      backHref={`/students/${studentId}/enrolments/${enrolmentId}`}
+    56	      onSave={(input) => {
+    57	        setError(null);
+    58	        try {
+    59	          service.saveLessonProgress(lessonSessionId, input);
+    60	          return true;
+    61	        } catch (cause) {
+    62	          setError(cause instanceof Error ? cause.message : "Could not save lesson progress");
+    63	          return false;
+    64	        }
+    65	      }}
+    66	      onComplete={(input) => {
+    67	        setError(null);
+    68	        try {
+    69	          service.completeLesson(lessonSessionId, input);
+    70	          return true;
+    71	        } catch (cause) {
+    72	          setError(cause instanceof Error ? cause.message : "Could not complete the lesson");
+    73	          return false;
+    74	        }
+    75	      }}
+    76	      error={error}
+    77	    />
+    78	  );
+    79	}
+    80	
+    81	function LessonSessionBody({
+    82	  initial,
+    83	  programmeName,
+    84	  programmeCode,
+    85	  studentId,
+    86	  versionNumber,
+    87	  totalLessons,
+    88	  title,
+    89	  lessonOrder,
+    90	  status,
+    91	  completedCount,
+    92	  objectives,
+    93	  overview,
+    94	  plannedActivitiesSnapshot,
+    95	  activitiesConductedInitial,
+    96	  observationsInitial,
+    97	  resultSummary,
+    98	  canEdit,
+    99	  nextLessonHref,
+   100	  backHref,
+   101	  onSave,
+   102	  onComplete,
+   103	  error,
+   104	}: {
+   105	  initial: string;
+   106	  programmeName: string;
+   107	  programmeCode: string;
+   108	  studentId: string;
+   109	  versionNumber: number | null;
+   110	  totalLessons: number;
+   111	  title: string;
+   112	  lessonOrder: number;
+   113	  status: LessonSessionStatus;
+   114	  completedCount: number;
+   115	  objectives: string[];
+   116	  overview: string | null;
+   117	  plannedActivitiesSnapshot: string[];
+   118	  activitiesConductedInitial: string[];
+   119	  observationsInitial: string;
+   120	  resultSummary: string | null;
+   121	  canEdit: boolean;
+   122	  nextLessonHref: string | null;
+   123	  backHref: string;
+   124	  onSave: (input: LessonProgressInput) => boolean;
+   125	  onComplete: (input: LessonCompletionInput) => boolean;
+   126	  error: string | null;
+   127	}) {
+   128	  const [conducted, setConducted] = useState(activitiesConductedInitial);
+   129	  const [observation, setObservation] = useState(observationsInitial);
+   130	  const [result, setResult] = useState(resultSummary ?? "");
+   131	  const [completed, setCompleted] = useState(status === "completed");
+   132	  const [saved, setSaved] = useState(false);
+   133	  const isCompleted = completed || status === "completed";
+   134	  const editable = canEdit && !isCompleted;
+   135	  const save = () => {
+   136	    if (onSave({ activitiesConducted: conducted, teacherObservations: observation, resultSummary: result || null })) setSaved(true);
+   137	  };
+   138	  const complete = () => {
+   139	    if (onComplete({ activitiesConducted: conducted, teacherObservations: observation, resultSummary: result || null, issueTakeHome: false })) {
+   140	      setCompleted(true);
+   141	      setSaved(true);
+   142	    }
+   143	  };
+   144	  const toggleActivity = (activity: string) => {
+   145	    setConducted((current) => current.includes(activity) ? current.filter((item) => item !== activity) : [...current, activity]);
+   146	    setSaved(false);
+   147	  };
+   148	  const removeActivity = (activity: string) => {
+   149	    setConducted((current) => current.filter((item) => item !== activity));
+   150	    setSaved(false);
+   151	  };
+   152	
+   153	  return (
+   154	    <div className="page-stack">
+   155	      <ContextualNavigation
+   156	        items={[
+   157	          { label: "Students", href: "/students" },
+   158	          { label: `Student ${initial}`, href: `/students/${studentId}` },
+   159	          { label: programmeName, href: backHref },
+   160	          { label: `Lesson ${lessonOrder}` },
+   161	        ]}
+   162	        backHref={backHref}
+   163	        backLabel="Back to curriculum"
+   164	      />
+   165	      <PageHeader eyebrow={`${programmeCode} / Lesson ${lessonOrder} of ${totalLessons}`} title={`Lesson ${lessonOrder}: ${title}`} description={`Student ${initial} · ${programmeName}`} action={<div className="header-actions">{isCompleted && nextLessonHref ? <Link href={nextLessonHref} className="button button-secondary">Continue to next lesson <Icon glyph="→" /></Link> : null}{editable ? <Button variant="secondary" onClick={save}>Save progress</Button> : null}{editable ? <Button variant="primary" onClick={complete}>Complete lesson <Icon glyph="✓" /></Button> : null}</div>} />
+   166	      <div className="lesson-meta-strip"><div><span>Lesson status</span><StatusPill tone={isCompleted ? "teal" : status === "current" ? "blue" : "neutral"}>{isCompleted ? "Completed" : status === "current" ? "In progress" : "Not started"}</StatusPill></div><div><span>Pinned curriculum</span><strong>{versionNumber ? `v${versionNumber}` : "—"}</strong></div><div><span>Lesson progress</span><strong>{completedCount} of {totalLessons} completed</strong></div></div>
+   167	      <div className="lesson-grid">
+   168	        <div className="lesson-main">
+   169	          <Panel title="Reference content" eyebrow="From the pinned curriculum version">
+   170	            {overview ? <p>{overview}</p> : <p>Template details for this lesson were not recorded.</p>}
+   171	            <div className="content-divider" />
+   172	            <div className="lesson-section"><div className="panel-subheading"><h3>Learning objectives</h3><span>By the end of this lesson</span></div><ul className="check-list">{objectives.map((objective) => <li key={objective}>{objective}</li>)}</ul></div>
+   173	          </Panel>
+   174	          <Panel title="Delivery record" eyebrow={isCompleted ? "Completed history · read only" : "Teacher entry"}>
+   175	            <div className="planned-conducted">
+   176	              <div>
+   177	                <div className="panel-subheading"><h3>Planned activities</h3><span>Frozen at session creation</span></div>
+   178	                <ul className="activity-checklist">{plannedActivitiesSnapshot.map((item) => <li key={item}><span className="check-outline">✓</span>{item}</li>)}</ul>
+   179	              </div>
+   180	              <div>
+   181	                <div className="panel-subheading"><h3>Activities conducted</h3><span>Actual session</span></div>
+   182	                <fieldset className="editable-checklist" disabled={!editable}>
+   183	                  <legend className="sr-only">Activities conducted</legend>
+   184	                  {plannedActivitiesSnapshot.map((item) => <label className="check-input" key={item}><input type="checkbox" checked={conducted.includes(item)} onChange={() => toggleActivity(item)} /><span>{item}</span></label>)}
+   185	                  {conducted.filter((item) => !plannedActivitiesSnapshot.includes(item)).map((item) => <label className="check-input" key={item}><input type="checkbox" checked readOnly /><span>{item}</span><button type="button" aria-label={`Remove ${item}`} onClick={() => removeActivity(item)}>×</button></label>)}
+   186	                </fieldset>
+   187	                {editable ? <CustomActivity onAdd={(item) => { setConducted((current) => current.includes(item) ? current : [...current, item]); setSaved(false); }} /> : null}
+   188	                {!conducted.length ? <span className="table-secondary">No activities recorded yet.</span> : null}
+   189	              </div>
+   190	            </div>
+   191	            <div className="lesson-performance-grid"><label className="field"><span>Lesson result <small>(optional)</small></span><textarea value={result} onChange={(event) => { setResult(event.target.value); setSaved(false); }} disabled={!editable} rows={3} placeholder="Add a concise outcome, for example 8 / 10" /></label></div>
+   192	          </Panel>
+   193	        </div>
+   194	        <div className="lesson-side">
+   195	          <Panel title="Teacher observations"><label className="field"><span>What did you observe?</span><textarea value={observation} onChange={(event) => { setObservation(event.target.value); setSaved(false); }} disabled={!editable} rows={8} /></label><div className="field-helper">This note stays in the staff record and is not included in the parent report by default.</div></Panel>
+   196	          {!isCompleted && !canEdit ? <Panel title="Lesson unavailable"><p className="table-secondary">This lesson can be viewed, but delivery edits are only available for the current lesson in an active enrolment.</p></Panel> : null}
+   197	        </div>
+   198	      </div>
+   199	      {error ? <p role="alert" className="table-secondary">{error}</p> : null}
+   200	      <div className="lesson-save-bar"><span>{isCompleted ? `Lesson completed${saved ? " · Record saved" : ""}` : saved ? "Progress saved · Lesson remains in progress" : "Save progress as you work, then complete the lesson when delivery is finished."}</span><div>{isCompleted && nextLessonHref ? <Link href={nextLessonHref} className="button button-primary">Continue to next lesson <Icon glyph="→" /></Link> : editable ? <><Button variant="secondary" onClick={save}>Save progress</Button><Button variant="primary" onClick={complete}>Complete lesson</Button></> : <StatusPill tone={isCompleted ? "teal" : "neutral"}>{isCompleted ? "History preserved" : "View only"}</StatusPill>}</div></div>
+   201	    </div>
+   202	  );
+   203	}
+   204	
+   205	function CustomActivity({ onAdd }: { onAdd: (item: string) => void }) {
+   206	  const [value, setValue] = useState("");
+   207	  const add = () => {
+   208	    const item = value.trim();
+   209	    if (!item) return;
+   210	    onAdd(item);
+   211	    setValue("");
+   212	  };
+   213	  return <div className="custom-activity"><label className="sr-only" htmlFor="custom-activity">Add another activity</label><input id="custom-activity" value={value} onChange={(event) => setValue(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); add(); } }} placeholder="Add another activity" /><Button variant="ghost" size="compact" type="button" onClick={add}>Add</Button></div>;
+   214	}

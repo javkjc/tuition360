@@ -386,6 +386,7 @@ export type ActivityType =
   | "curriculum_recommended"
   | "enrolment_created"
   | "enrolment_updated"
+  | "lesson_updated"
   | "lesson_completed"
   | "take_home_issued"
   | "review_completed"

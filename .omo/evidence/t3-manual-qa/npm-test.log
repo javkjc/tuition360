@@ -1,0 +1,277 @@
+> npm run build:demo && node --experimental-transform-types --loader ./tests/typescript-module-loader.mjs --test tests/domain.test.mjs tests/timezone.test.mjs tests/mode.test.mjs tests/demo-runtime.test.mjs tests/access-control-manifest.test.mjs tests/config-isolation.test.mjs tests/state-api.test.mjs tests/resource-api.test.mjs tests/auth-integration.test.mjs tests/d1-repository.test.mjs tests/t2-integrity-sqlite.test.mjs tests/parent-report.test.mjs tests/reusable-auth-package.test.mjs tests/t1-domain.test.mjs tests/t1-api.test.mjs tests/t1-remote-storage.test.mjs tests/t2-domain.test.mjs tests/t2-api.test.mjs tests/t2-remote-storage.test.mjs && node --test tests/rendered-html.test.mjs
+> TUITION360_MODE=demo WRANGLER_LOG_PATH=.wrangler/wrangler.log vinext build
+  vinext build  (Vite 8.2.2)
+[1/5] analyze client references...
+transforming...
+✓ 277 modules transformed.
+rendering chunks...
+✓ built in 248ms
+[2/5] analyze server references...
+transforming...
+✓ 188 modules transformed.
+rendering chunks...
+✓ built in 119ms
+[3/5] build rsc environment...
+transforming...
+✓ 269 modules transformed.
+rendering chunks...
+computing gzip size...
+✓ built in 227ms
+[4/5] build client environment...
+transforming...
+✓ 197 modules transformed.
+rendering chunks...
+computing gzip size...
+✓ built in 168ms
+[5/5] build ssr environment...
+transforming...
+✓ 188 modules transformed.
+rendering chunks...
+computing gzip size...
+✓ built in 257ms
+[0m
+  Route (app)
+  ┌ ? /                                                             
+  ├ ? /access-denied                                                
+  ├ ? /administration                                               
+  ├ ? /content                                                      
+  ├ ? /curriculum                                                   
+  ├ ƒ /curriculum/:curriculumId                                     
+  ├ ? /dashboard                                                    
+  ├ ? /lessons                                                      
+  ├ ƒ /parent/report/:token                                         
+  ├ ? /reports                                                      
+  ├ ƒ /reports/:reportVersionId                                     
+  ├ ? /reviews                                                      
+  ├ ? /screenings                                                   
+  ├ ? /students                                                     
+  ├ ƒ /students/:studentId                                          
+  ├ ƒ /students/:studentId/enrolments/:enrolmentId                  
+  ├ ƒ /students/:studentId/enrolments/:enrolmentId/lessons/:lessonId
+  ├ ƒ /students/:studentId/reviews/:reviewId                        
+  └ ƒ /students/:studentId/screenings/:screeningId                  
+  ƒ Dynamic  ? Unknown
+  ? Some routes could not be classified. vinext currently uses static analysis
+    and cannot detect dynamic API usage (headers(), cookies(), etc.) at build time.
+    Automatic classification will be improved in a future release.
+  Build complete. Run `vinext start` to start the production server.
+(node:16111) ExperimentalWarning: `--experimental-loader` may be removed in the future; instead use `register()`:
+--import 'data:text/javascript,import { register } from "node:module"; import { pathToFileURL } from "node:url"; register("./tests/typescript-module-loader.mjs", pathToFileURL("./")); register("./tests/typescript-module-loader.mjs", pathToFileURL("./"));'
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:16111) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+✔ Tuition360 application manifest exposes the required permission keys (0.518833ms)
+✔ the reusable registry supplies system permissions and validates default role references (0.090542ms)
+✔ default roles are application-owned and preserve SUPER_ADMIN as a system concern (0.064458ms)
+(node:16112) ExperimentalWarning: `--experimental-loader` may be removed in the future; instead use `register()`:
+--import 'data:text/javascript,import { register } from "node:module"; import { pathToFileURL } from "node:url"; register("./tests/typescript-module-loader.mjs", pathToFileURL("./")); register("./tests/typescript-module-loader.mjs", pathToFileURL("./"));'
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:16112) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+✔ valid Access identity and active user permissions authorize without trusting request body (39.024125ms)
+{"stage":"D1_USER_STATUS","statusCategory":"INACTIVE","timestamp":"2026-09-03T16:10:58.955Z","level":"WARN","event":"auth.identity","requestId":"request-76a58bd2-d63a-4cee-99cb-19ffdf5b9769"}
+{"errorName":"InactiveUserError","permission":"students.manage","timestamp":"2026-09-03T16:10:58.956Z","level":"WARN","event":"tuition360.authorization.failed","requestId":"request-76a58bd2-d63a-4cee-99cb-19ffdf5b9769"}
+{"errorName":"PermissionDeniedError","permission":"students.manage","timestamp":"2026-09-03T16:10:58.957Z","level":"WARN","event":"tuition360.authorization.failed","requestId":"request-6295053c-d500-445e-bb4f-fb7180907284"}
+✔ inactive users and missing permissions fail closed (13.671958ms)
+✔ SUPER_ADMIN remains module-owned and can resolve an application permission (16.045792ms)
+{"errorName":"PermissionDeniedError","permission":"lessons.manage","timestamp":"2026-09-03T16:10:58.994Z","level":"WARN","event":"tuition360.authorization.failed","requestId":"request-0c3f5449-08ad-4cb1-9037-2c1a9c55a405"}
+✔ lesson read and manage permissions are enforced by the reusable auth boundary (20.866834ms)
+(node:16113) ExperimentalWarning: `--experimental-loader` may be removed in the future; instead use `register()`:
+--import 'data:text/javascript,import { register } from "node:module"; import { pathToFileURL } from "node:url"; register("./tests/typescript-module-loader.mjs", pathToFileURL("./")); register("./tests/typescript-module-loader.mjs", pathToFileURL("./"));'
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ the client runtime has no Cloudflare binding or secret imports (3.110541ms)
+✔ the checked-in Wrangler configuration contains no deployment identifiers (1.679ms)
+✔ the demo Wrangler configuration has no production bindings or Access values (5.582ms)
+✔ the production caller uses resource APIs and the demo output has no server auth (87.700167ms)
+(node:16114) ExperimentalWarning: `--experimental-loader` may be removed in the future; instead use `register()`:
+--import 'data:text/javascript,import { register } from "node:module"; import { pathToFileURL } from "node:url"; register("./tests/typescript-module-loader.mjs", pathToFileURL("./")); register("./tests/typescript-module-loader.mjs", pathToFileURL("./"));'
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:16114) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+✔ normalized D1 repository round-trips student relationships and pinned domain records (10.928333ms)
+✔ resource revisions reject stale writes (0.198292ms)
+✔ normalized repository persists a screening completion across related resources (2.067542ms)
+✔ normalized D1 repository rejects cross-student references and report snapshot edits (3.396709ms)
+✔ normalized D1 repository rejects direct enrolment student and version mutations (1.340917ms)
+(node:16115) ExperimentalWarning: `--experimental-loader` may be removed in the future; instead use `register()`:
+--import 'data:text/javascript,import { register } from "node:module"; import { pathToFileURL } from "node:url"; register("./tests/typescript-module-loader.mjs", pathToFileURL("./")); register("./tests/typescript-module-loader.mjs", pathToFileURL("./"));'
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:16115) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+✔ demo runtime is deterministic and reset restores the seeded state (4.493375ms)
+✔ demo reset never depends on browser storage (1.48825ms)
+(node:16116) ExperimentalWarning: `--experimental-loader` may be removed in the future; instead use `register()`:
+--import 'data:text/javascript,import { register } from "node:module"; import { pathToFileURL } from "node:url"; register("./tests/typescript-module-loader.mjs", pathToFileURL("./")); register("./tests/typescript-module-loader.mjs", pathToFileURL("./"));'
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:16116) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+✔ safe lookups return null instead of another student's data (1.229417ms)
+✔ a lesson session cannot be resolved through a mismatched enrolment or student (0.219791ms)
+✔ student J holds a completed curriculum and an in-progress curriculum simultaneously (0.167083ms)
+✔ starting delivery preserves existing and completed lesson history (1.105625ms)
+✔ completing a curriculum B lesson leaves completed curriculum A records untouched (2.545208ms)
+✔ publishing rubric v2 does not recalculate a session assessed under rubric v1 (0.359709ms)
+✔ an enrolment keeps its exact assigned curriculum version when a newer one is published (0.147792ms)
+✔ published report versions keep their values when live student data changes (0.199875ms)
+✔ correcting a report creates a new version and supersedes the old one (0.14525ms)
+✔ repeating lesson completion does not duplicate activity or corrupt progress (0.412542ms)
+✔ completing a lesson never mutates the lesson template or other enrolments (0.36575ms)
+✔ parseScore rejects invalid numeric input and clamps ranges — NaN can never escape (0.075ms)
+✔ computeOverallScore applies criterion weighting (0.096125ms)
+✔ resolveTier honours rubric boundaries exactly (0.072709ms)
+✔ rubric definitions require complete, finite, non-overlapping tier boundaries (0.069625ms)
+✔ screening completion freezes results, recommends by tier, publishes a snapshot (0.606792ms)
+✔ re-screening creates new history instead of destroying the original screening (0.25525ms)
+✔ invalid criterion scores abort completion — nothing invalid reaches storage (0.109833ms)
+✔ parent decision binds to the exact report version's own student and guardian (0.248542ms)
+✔ demo parent decisions use the guardian bound to the report share (0.098833ms)
+✔ accepting a screening recommendation moves only that student's matching enrolment (0.081292ms)
+(node:16117) ExperimentalWarning: `--experimental-loader` may be removed in the future; instead use `register()`:
+--import 'data:text/javascript,import { register } from "node:module"; import { pathToFileURL } from "node:url"; register("./tests/typescript-module-loader.mjs", pathToFileURL("./")); register("./tests/typescript-module-loader.mjs", pathToFileURL("./"));'
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:16117) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+✔ mode parsing is explicit and fails closed to demo for local use (0.378125ms)
+(node:16118) ExperimentalWarning: `--experimental-loader` may be removed in the future; instead use `register()`:
+--import 'data:text/javascript,import { register } from "node:module"; import { pathToFileURL } from "node:url"; register("./tests/typescript-module-loader.mjs", pathToFileURL("./")); register("./tests/typescript-module-loader.mjs", pathToFileURL("./"));'
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:16118) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+✔ parent report returns only the intended safe fields for a valid token (12.039625ms)
+✔ invalid and cross-student parent report tokens fail safely (0.84575ms)
+✔ parent decision mutations require same-origin and a supported choice (0.668834ms)
+(node:16119) ExperimentalWarning: `--experimental-loader` may be removed in the future; instead use `register()`:
+--import 'data:text/javascript,import { register } from "node:module"; import { pathToFileURL } from "node:url"; register("./tests/typescript-module-loader.mjs", pathToFileURL("./")); register("./tests/typescript-module-loader.mjs", pathToFileURL("./"));'
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:16119) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+{"stage":"JWT_SIGNATURE_VERIFICATION","succeeded":false,"category":"MISSING_TOKEN","timestamp":"2026-09-03T16:10:58.921Z","level":"WARN","event":"auth.identity","requestId":"request-526e67ba-9365-429e-b9f5-3d4b1e3fe777"}
+{"errorName":"AccessIdentityRequiredError","permission":"students.read","timestamp":"2026-09-03T16:10:58.922Z","level":"WARN","event":"tuition360.authorization.failed","requestId":"request-526e67ba-9365-429e-b9f5-3d4b1e3fe777"}
+✔ resource APIs require an Access identity before reading D1 (14.3695ms)
+✔ generic resource mutations are retired (0.473583ms)
+✔ application mutation audit describes the changed report without retaining tokens (0.314833ms)
+(node:16120) ExperimentalWarning: `--experimental-loader` may be removed in the future; instead use `register()`:
+--import 'data:text/javascript,import { register } from "node:module"; import { pathToFileURL } from "node:url"; register("./tests/typescript-module-loader.mjs", pathToFileURL("./")); register("./tests/typescript-module-loader.mjs", pathToFileURL("./"));'
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ the checked-in reusable-auth artifact is complete and shareable (74.863209ms)
+✔ Tuition360 resolves reusable-auth from the repository artifact (0.447166ms)
+(node:16121) ExperimentalWarning: `--experimental-loader` may be removed in the future; instead use `register()`:
+--import 'data:text/javascript,import { register } from "node:module"; import { pathToFileURL } from "node:url"; register("./tests/typescript-module-loader.mjs", pathToFileURL("./")); register("./tests/typescript-module-loader.mjs", pathToFileURL("./"));'
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:16121) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+✔ state API is gone for reads and writes (47.905083ms)
+(node:16122) ExperimentalWarning: `--experimental-loader` may be removed in the future; instead use `register()`:
+--import 'data:text/javascript,import { register } from "node:module"; import { pathToFileURL } from "node:url"; register("./tests/typescript-module-loader.mjs", pathToFileURL("./")); register("./tests/typescript-module-loader.mjs", pathToFileURL("./"));'
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:16122) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+{"stage":"JWT_SIGNATURE_VERIFICATION","succeeded":false,"category":"MISSING_TOKEN","timestamp":"2026-09-03T16:10:58.938Z","level":"WARN","event":"auth.identity","requestId":"request-7b5e56be-ba6e-4fc5-8223-201c1d4175b9"}
+{"errorName":"AccessIdentityRequiredError","permission":"students.read","timestamp":"2026-09-03T16:10:58.939Z","level":"WARN","event":"tuition360.authorization.failed","requestId":"request-7b5e56be-ba6e-4fc5-8223-201c1d4175b9"}
+{"stage":"JWT_SIGNATURE_VERIFICATION","succeeded":false,"category":"MISSING_TOKEN","timestamp":"2026-09-03T16:10:58.941Z","level":"WARN","event":"auth.identity","requestId":"request-1b6af399-d69b-4861-a1ee-471a211e3a2c"}
+{"errorName":"AccessIdentityRequiredError","permission":"students.manage","timestamp":"2026-09-03T16:10:58.941Z","level":"WARN","event":"tuition360.authorization.failed","requestId":"request-1b6af399-d69b-4861-a1ee-471a211e3a2c"}
+✔ T1 reads require the reusable auth boundary (12.136375ms)
+✔ T1 mutations authorize before parsing a spoofable request body (0.616041ms)
+✔ T1 mutation origins fail closed before application work (0.247958ms)
+(node:16123) ExperimentalWarning: `--experimental-loader` may be removed in the future; instead use `register()`:
+--import 'data:text/javascript,import { register } from "node:module"; import { pathToFileURL } from "node:url"; register("./tests/typescript-module-loader.mjs", pathToFileURL("./")); register("./tests/typescript-module-loader.mjs", pathToFileURL("./"));'
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:16123) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+✔ student commands create and update a profile without changing enrolment history (2.779083ms)
+✔ typed mutations record the authenticated actor separately from assignment data (0.267125ms)
+✔ guardian commands use normalized links and allow one guardian across students (0.62275ms)
+✔ enrolment commands pin the requested curriculum version and reject mismatched versions (0.318917ms)
+✔ student and enrolment commands fail safely for missing or cross-student records (0.17875ms)
+(node:16124) ExperimentalWarning: `--experimental-loader` may be removed in the future; instead use `register()`:
+--import 'data:text/javascript,import { register } from "node:module"; import { pathToFileURL } from "node:url"; register("./tests/typescript-module-loader.mjs", pathToFileURL("./")); register("./tests/typescript-module-loader.mjs", pathToFileURL("./"));'
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:16124) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+✔ production remote storage uses the guardian domain command for primary changes (64.840541ms)
+(node:16125) ExperimentalWarning: `--experimental-loader` may be removed in the future; instead use `register()`:
+--import 'data:text/javascript,import { register } from "node:module"; import { pathToFileURL } from "node:url"; register("./tests/typescript-module-loader.mjs", pathToFileURL("./")); register("./tests/typescript-module-loader.mjs", pathToFileURL("./"));'
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:16125) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+{"stage":"JWT_SIGNATURE_VERIFICATION","succeeded":false,"category":"MISSING_TOKEN","timestamp":"2026-09-03T16:10:58.941Z","level":"WARN","event":"auth.identity","requestId":"request-b2f29a7a-f345-4960-8188-b596bc0a7695"}
+{"errorName":"AccessIdentityRequiredError","permission":"screenings.read","timestamp":"2026-09-03T16:10:58.942Z","level":"WARN","event":"tuition360.authorization.failed","requestId":"request-b2f29a7a-f345-4960-8188-b596bc0a7695"}
+{"stage":"JWT_SIGNATURE_VERIFICATION","succeeded":false,"category":"MISSING_TOKEN","timestamp":"2026-09-03T16:10:58.944Z","level":"WARN","event":"auth.identity","requestId":"request-746329f7-4787-43ef-81d8-0217501d9dba"}
+{"errorName":"AccessIdentityRequiredError","permission":"screenings.manage","timestamp":"2026-09-03T16:10:58.944Z","level":"WARN","event":"tuition360.authorization.failed","requestId":"request-746329f7-4787-43ef-81d8-0217501d9dba"}
+{"stage":"JWT_SIGNATURE_VERIFICATION","succeeded":false,"category":"MISSING_TOKEN","timestamp":"2026-09-03T16:10:58.945Z","level":"WARN","event":"auth.identity","requestId":"request-4554b6ec-6877-4d75-9f10-7d893fa0d8ab"}
+{"errorName":"AccessIdentityRequiredError","permission":"lessons.read","timestamp":"2026-09-03T16:10:58.945Z","level":"WARN","event":"tuition360.authorization.failed","requestId":"request-4554b6ec-6877-4d75-9f10-7d893fa0d8ab"}
+{"stage":"JWT_SIGNATURE_VERIFICATION","succeeded":false,"category":"MISSING_TOKEN","timestamp":"2026-09-03T16:10:58.945Z","level":"WARN","event":"auth.identity","requestId":"request-110283c9-4735-4aab-aadd-12eb244b91a1"}
+{"errorName":"AccessIdentityRequiredError","permission":"lessons.manage","timestamp":"2026-09-03T16:10:58.945Z","level":"WARN","event":"tuition360.authorization.failed","requestId":"request-110283c9-4735-4aab-aadd-12eb244b91a1"}
+✔ T2 screening reads require the reusable auth boundary (11.1805ms)
+✔ T2 screening mutations authorize before parsing spoofable identity fields (0.582292ms)
+✔ T2 recommendation decisions reject cross-origin requests before domain work (0.211042ms)
+✔ T2 completion and acceptance require the enrolment side-effect permission (0.052041ms)
+✔ Lesson reads and mutations require their typed permissions and never trust spoofed actors (0.527166ms)
+✔ generic Lesson PUT is retired (0.134416ms)
+(node:16126) ExperimentalWarning: `--experimental-loader` may be removed in the future; instead use `register()`:
+--import 'data:text/javascript,import { register } from "node:module"; import { pathToFileURL } from "node:url"; register("./tests/typescript-module-loader.mjs", pathToFileURL("./")); register("./tests/typescript-module-loader.mjs", pathToFileURL("./"));'
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:16126) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+✔ screening progress saves partial results without changing pinned versions (2.928958ms)
+✔ completed screening stores exact recommendation version and staff acceptance is idempotent (0.720333ms)
+✔ recommendation decision cannot resolve another student's screening (0.147209ms)
+✔ recommendation acceptance does not promote another curriculum version (0.248709ms)
+✔ two screenings recommending the same curriculum remain independent (0.670958ms)
+✔ recommended enrolments cannot bypass parent acceptance (0.29575ms)
+✔ lesson progress saves without completing the current session (0.271041ms)
+✔ completed lesson history rejects progress edits (0.176875ms)
+✔ lesson delivery rejects a template from another curriculum version (0.405083ms)
+✔ lesson templates remain immutable so historical reference content cannot drift (0.860916ms)
+(node:16127) ExperimentalWarning: `--experimental-loader` may be removed in the future; instead use `register()`:
+--import 'data:text/javascript,import { register } from "node:module"; import { pathToFileURL } from "node:url"; register("./tests/typescript-module-loader.mjs", pathToFileURL("./")); register("./tests/typescript-module-loader.mjs", pathToFileURL("./"));'
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:16127) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+✔ fresh migrations create enforced T1/T2 relational invariants (15.753458ms)
+✔ pre-correction T2 data survives the corrective migration (18.768375ms)
+✔ targeted writes preserve source-screening and curriculum history (17.171167ms)
+✔ real migrated repository rejects direct enrolment student and version identity mutations (14.582ms)
+✔ real SQLite constraints reject cross-student results, duplicate provenance, and conflicting primary guardians (14.42125ms)
+✔ real SQLite status and score constraints reject invalid direct writes (13.847083ms)
+✔ active guardian writes leave the legacy guardian student column unused (14.331959ms)
+✔ completed screening final-state validation rejects an incomplete result set (0.159792ms)
+✔ D1 batch rollback leaves business data and revision unchanged when audit fails (14.124583ms)
+✔ 0006 establishes constrained Lesson templates, sessions, and review rows (17.961875ms)
+✔ targeted production Lesson persistence preserves history and makes start/complete retries idempotent (20.4465ms)
+✔ targeted production Lesson progress persists its audit activity and remains readable (18.203959ms)
+✔ real Lesson persistence rejects stale revisions and cross-enrolment session swaps (17.428875ms)
+✔ 0005 rejects orphaned legacy rows before any table replacement and can be retried (10.43775ms)
+✔ 0005 rejects an orphaned legacy guardian relationship before conversion (6.910209ms)
+✔ 0005 copy constraint failures are surfaced and transaction rollback leaves the legacy schema intact (18.6255ms)
+✔ corrupt persisted JSON is surfaced with a safe integrity error (25.084292ms)
+✔ 0006 surfaces a copy constraint failure and recovery does not require accepting a partial schema (17.167125ms)
+✔ real parent decisions are exact, audited, idempotent, and reject stale or revoked shares (48.129916ms)
+(node:16156) ExperimentalWarning: `--experimental-loader` may be removed in the future; instead use `register()`:
+--import 'data:text/javascript,import { register } from "node:module"; import { pathToFileURL } from "node:url"; register("./tests/typescript-module-loader.mjs", pathToFileURL("./")); register("./tests/typescript-module-loader.mjs", pathToFileURL("./"));'
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:16156) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+✔ production remote storage uses the T2 screening command and atomic completion handoff (66.323625ms)
+✔ production remote storage uses typed Lesson commands without replacing history (58.284ms)
+✔ production remote storage saves Lesson progress through the typed PATCH command (1.380584ms)
+(node:16171) ExperimentalWarning: `--experimental-loader` may be removed in the future; instead use `register()`:
+--import 'data:text/javascript,import { register } from "node:module"; import { pathToFileURL } from "node:url"; register("./tests/typescript-module-loader.mjs", pathToFileURL("./")); register("./tests/typescript-module-loader.mjs", pathToFileURL("./"));'
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:16171) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+✔ schedules the Singapore dashboard refresh across midnight (10.433083ms)
+ℹ tests 97
+ℹ suites 0
+ℹ pass 97
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 656.4845
+✔ the workspace root forwards to the dashboard route (44.643875ms)
+✔ dashboard renders derived workspace figures from seed records (20.270542ms)
+✔ student list and student 360 render from relational records (24.570458ms)
+✔ unknown identifiers produce explicit not-found states — never another record (12.553792ms)
+✔ deep-linked lesson sessions render for their owning enrolment (11.462958ms)
+✔ a lesson requested under the wrong student is rejected, not substituted (10.760916ms)
+✔ enrolment pages render curriculum history with lessons and reviews (11.560084ms)
+✔ detail routes expose contextual breadcrumbs and deterministic parent links (73.068667ms)
+✔ report routes render frozen report versions and reject unknown ids (20.25725ms)
+✔ parent share tokens render the standalone parent report; bad tokens are denied (19.735834ms)
+✔ curriculum library deep links resolve published definitions (19.830333ms)
+✔ index routes for screenings, lessons, reviews, reports, content and administration render (61.999125ms)
+✔ screening list and completed workspace render the T2 recommendation surface (19.579125ms)
+✔ administration renders without external identity headers (10.082791ms)
+✔ workspace routes remain anonymous-compatible (10.473792ms)
+ℹ tests 15
+ℹ suites 0
+ℹ pass 15
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 401.689375

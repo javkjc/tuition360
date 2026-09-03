@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { handleT2Request, screeningMutationPermissions } from "../worker/t2-api.ts";
+import { handleLessonRequest } from "../worker/lesson-api.ts";
 
 const environment = {
   DB: {},
@@ -39,4 +40,24 @@ test("T2 completion and acceptance require the enrolment side-effect permission"
   assert.deepEqual(screeningMutationPermissions("complete"), ["screenings.manage", "enrolments.manage"]);
   assert.deepEqual(screeningMutationPermissions("decision"), ["screenings.manage", "enrolments.manage"]);
   assert.deepEqual(screeningMutationPermissions(null), ["screenings.manage"]);
+});
+
+test("Lesson reads and mutations require their typed permissions and never trust spoofed actors", async () => {
+  const read = await handleLessonRequest(new Request("https://tuition.example.invalid/api/lessons"), environment, []);
+  assert.equal(read?.status, 401);
+  assert.deepEqual(await read?.json(), { error: "authentication_required" });
+
+  const mutation = await handleLessonRequest(new Request("https://tuition.example.invalid/api/lessons/ENR-j-2-LES-07", {
+    method: "PATCH",
+    headers: { Origin: "https://tuition.example.invalid", "Content-Type": "application/json" },
+    body: JSON.stringify({ actorId: "spoofed", permissions: ["lessons.manage"], expectedRevisions: { lessons: 0, enrolments: 0 }, lesson: { activitiesConducted: [], teacherObservations: "spoofed" } }),
+  }), environment, ["ENR-j-2-LES-07"]);
+  assert.equal(mutation?.status, 401);
+  assert.deepEqual(await mutation?.json(), { error: "authentication_required" });
+});
+
+test("generic Lesson PUT is retired", async () => {
+  const response = await handleLessonRequest(new Request("https://tuition.example.invalid/api/lessons/ENR-j-2-LES-07", { method: "PUT" }), environment, ["ENR-j-2-LES-07"]);
+  assert.equal(response?.status, 410);
+  assert.equal(response?.headers.get("Allow"), "GET, POST, PATCH");
 });

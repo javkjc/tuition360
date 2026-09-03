@@ -1,0 +1,9 @@
+Command:
+rtk node --experimental-transform-types --loader ./tests/typescript-module-loader.mjs --input-type=module - <<'NODE' ... NODE
+
+Driver surface: migrated in-memory SQLite through `D1EduTrackRepository.persistLessonMutation()`; fresh ENR-k-2 lesson rows were deleted before attempting start; audit statement targeted a missing table.
+
+Observed output:
+{"scenario":"lesson_audit_failure_rollback_fresh_start","lessonRevision":1,"enrolmentRevision":1,"persistedSessionCount":0,"persistedEnrolmentStatus":"parent_accepted","rollbackObserved":true}
+
+Expected and observed: audit failure rolled back lesson rows, enrolment transition, and both revisions atomically.

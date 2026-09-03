@@ -25,7 +25,8 @@ function assertUniqueIds(database: EduTrackDatabase): void {
     database.schools, database.staffUsers, database.students, database.guardians,
     database.assessmentDefinitions, database.assessmentVersions, database.rubricDefinitions,
     database.rubricVersions, database.curriculumDefinitions, database.curriculumVersions,
-    database.enrolments, database.assessmentSessions, database.reportVersions,
+    database.lessonTemplates, database.enrolments, database.lessonSessions, database.assessmentSessions,
+    database.reviews, database.reportVersions,
   ];
   for (const collection of collections) {
     if (new Set(collection.map((item) => item.id)).size !== collection.length) {
@@ -128,7 +129,7 @@ function validateReferences(database: EduTrackDatabase): void {
   validateLifecycleAndResults(database);
   const studentIds = new Set(database.students.map((student) => student.id));
   const curriculumVersionIds = new Set(database.curriculumVersions.map((version) => version.id));
-  const templateIds = new Set(database.lessonTemplates.map((template) => template.id));
+  const lessonTemplates = new Map(database.lessonTemplates.map((template) => [template.id, template]));
   const assessmentVersionIds = new Set(database.assessmentVersions.map((version) => version.id));
   const rubricVersionIds = new Set(database.rubricVersions.map((version) => version.id));
   const enrolments = new Map(database.enrolments.map((enrolment) => [enrolment.id, enrolment]));
@@ -158,9 +159,14 @@ function validateReferences(database: EduTrackDatabase): void {
   }
   for (const lesson of database.lessonSessions) {
     const enrolment = enrolments.get(lesson.enrolmentId);
-    if (!enrolment || enrolment.studentId !== lesson.studentId || !templateIds.has(lesson.lessonTemplateId)) {
+    const template = lessonTemplates.get(lesson.lessonTemplateId);
+    if (!enrolment || enrolment.studentId !== lesson.studentId || !template
+      || template.curriculumVersionId !== enrolment.curriculumVersionId
+      || template.order !== lesson.lessonOrder) {
       throw new InvalidDomainTransitionError("lesson_reference");
     }
+    if (lesson.status === "completed" && lesson.conductedAt === null) throw new InvalidDomainTransitionError("lesson_final_state_invalid");
+    if (lesson.status !== "completed" && lesson.conductedAt !== null) throw new InvalidDomainTransitionError("lesson_open_state_invalid");
   }
   for (const session of database.assessmentSessions) {
     if (!studentIds.has(session.studentId) || !assessmentVersionIds.has(session.assessmentVersionId) || !rubricVersionIds.has(session.rubricVersionId)) {
@@ -218,6 +224,10 @@ function validateImmutableCollections(before: EduTrackDatabase, after: EduTrackD
   for (const version of before.assessmentVersions) {
     const next = existingById(after.assessmentVersions, version.id);
     if (!next || !sameJson(version, next)) throw new InvalidDomainTransitionError("assessment_version_immutable");
+  }
+  for (const template of before.lessonTemplates) {
+    const next = existingById(after.lessonTemplates, template.id);
+    if (!next || !sameJson(template, next)) throw new InvalidDomainTransitionError("lesson_template_immutable");
   }
   for (const lesson of before.lessonSessions) {
     const next = existingById(after.lessonSessions, lesson.id);

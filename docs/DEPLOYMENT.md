@@ -53,6 +53,12 @@ applied after a failed attempt. If a deployment runner reports an ambiguous
 outcome, stop and verify the migration history and `PRAGMA foreign_key_check`
 before retrying.
 
+Before enabling Lesson Delivery in a deployed centre, rehearse the T3 typed
+Lesson routes against a migrated staging D1: list by enrolment, save progress,
+complete the current session, retry start/complete, reject stale revisions, and
+confirm audit rollback. Confirm `lessons.read` and `lessons.manage` through the
+authenticated Access path; completion also requires `enrolments.manage`.
+
 5. Bootstrap an authorized admin through the reusable module's supported
    process:
 

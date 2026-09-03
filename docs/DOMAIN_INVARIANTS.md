@@ -75,3 +75,19 @@ T2.6 adds the following production foundation rules:
 - Rubric versions require one finite threshold for each known tier, including
   an inclusive zero floor; duplicate, out-of-domain, non-finite, or incomplete
   thresholds are rejected before use.
+
+T3 Lesson Delivery adds:
+
+- Lesson templates are immutable content rows bound to one curriculum version;
+  a new curriculum version uses new template IDs.
+- A lesson session is bound to one enrolment, its student, and its pinned
+  curriculum-version template. Its planned activities are snapshotted when
+  the session is created.
+- Only the current session of an in-progress enrolment can be edited or
+  completed. Saving progress does not complete it; completion records
+  `conductedAt`, preserves final delivery data, advances at most the next
+  lesson, and may complete the enrolment only when all sessions are complete.
+- Starting an enrolment is idempotent and adds only missing sessions. Existing
+  and completed lesson history is never deleted or recreated.
+- Lesson progress and completion mutations require audit in the same D1 batch;
+  repeated no-op commands do not emit duplicate change events.

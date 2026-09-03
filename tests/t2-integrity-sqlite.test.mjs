@@ -197,6 +197,17 @@ test("real SQLite status and score constraints reject invalid direct writes", as
   assert.throws(() => database.prepare("INSERT INTO tuition360_screening_results (id, screening_session_id, student_id, criterion_id, label, weight, score, payload, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run("high-score", "SES-m-screening", "STU-0002", "high-score", "High score", 0.25, 101, "{}", "2026-01-01"), /CHECK/);
 });
 
+test("active guardian writes leave the legacy guardian student column unused", async () => {
+  const database = new DatabaseSync(":memory:");
+  const { repository } = await seedThroughRepository(database, 5);
+  assert.equal(database.prepare("SELECT count(*) AS count FROM tuition360_guardians WHERE student_id IS NOT NULL").get().count, 0);
+  const local = new EduTrackRepository(new MemoryStorageAdapter(await repository.load()));
+  new EduTrackService(local).updateGuardian("STU-0001", "GRD-j", { phone: "+65 0000 0099" });
+  const current = await repository.readResource("students");
+  await repository.replaceResource(extractTuition360Resource(local.getSnapshot(), "students"), current.revision);
+  assert.equal(database.prepare("SELECT student_id FROM tuition360_guardians WHERE id = 'GRD-j'").get().student_id, null);
+});
+
 test("completed screening final-state validation rejects an incomplete result set", async () => {
   const database = buildSeedDatabase();
   const invalid = {
@@ -313,6 +324,91 @@ test("targeted production Lesson persistence preserves history and makes start/c
   assert.equal(repeatedComplete?.get("lessons"), 3);
   assert.equal(database.prepare("SELECT count(*) AS count FROM audit_events").get().count, 2);
   assert.equal(database.prepare("SELECT count(*) AS count FROM tuition360_lesson_sessions WHERE enrolment_id = 'ENR-j-2'").get().count, 12);
+});
+
+test("targeted production Lesson progress persists its audit activity and remains readable", async () => {
+  const database = new DatabaseSync(":memory:");
+  const { repository, seed } = await seedThroughRepository(database, 6);
+  createAuditEventsTable(database);
+  await repository.replaceResource(extractTuition360Resource(seed, "lessons"), 0);
+  const before = await repository.loadLessonCommandSnapshot("ENR-j-2");
+  const currentLesson = before.lessonSessions.find((lesson) => lesson.status === "current");
+  assert.ok(currentLesson);
+  const local = new EduTrackRepository(new MemoryStorageAdapter(before));
+  new EduTrackService(local, "STF-tan").saveLessonProgress(currentLesson.id, {
+    activitiesConducted: ["Guided matching activity"],
+    teacherObservations: "A real progress save.",
+    resultSummary: "On track",
+  });
+  const after = local.getSnapshot();
+  const changedLesson = after.lessonSessions.find((lesson) => lesson.id === currentLesson.id);
+  const changedActivity = after.activityRecords.find((record) => record.type === "lesson_updated" && record.entityId === currentLesson.id);
+  assert.ok(changedLesson);
+  assert.ok(changedActivity);
+  const auditStatement = d1(database).prepare(
+    `INSERT INTO audit_events
+      (id, actor_user_id, actor_label, actor_email, action, category, source, outcome,
+       target_type, target_id, target_label, before_state, after_state, metadata, request_id, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).bind("audit-progress", "STF-tan", "Teacher", null, "LESSON_UPDATED", "APPLICATION", "tuition360", "SUCCESS", "lesson_session", currentLesson.id, null, "{}", "{}", "{}", "req-progress", "2026-01-01T00:00:00.000Z");
+  const next = await repository.persistLessonMutation({
+    enrolment: null,
+    lessonSessions: [changedLesson],
+    activityRecords: [changedActivity],
+    expectedLessonRevision: 1,
+    expectedEnrolmentRevision: 1,
+  }, [auditStatement]);
+  assert.equal(next?.get("lessons"), 2);
+  const reloaded = await repository.loadLessonCommandSnapshot("ENR-j-2");
+  assert.equal(reloaded.lessonSessions.find((lesson) => lesson.id === currentLesson.id)?.teacherObservations, "A real progress save.");
+  assert.equal(reloaded.activityRecords.find((record) => record.id === changedActivity.id)?.type, "lesson_updated");
+  assert.equal(database.prepare("SELECT count(*) AS count FROM audit_events WHERE action = 'LESSON_UPDATED'").get().count, 1);
+});
+
+test("real Lesson persistence rejects stale revisions and cross-enrolment session swaps", async () => {
+  const database = new DatabaseSync(":memory:");
+  const { repository, seed } = await seedThroughRepository(database, 6);
+  createAuditEventsTable(database);
+  await repository.replaceResource(extractTuition360Resource(seed, "lessons"), 0);
+  const original = await repository.getLessonSession("ENR-j-2-LES-07");
+  assert.ok(original);
+  const auditStatement = d1(database).prepare(
+    `INSERT INTO audit_events
+      (id, actor_user_id, actor_label, actor_email, action, category, source, outcome,
+       target_type, target_id, target_label, before_state, after_state, metadata, request_id, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).bind("audit-swap", "STF-tan", "Teacher", null, "LESSON_UPDATED", "APPLICATION", "tuition360", "SUCCESS", "lesson_session", original.id, null, "{}", "{}", "{}", "req-swap", "2026-01-01T00:00:00.000Z");
+  assert.equal(await repository.persistLessonMutation({
+    enrolment: null,
+    lessonSessions: [original],
+    activityRecords: [],
+    expectedLessonRevision: 0,
+    expectedEnrolmentRevision: 1,
+  }, [auditStatement]), null);
+
+  const swapped = {
+    ...original,
+    enrolmentId: "ENR-k-2",
+    studentId: "STU-0004",
+    lessonTemplateId: "CV-acp-c-v1-TPL-07",
+  };
+  await assert.rejects(repository.persistLessonMutation({
+    enrolment: null,
+    lessonSessions: [swapped],
+    activityRecords: [],
+    expectedLessonRevision: 1,
+    expectedEnrolmentRevision: 1,
+  }, [auditStatement]), /Invalid Tuition360 domain transition/);
+  const after = await repository.getLessonSession(original.id);
+  assert.equal(after?.enrolmentId, "ENR-j-2");
+  assert.equal(after?.studentId, "STU-0001");
+  await assert.rejects(repository.persistLessonMutation({
+    enrolment: null,
+    lessonSessions: [{ ...original, enrolmentId: "ENR-k-2", studentId: "STU-0004", lessonTemplateId: "CV-fcp-a-v3-TPL-07" }],
+    activityRecords: [],
+    expectedLessonRevision: 1,
+    expectedEnrolmentRevision: 1,
+  }, [auditStatement]), /Invalid Tuition360 domain transition/);
 });
 
 test("0005 rejects orphaned legacy rows before any table replacement and can be retried", async () => {

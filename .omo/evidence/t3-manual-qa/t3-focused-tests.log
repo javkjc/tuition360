@@ -1,0 +1,13 @@
+Command:
+rtk node --experimental-transform-types --loader ./tests/typescript-module-loader.mjs --test tests/t2-domain.test.mjs tests/t2-api.test.mjs tests/t2-remote-storage.test.mjs tests/d1-repository.test.mjs
+
+Result: exit_code=0; tests=24; pass=24; fail=0; skipped=0; todo=0.
+
+Relevant passing cases included:
+* lesson progress saves without completing the current session
+* completed lesson history rejects progress edits
+* lesson delivery rejects a template from another curriculum version
+* lesson templates remain immutable so historical reference content cannot drift
+* production remote storage uses typed Lesson commands without replacing history
+* production remote storage saves Lesson progress through the typed PATCH command
+* Lesson reads and mutations require typed permissions and do not trust spoofed actors

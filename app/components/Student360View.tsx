@@ -35,8 +35,11 @@ export function Student360View({ studentId }: { studentId: string }) {
   const db = useEduTrackDatabase();
   const service = useEduTrackService();
   const canManageScreenings = useTuition360Permission("screenings.manage");
+  const canManageEnrolments = useTuition360Permission("enrolments.manage");
+  const canManageLessons = useTuition360Permission("lessons.manage");
   const router = useRouter();
   const [tab, setTab] = useState<StudentTab>("Overview");
+  const [lessonError, setLessonError] = useState<string | null>(null);
 
   const student = findStudent(db, studentId);
   if (!student) {
@@ -67,8 +70,13 @@ export function Student360View({ studentId }: { studentId: string }) {
 
   const startDelivery = () => {
     if (!detail) return;
-    service.startEnrolment(detail.enrolment.id);
-    router.push(`/students/${studentId}/enrolments/${detail.enrolment.id}`);
+    setLessonError(null);
+    try {
+      service.startEnrolment(detail.enrolment.id);
+      router.push(`/students/${studentId}/enrolments/${detail.enrolment.id}`);
+    } catch (cause) {
+      setLessonError(cause instanceof Error ? cause.message : "Lesson delivery could not be started");
+    }
   };
 
   const lessonHref = continueLessonHref(db, studentId);
@@ -77,7 +85,7 @@ export function Student360View({ studentId }: { studentId: string }) {
     if (canManageScreenings && (draft || !screening)) {
       return <Button variant="primary" onClick={startScreening}>{draft ? "Continue screening" : "Start screening"} <Icon glyph="→" /></Button>;
     }
-    if (detail?.enrolment.status === "parent_accepted") {
+    if (canManageEnrolments && canManageLessons && detail?.enrolment.status === "parent_accepted") {
       return <Button variant="primary" onClick={startDelivery}>Start delivery <Icon glyph="→" /></Button>;
     }
     return (
@@ -101,6 +109,7 @@ export function Student360View({ studentId }: { studentId: string }) {
         description={`Student ${student.initial} · ${student.id} · ${db.schools.find((school) => school.id === student.schoolId)?.name ?? ""}`}
         action={headerAction}
       />
+      {lessonError ? <p className="form-error" role="alert">{lessonError}</p> : null}
       <div className="student-summary-strip">
         <SummaryItem label="Current programme" value={detail?.curriculumDefinition?.name ?? (screening ? "Recommendation ready" : "Not assigned")} detail={detail ? `${detail.curriculumDefinition?.code ?? ""} · v${detail.curriculumVersion.versionNumber}` : "—"} />
         <SummaryItem label="Assigned teacher" value={staffName(db, student.assignedTeacherId)} detail="Lead teacher" />
@@ -119,7 +128,7 @@ export function Student360View({ studentId }: { studentId: string }) {
         </Panel>
       ) : null}
       {tab === "Assessments" ? <AssessmentsTab studentId={studentId} /> : null}
-      {tab === "Curriculum" ? <CurriculumTab studentId={studentId} /> : null}
+      {tab === "Curriculum" ? <CurriculumTab studentId={studentId} canStartDelivery={canManageEnrolments && canManageLessons} /> : null}
       {tab === "Reviews" ? <ReviewsTab studentId={studentId} /> : null}
       {tab === "Reports" ? <ReportsTab studentId={studentId} /> : null}
       {tab === "Activity" ? <ActivityListPanel studentId={studentId} /> : null}
@@ -150,7 +159,10 @@ function stageTone(detail: ReturnType<typeof activeEnrolment>): "teal" | "blue" 
 }
 
 function continueLessonHref(db: ReturnType<typeof useEduTrackDatabase>, studentId: string): string | null {
-  const current = db.lessonSessions.find((session) => session.studentId === studentId && session.status === "current");
+  const active = activeEnrolment(db, studentId);
+  const current = active
+    ? db.lessonSessions.find((session) => session.enrolmentId === active.enrolment.id && session.status === "current")
+    : null;
   return current ? `/students/${studentId}/enrolments/${current.enrolmentId}/lessons/${current.id}` : null;
 }
 
@@ -398,14 +410,26 @@ function AssessmentsTab({ studentId }: { studentId: string }) {
   );
 }
 
-function CurriculumTab({ studentId }: { studentId: string }) {
+function CurriculumTab({ studentId, canStartDelivery }: { studentId: string; canStartDelivery: boolean }) {
   const db = useEduTrackDatabase();
   const service = useEduTrackService();
   const router = useRouter();
+  const [error, setError] = useState<string | null>(null);
   const details = enrolmentsForStudent(db, studentId);
+
+  const start = (enrolmentId: string) => {
+    setError(null);
+    try {
+      service.startEnrolment(enrolmentId);
+      router.push(`/students/${studentId}/enrolments/${enrolmentId}`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Lesson delivery could not be started");
+    }
+  };
 
   return (
     <Panel title="Curriculum history">
+      {error ? <p className="form-error" role="alert">{error}</p> : null}
       {details.length === 0 ? (
         <div className="empty-inline"><strong>No curricula yet</strong><p>Every curriculum a student takes appears here as its own record.</p></div>
       ) : (
@@ -424,14 +448,11 @@ function CurriculumTab({ studentId }: { studentId: string }) {
                     {detail.enrolment.completedAt ? ` – ${detail.enrolment.completedAt.slice(0, 10)}` : ""}
                   </small>
                 </div>
-                {status === "parent_accepted" ? (
+                {status === "parent_accepted" && canStartDelivery ? (
                   <Button
                     variant="primary"
                     size="compact"
-                    onClick={() => {
-                      service.startEnrolment(detail.enrolment.id);
-                      router.push(`/students/${studentId}/enrolments/${detail.enrolment.id}`);
-                    }}
+                    onClick={() => start(detail.enrolment.id)}
                   >
                     Start delivery
                   </Button>

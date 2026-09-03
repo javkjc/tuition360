@@ -3,7 +3,7 @@ import {
 } from "../app/data/api-contract";
 import { MemoryStorageAdapter } from "../app/data/storage";
 import { EduTrackRepository } from "../app/data/repository";
-import { EduTrackService, DomainError, type LessonCompletionInput } from "../app/services/edu-track-service";
+import { EduTrackService, DomainError, type LessonCompletionInput, type LessonProgressInput } from "../app/services/edu-track-service";
 import {
   createApplicationRuntimeLogger,
   type ApplicationAuditEvent,
@@ -58,6 +58,17 @@ function lessonInput(value: unknown): LessonCompletionInput | null {
     resultSummary,
     issueTakeHome: value.issueTakeHome === true,
   };
+}
+
+function lessonProgressInput(value: unknown): LessonProgressInput | null {
+  if (!isRecord(value)) return null;
+  const activitiesConducted = stringArray(value.activitiesConducted);
+  const teacherObservations = stringValue(value.teacherObservations);
+  const resultSummary = value.resultSummary === undefined || value.resultSummary === null
+    ? value.resultSummary === null ? null : undefined
+    : stringValue(value.resultSummary);
+  if (!activitiesConducted || teacherObservations === null || resultSummary === null && value.resultSummary !== undefined && value.resultSummary !== null) return null;
+  return { activitiesConducted, teacherObservations, resultSummary };
 }
 
 function summary(value: unknown, id: string): Readonly<Record<string, unknown>> {
@@ -129,6 +140,15 @@ async function startLesson(
     const changedEnrolment = beforeEnrolment && JSON.stringify(beforeEnrolment) !== JSON.stringify(enrolment) ? enrolment : null;
     const changedSessions = changedEntities(before.lessonSessions, after.lessonSessions);
     const changedActivities = changedEntities(before.activityRecords, after.activityRecords);
+    if (!changedEnrolment && changedSessions.length === 0 && changedActivities.length === 0) {
+      const current = await currentRevisions(repository);
+      return Response.json({
+        responses: [
+          lessonPatchResponse(current.get("lessons") ?? 0, [], []),
+          enrolmentPatchResponse(current.get("enrolments") ?? 0, []),
+        ],
+      });
+    }
     const audit: ApplicationAuditEvent = {
       action: "LESSON_ENROLMENT_STARTED",
       category: "APPLICATION",
@@ -191,6 +211,15 @@ async function completeLesson(
     const changedEnrolment = beforeEnrolment && afterEnrolment && JSON.stringify(beforeEnrolment) !== JSON.stringify(afterEnrolment)
       ? afterEnrolment
       : null;
+    if (changedSessions.length === 0 && changedActivities.length === 0 && !changedEnrolment) {
+      const current = await currentRevisions(repository);
+      return Response.json({
+        responses: [
+          lessonPatchResponse(current.get("lessons") ?? 0, [], []),
+          enrolmentPatchResponse(current.get("enrolments") ?? 0, []),
+        ],
+      });
+    }
     const audit: ApplicationAuditEvent = {
       action: "LESSON_COMPLETED",
       category: "APPLICATION",
@@ -224,12 +253,70 @@ async function completeLesson(
   }
 }
 
+async function saveLessonProgress(
+  environment: Tuition360AuthEnvironment,
+  authorization: Tuition360AuthorizedRequest,
+  lessonSessionId: string,
+  input: LessonProgressInput,
+  revisions: ReadonlyMap<Tuition360Resource, number>,
+): Promise<Response> {
+  if (!environment.DB) return Response.json({ error: "production_storage_unavailable" }, { status: 503 });
+  const repository = new D1EduTrackRepository(environment.DB);
+  try {
+    const storedLesson = await repository.getLessonSession(lessonSessionId);
+    if (!storedLesson) throw new DomainError(`Unknown lesson session: ${lessonSessionId}`);
+    const before = await repository.loadLessonCommandSnapshot(storedLesson.enrolmentId);
+    if (!before.lessonSessions.some((lesson) => lesson.id === lessonSessionId)) throw new DomainError(`Unknown lesson session: ${lessonSessionId}`);
+    const localRepository = new EduTrackRepository(new MemoryStorageAdapter(before));
+    new EduTrackService(localRepository, authorization.actor.id).saveLessonProgress(lessonSessionId, input);
+    const after = localRepository.getSnapshot();
+    const changedSessions = changedEntities(before.lessonSessions, after.lessonSessions);
+    const changedActivities = changedEntities(before.activityRecords, after.activityRecords);
+    if (changedSessions.length === 0 && changedActivities.length === 0) {
+      const current = await currentRevisions(repository);
+      return Response.json({ responses: [lessonPatchResponse(current.get("lessons") ?? 0, [], [])] });
+    }
+    const target = after.lessonSessions.find((lesson) => lesson.id === lessonSessionId);
+    if (!target) throw new DomainError(`Unknown lesson session: ${lessonSessionId}`);
+    const audit: ApplicationAuditEvent = {
+      action: "LESSON_UPDATED",
+      category: "APPLICATION",
+      outcome: "SUCCESS",
+      target: { type: "lesson_session", id: lessonSessionId },
+      before: summary(before.lessonSessions, lessonSessionId),
+      after: {
+        ...summary(after.lessonSessions, lessonSessionId),
+        enrolmentId: target.enrolmentId,
+        lessonTemplateId: target.lessonTemplateId,
+      },
+    };
+    const next = await repository.persistLessonMutation({
+      enrolment: null,
+      lessonSessions: changedSessions,
+      activityRecords: changedActivities,
+      expectedLessonRevision: revisions.get("lessons") ?? 0,
+      expectedEnrolmentRevision: revisions.get("enrolments") ?? 0,
+    }, [applicationAuditStatement(environment, authorization, audit)]);
+    if (next === null) return conflict(await currentRevisions(repository));
+    return Response.json({ responses: [lessonPatchResponse(next.get("lessons") ?? 0, changedSessions, changedActivities)] });
+  } catch (error: unknown) {
+    if (error instanceof DomainError || error instanceof InvalidDomainTransitionError) {
+      return Response.json({ error: "validation_failed", message: error.message }, { status: 400 });
+    }
+    createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({
+      event: "tuition360.lesson.progress_failed",
+      fields: { errorName: error instanceof Error ? error.name : "UnknownError", lessonCommand: "progress", ...payloadIntegrityLogFields(error) },
+    });
+    return Response.json({ error: "lesson_mutation_failed" }, { status: 500 });
+  }
+}
+
 export async function handleLessonRequest(
   request: Request,
   environment: Tuition360AuthEnvironment,
   segments: readonly string[],
 ): Promise<Response | null> {
-  if (request.method === "PUT") return Response.json({ error: "resource_mutation_retired" }, { status: 410, headers: { Allow: "GET" } });
+  if (request.method === "PUT") return Response.json({ error: "resource_mutation_retired" }, { status: 410, headers: { Allow: "GET, POST, PATCH" } });
   const lessonId = segments[0] ?? null;
   const command = segments[1] ?? null;
   if (request.method === "GET") {
@@ -251,7 +338,16 @@ export async function handleLessonRequest(
       return Response.json({ error: "lesson_read_failed" }, { status: 500 });
     }
   }
-  if (request.method !== "POST" || (segments.length !== 1 && segments.length !== 2)) return new Response(null, { status: 405, headers: { Allow: "GET, POST, PUT" } });
+  if (request.method === "PATCH") {
+    if (segments.length !== 1 || !lessonId) return new Response(null, { status: 405, headers: { Allow: "GET, POST, PATCH" } });
+    const authorization = await authorizeTuition360Request(request, environment, "lessons.manage", { mutation: true });
+    if (authorization instanceof Response) return authorization;
+    const body = requestRecord(await request.json().catch(() => null));
+    const revisions = expectedRevisions(body);
+    const input = lessonProgressInput(body?.lesson);
+    return revisions && input ? saveLessonProgress(environment, authorization, lessonId, input, revisions) : Response.json({ error: "invalid_lesson_request" }, { status: 400 });
+  }
+  if (request.method !== "POST" || (segments.length !== 1 && segments.length !== 2)) return new Response(null, { status: 405, headers: { Allow: "GET, POST, PATCH" } });
   const authorization = await authorizeTuition360Request(request, environment, "lessons.manage", { mutation: true });
   if (authorization instanceof Response) return authorization;
   const enrolmentAuthorization = await authorizeTuition360Request(request, environment, "enrolments.manage", { mutation: true });
@@ -267,5 +363,5 @@ export async function handleLessonRequest(
     const input = lessonInput(body?.lesson);
     return input ? completeLesson(environment, authorization, lessonId, input, revisions) : Response.json({ error: "invalid_lesson_request" }, { status: 400 });
   }
-  return new Response(null, { status: 405, headers: { Allow: "GET, POST, PUT" } });
+  return new Response(null, { status: 405, headers: { Allow: "GET, POST, PATCH" } });
 }

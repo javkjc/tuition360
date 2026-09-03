@@ -1,0 +1,9 @@
+Command:
+rtk node --experimental-transform-types --loader ./tests/typescript-module-loader.mjs --input-type=module - <<'NODE' ... NODE
+
+Driver surface: migrated in-memory SQLite through the direct `D1EduTrackRepository.persistLessonMutation()` boundary; authenticated HTTP was not involved.
+
+Observed output:
+{"scenario":"direct_repository_invalid_upcoming_to_completed","returnedLessonRevision":2,"storedStatus":"completed","storedConductedAt":"2026-09-04T00:00:00.000Z","expected":"reject_invalid_lesson_transition","invalidWriteAccepted":true}
+
+This is a boundary failure. The inspected HTTP handlers call the service guard first, but the repository method itself accepted the invalid upcoming -> completed transition.

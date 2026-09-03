@@ -1,0 +1,7 @@
+Command:
+rtk npm run lint
+
+Result: exit_code=0; errors=0; warnings=2.
+Warnings:
+/Users/javk/projects/tuition360/worker-configuration.d.ts:10447:44 unused eslint-disable directive
+/Users/javk/projects/tuition360/worker-configuration.d.ts:10464:70 unused eslint-disable directive

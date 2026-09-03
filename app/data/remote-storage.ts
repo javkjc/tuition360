@@ -342,7 +342,25 @@ export class RemoteStorageAdapter implements StorageAdapter {
     const previousSessions = new Map(before.lessonSessions.map((session) => [session.id, session]));
     const changedSession = after.lessonSessions.find((session) => JSON.stringify(previousSessions.get(session.id)) !== JSON.stringify(session));
     if (!changedSession) throw new Error("Lesson resource changed without a supported domain mutation");
-    if (changedSession.status !== "completed") throw new Error("Lesson update requires the completion command");
+    if (changedSession.status !== "completed") {
+      const responses = await this.flushCommandMulti(
+        "/api/lessons/" + changedSession.id,
+        "PATCH",
+        {
+          lesson: {
+            activitiesConducted: changedSession.activitiesConducted,
+            teacherObservations: changedSession.teacherObservations,
+            resultSummary: changedSession.resultSummary,
+          },
+          expectedRevisions,
+        },
+        ["lessons"],
+        ["lessons"],
+      );
+      const primary = responses[0];
+      if (!primary) throw new Error("Lesson progress update returned no primary response");
+      return { primary, handledResources: ["lessons"] };
+    }
     const responses = await this.flushCommandMulti(
       "/api/lessons/" + changedSession.id + "/complete",
       "POST",

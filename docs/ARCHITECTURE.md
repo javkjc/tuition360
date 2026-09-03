@@ -172,6 +172,30 @@ production decision writes the parent decision, activity record, resource
 revisions, and `PARENT_DECISION_RECORDED` application audit event in one D1
 batch. Repeated idempotent decisions do not create a second decision event.
 
+## T3 Lesson Delivery
+
+`LessonTemplate` is curriculum content bound to one immutable
+`curriculumVersionId`. Template rows are immutable through the domain write
+boundary; a later curriculum version receives new template IDs. A
+`LessonSession` is the student-specific delivery record and stores the exact
+enrolment, student, template, lesson order, planned-activity snapshot, delivery
+state, observations, result summary, and completion time. Completed sessions are
+read-only history. No lesson-level rubric engine is introduced because the
+current Lesson domain has no rubric association.
+
+Lesson list and workspace reads use typed Lesson routes. Start, progress save,
+and completion use targeted D1 operations with optimistic revisions.
+`LESSON_ENROLMENT_STARTED`, `LESSON_UPDATED`, and `LESSON_COMPLETED`
+application audit records are written in the same D1 batch as the business
+mutation. Repeated start and completion are no-ops; a completed session is
+never replaced. The demo uses the same service lifecycle and validation rules
+as production. Take-home workflow is not part of T3.
+
+Lesson start requires `lessons.manage` and `enrolments.manage`; progress save
+requires `lessons.manage`; completion requires both because it may advance or
+complete the enrolment. Authenticated reusable-auth identity is the audit
+actor; assigned teacher data is not an actor override.
+
 Migration-owned expression indexes and some cross-row/domain checks remain in
 SQL migrations; Drizzle mirrors the relational columns, keys, indexes, and
 important status checks without claiming to replace those migration-owned
