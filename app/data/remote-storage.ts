@@ -8,7 +8,7 @@ import {
   type Tuition360Resource,
   type Tuition360ResourceEnvelope,
 } from "./api-contract";
-import type { ActivityRecord, Enrolment, LessonSession, TakeHomeAssignment } from "../lib/domain/types";
+import type { ActivityRecord, AssessmentSession, Enrolment, LessonSession, ParentDecision, ReportShare, ReportVersion, Review, TakeHomeAssignment } from "../lib/domain/types";
 import type { EduTrackDatabase, StorageAdapter } from "./storage";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -97,6 +97,87 @@ function isTakeHomeAssignment(value: unknown): value is TakeHomeAssignment {
     && typeof value.updatedAt === "string";
 }
 
+function isAssessmentSession(value: unknown): value is AssessmentSession {
+  return isRecord(value)
+    && typeof value.id === "string"
+    && typeof value.studentId === "string"
+    && (value.enrolmentId === null || typeof value.enrolmentId === "string")
+    && ["screening", "mid_review", "final_review"].includes(value.kind as string)
+    && ["draft", "completed"].includes(value.status as string)
+    && typeof value.assessmentVersionId === "string"
+    && typeof value.rubricVersionId === "string"
+    && typeof value.teacherId === "string"
+    && typeof value.observations === "string"
+    && Array.isArray(value.criterionResults)
+    && (value.overallScore === null || typeof value.overallScore === "number")
+    && (value.tierResult === null || typeof value.tierResult === "string")
+    && (value.completedAt === null || typeof value.completedAt === "string")
+    && (value.draftScores === undefined || Array.isArray(value.draftScores));
+}
+
+function isReview(value: unknown): value is Review {
+  return isRecord(value)
+    && typeof value.id === "string"
+    && typeof value.enrolmentId === "string"
+    && typeof value.studentId === "string"
+    && ["mid_review", "final_review"].includes(value.kind as string)
+    && ["scheduled", "due", "in_progress", "completed"].includes(value.status as string)
+    && (value.sessionId === null || typeof value.sessionId === "string")
+    && Number.isInteger(value.dueAfterLessonOrder)
+    && (value.curriculumVersionId === undefined || typeof value.curriculumVersionId === "string")
+    && (value.reviewerId === undefined || typeof value.reviewerId === "string")
+    && (value.observations === undefined || typeof value.observations === "string")
+    && (value.outcome === undefined || value.outcome === null || ["progressing", "needs_support", "completed"].includes(value.outcome as string))
+    && (value.recommendation === undefined || value.recommendation === null || typeof value.recommendation === "string")
+    && (value.reportVersionId === undefined || value.reportVersionId === null || typeof value.reportVersionId === "string")
+    && (value.revision === undefined || Number.isInteger(value.revision));
+}
+
+function isReportVersion(value: unknown): value is ReportVersion {
+  return isRecord(value)
+    && typeof value.id === "string"
+    && typeof value.studentId === "string"
+    && (value.enrolmentId === null || typeof value.enrolmentId === "string")
+    && (value.sessionId === null || typeof value.sessionId === "string")
+    && ["screening_evaluation", "mid_curriculum_progress", "curriculum_completion"].includes(value.type as string)
+    && typeof value.displayType === "string"
+    && Number.isInteger(value.versionNumber)
+    && ["current", "superseded"].includes(value.status as string)
+    && typeof value.publishedAt === "string"
+    && typeof value.authorTeacherId === "string"
+    && (value.reviewId === undefined || value.reviewId === null || typeof value.reviewId === "string")
+    && (value.curriculumVersionId === undefined || value.curriculumVersionId === null || typeof value.curriculumVersionId === "string")
+    && (value.overallScore === null || typeof value.overallScore === "number")
+    && Array.isArray(value.criterionBreakdown)
+    && typeof value.teacherSummary === "string"
+    && Array.isArray(value.strengths)
+    && Array.isArray(value.developmentAreas);
+}
+
+function isReportShare(value: unknown): value is ReportShare {
+  return isRecord(value)
+    && typeof value.id === "string"
+    && typeof value.reportVersionId === "string"
+    && typeof value.guardianId === "string"
+    && typeof value.token === "string"
+    && typeof value.createdAt === "string"
+    && (value.expiresAt === null || typeof value.expiresAt === "string")
+    && ["sent", "viewed", "expired", "revoked"].includes(value.status as string)
+    && (value.firstViewedAt === null || typeof value.firstViewedAt === "string")
+    && (value.lastViewedAt === null || typeof value.lastViewedAt === "string");
+}
+
+function isParentDecision(value: unknown): value is ParentDecision {
+  return isRecord(value)
+    && typeof value.id === "string"
+    && typeof value.reportVersionId === "string"
+    && typeof value.guardianId === "string"
+    && typeof value.studentId === "string"
+    && (value.recommendationCurriculumDefinitionId === null || typeof value.recommendationCurriculumDefinitionId === "string")
+    && ["accepted", "discussion_requested"].includes(value.decision as string)
+    && typeof value.decidedAt === "string";
+}
+
 function isPatchArray<T>(value: unknown, guard: (item: unknown) => item is T): value is T[] {
   return Array.isArray(value) && value.every(guard);
 }
@@ -118,6 +199,12 @@ function parseResourceCommandResponse(resource: Tuition360Resource, value: unkno
   }
   if (resource === "assignments" && isPatchArray(patch.takeHomeAssignments, isTakeHomeAssignment)) {
     return { resource, revision, patch: { takeHomeAssignments: patch.takeHomeAssignments, activityRecords } };
+  }
+  if (resource === "reviews" && isPatchArray(patch.reviews, isReview) && isPatchArray(patch.assessmentSessions, isAssessmentSession)) {
+    return { resource, revision, patch: { reviews: patch.reviews, assessmentSessions: patch.assessmentSessions, activityRecords } };
+  }
+  if (resource === "reports" && isPatchArray(patch.reportVersions, isReportVersion) && isPatchArray(patch.reportShares, isReportShare) && isPatchArray(patch.parentDecisions, isParentDecision)) {
+    return { resource, revision, patch: { reportVersions: patch.reportVersions, reportShares: patch.reportShares, parentDecisions: patch.parentDecisions, activityRecords } };
   }
   return null;
 }
@@ -150,6 +237,23 @@ function mergeResourcePatch(database: EduTrackDatabase, response: ResourceRespon
     return {
       ...database,
       takeHomeAssignments: mergeById(database.takeHomeAssignments, patch.takeHomeAssignments ?? []),
+      activityRecords,
+    };
+  }
+  if (response.resource === "reviews") {
+    return {
+      ...database,
+      reviews: mergeById(database.reviews, patch.reviews ?? []),
+      assessmentSessions: mergeById(database.assessmentSessions, patch.assessmentSessions ?? []),
+      activityRecords,
+    };
+  }
+  if (response.resource === "reports") {
+    return {
+      ...database,
+      reportVersions: mergeById(database.reportVersions, patch.reportVersions ?? []),
+      reportShares: mergeById(database.reportShares, patch.reportShares ?? []),
+      parentDecisions: mergeById(database.parentDecisions, patch.parentDecisions ?? []),
       activityRecords,
     };
   }
@@ -203,10 +307,13 @@ export class RemoteStorageAdapter implements StorageAdapter {
         let current = previous;
         const screeningCompletion = changedResources.includes("screenings") && isScreeningCompletion(previous, database);
         const lessonStart = isLessonStart(previous, database);
+        const reviewCompletion = changedResources.includes("reviews") && isReviewCompletion(previous, database);
         const orderedResources: Tuition360Resource[] = screeningCompletion
           ? ["screenings", ...changedResources.filter((resource) => resource !== "screenings")]
           : lessonStart
             ? ["lessons", ...changedResources.filter((resource) => resource !== "lessons")]
+            : reviewCompletion
+              ? ["reviews", ...changedResources.filter((resource) => resource !== "reviews")]
             : changedResources;
         const handled = new Set<Tuition360Resource>();
         for (const resource of orderedResources) {
@@ -272,7 +379,57 @@ export class RemoteStorageAdapter implements StorageAdapter {
     if (resource === "screenings") return this.flushScreenings(before, database, expectedRevision);
     if (resource === "lessons") return this.flushLessons(before, database);
     if (resource === "assignments") return this.flushAssignments(before, database, expectedRevision);
+    if (resource === "reviews") return this.flushReviews(before, database);
     throw new Error(`Production mutation for ${resource} requires a typed command`);
+  }
+
+  private async flushReviews(before: EduTrackDatabase, after: EduTrackDatabase): Promise<FlushResult> {
+    const previousReviews = new Map(before.reviews.map((review) => [review.id, review]));
+    const changedReview = after.reviews.find((review) => JSON.stringify(previousReviews.get(review.id)) !== JSON.stringify(review));
+    if (!changedReview) throw new Error("Review resource changed without a supported domain mutation");
+    const previousReview = previousReviews.get(changedReview.id);
+    if (!previousReview) throw new Error("Review creation requires an explicit review command");
+    const session = changedReview.sessionId
+      ? after.assessmentSessions.find((item) => item.id === changedReview.sessionId && item.kind === changedReview.kind)
+      : null;
+    if (!session) throw new Error("Review mutation has no pinned assessment session");
+    const scores = session.draftScores?.map((score) => score === null ? "" : String(score))
+      ?? session.criterionResults.map((result) => String(result.score));
+    const review = {
+      scores,
+      observations: changedReview.observations ?? session.observations,
+      outcome: changedReview.outcome ?? null,
+      recommendation: changedReview.recommendation ?? null,
+    };
+    const complete = changedReview.status === "completed" && previousReview.status !== "completed";
+    const final = changedReview.kind === "final_review";
+    const enrolmentChanged = final && after.enrolments.some((enrolment) => JSON.stringify(before.enrolments.find((item) => item.id === enrolment.id)) !== JSON.stringify(enrolment) && enrolment.id === changedReview.enrolmentId);
+    const resources: Tuition360Resource[] = ["reviews"];
+    if (complete) resources.push("reports");
+    if (enrolmentChanged) resources.push("enrolments");
+    const expectedRevisions = Object.fromEntries(resources.map((item) => [item, this.revisions.get(item) ?? 0]));
+    if (complete) {
+      const responses = await this.flushCommandMulti(
+        `/api/reviews/${changedReview.id}/complete`,
+        "POST",
+        { revision: previousReview.revision ?? 1, review, expectedRevisions },
+        resources,
+      );
+      const primary = responses[0];
+      if (!primary) throw new Error("Review completion returned no primary response");
+      return { primary, sideEffects: responses.slice(1), handledResources: resources };
+    }
+    const path = changedReview.status === "in_progress" && previousReview.status !== "in_progress"
+      ? `/api/reviews/${changedReview.id}/start`
+      : `/api/reviews/${changedReview.id}`;
+    const method = path.endsWith("/start") ? "POST" : "PATCH";
+    const body = path.endsWith("/start")
+      ? { revision: previousReview.revision ?? 1, expectedRevisions }
+      : { revision: previousReview.revision ?? 1, review, expectedRevisions };
+    const responses = await this.flushCommandMulti(path, method, body, ["reviews"], ["reviews"]);
+    const primary = responses[0];
+    if (!primary) throw new Error("Review mutation returned no primary response");
+    return { primary, handledResources: ["reviews"] };
   }
 
   private async flushStudents(before: EduTrackDatabase, after: EduTrackDatabase, expectedRevision: number): Promise<FlushResult> {
@@ -468,7 +625,9 @@ export class RemoteStorageAdapter implements StorageAdapter {
   }
 
   private async flushCommandMulti(path: string, method: "POST" | "PATCH" | "DELETE", json: unknown, resources: readonly Tuition360Resource[], requiredResources: readonly Tuition360Resource[] = resources): Promise<ResourceResponse[]> {
-    const commandBody = isRecord(json) ? { ...json, expectedRevision: this.revisions.get("screenings") ?? 0 } : { expectedRevision: this.revisions.get("screenings") ?? 0 };
+    const commandBody = isRecord(json)
+      ? json.expectedRevisions === undefined ? { ...json, expectedRevision: this.revisions.get(resources[0] ?? "screenings") ?? 0 } : json
+      : { expectedRevision: this.revisions.get(resources[0] ?? "screenings") ?? 0 };
     const value: unknown = await ky(path, { method, json: commandBody }).json<unknown>();
     if (!isRecord(value) || !Array.isArray(value.responses)) throw new Error("Invalid multi-resource command response");
     const responseList: unknown[] = value.responses;
@@ -490,6 +649,10 @@ function isScreeningCompletion(before: EduTrackDatabase, after: EduTrackDatabase
 
 function isLessonStart(before: EduTrackDatabase, after: EduTrackDatabase): boolean {
   return after.enrolments.some((enrolment) => enrolment.status === "in_progress" && before.enrolments.find((previous) => previous.id === enrolment.id)?.status === "parent_accepted");
+}
+
+function isReviewCompletion(before: EduTrackDatabase, after: EduTrackDatabase): boolean {
+  return after.reviews.some((review) => review.status === "completed" && before.reviews.find((previous) => previous.id === review.id)?.status !== "completed");
 }
 
 function studentCreatePayload(student: EduTrackDatabase["students"][number]) {

@@ -119,13 +119,16 @@ function validateEnrolmentTransitions(before: EduTrackDatabase, after: EduTrackD
     if (previous.studentId !== next.studentId || previous.curriculumVersionId !== next.curriculumVersionId || previous.teacherId !== next.teacherId || previous.sourceScreeningId !== next.sourceScreeningId) {
       throw new InvalidDomainTransitionError("enrolment_identity_changed");
     }
+    if (previous.status !== next.status && previous.status === "in_progress" && next.status === "completed") {
+      throw new InvalidDomainTransitionError("enrolment_completion_requires_review");
+    }
     if (previous.status !== next.status && !canTransition(previous.status, next.status)) {
       throw new InvalidDomainTransitionError("enrolment_transition_invalid");
     }
   }
 }
 
-function validateReferences(database: EduTrackDatabase): void {
+function validateReferences(database: EduTrackDatabase, deferredCollections: ReadonlySet<string> = new Set()): void {
   assertUniqueIds(database);
   validateDefinitionContent(database);
   validateLifecycleAndResults(database);
@@ -219,14 +222,46 @@ function validateReferences(database: EduTrackDatabase): void {
     }
   }
   for (const review of database.reviews) {
-    if (enrolments.get(review.enrolmentId)?.studentId !== review.studentId) {
+    const recommendation: unknown = review.recommendation;
+    if (recommendation !== undefined && recommendation !== null && typeof recommendation !== "string") {
+      throw new InvalidDomainTransitionError("review_recommendation_invalid");
+    }
+    const enrolment = enrolments.get(review.enrolmentId);
+    if (enrolment?.studentId !== review.studentId) {
       throw new InvalidDomainTransitionError("review_student_scope");
     }
+    if (review.curriculumVersionId !== undefined && review.curriculumVersionId !== enrolment?.curriculumVersionId) throw new InvalidDomainTransitionError("review_curriculum_scope");
+    if (review.reviewerId !== undefined && !staffIds.has(review.reviewerId)) throw new InvalidDomainTransitionError("review_reviewer_reference");
+    if (review.sessionId !== null) {
+      const session = assessmentSessions.get(review.sessionId);
+      if (!session || session.studentId !== review.studentId || session.enrolmentId !== review.enrolmentId || session.kind !== review.kind) throw new InvalidDomainTransitionError("review_session_scope");
+    }
+    if (review.reportVersionId !== undefined && review.reportVersionId !== null) {
+      const report = reports.get(review.reportVersionId);
+      if (!report && deferredCollections.has("reportVersions")) continue;
+      if (!report || report.reviewId !== review.id || report.studentId !== review.studentId || report.enrolmentId !== review.enrolmentId) throw new InvalidDomainTransitionError("review_report_scope");
+    }
+  }
+  const finalReviewEnrolments = new Set<string>();
+  for (const review of database.reviews.filter((item) => item.kind === "final_review")) {
+    if (finalReviewEnrolments.has(review.enrolmentId)) throw new InvalidDomainTransitionError("duplicate_final_review");
+    finalReviewEnrolments.add(review.enrolmentId);
   }
   for (const report of database.reportVersions) {
     if (!studentIds.has(report.studentId)) throw new InvalidDomainTransitionError("report_student_reference");
     if (report.enrolmentId !== null && enrolments.get(report.enrolmentId)?.studentId !== report.studentId) {
       throw new InvalidDomainTransitionError("report_enrolment_scope");
+    }
+    if (report.curriculumVersionId !== undefined && report.enrolmentId !== null && report.curriculumVersionId !== enrolments.get(report.enrolmentId)?.curriculumVersionId) throw new InvalidDomainTransitionError("report_curriculum_scope");
+    if (report.reviewId !== undefined && report.reviewId !== null) {
+      const review = database.reviews.find((item) => item.id === report.reviewId);
+      if (!review && deferredCollections.has("reviews")) continue;
+      if (!review || review.studentId !== report.studentId || review.enrolmentId !== report.enrolmentId || review.curriculumVersionId !== report.curriculumVersionId) throw new InvalidDomainTransitionError("report_review_scope");
+      if (report.type === "curriculum_completion" && (review.kind !== "final_review" || review.status !== "completed" || review.sessionId !== report.sessionId)) {
+        throw new InvalidDomainTransitionError("curriculum_completion_review_scope");
+      }
+    } else if (report.type === "curriculum_completion") {
+      throw new InvalidDomainTransitionError("curriculum_completion_review_missing");
     }
     if (report.recommendationCurriculumVersionId !== undefined && report.recommendationCurriculumVersionId !== null) {
       const recommendation = curriculumVersions.get(report.recommendationCurriculumVersionId);
@@ -288,6 +323,13 @@ function validateImmutableCollections(before: EduTrackDatabase, after: EduTrackD
       throw new InvalidDomainTransitionError("assessment_source_changed");
     }
   }
+  for (const review of before.reviews) {
+    const next = existingById(after.reviews, review.id);
+    if (!next) throw new InvalidDomainTransitionError("review_history_removed");
+    if (review.studentId !== next.studentId || review.enrolmentId !== next.enrolmentId || review.kind !== next.kind || review.curriculumVersionId !== next.curriculumVersionId) throw new InvalidDomainTransitionError("review_identity_changed");
+    if (review.status !== "completed" && next.status === "completed") throw new InvalidDomainTransitionError("review_completion_requires_command");
+    if (review.status === "completed" && !sameJson(review, next)) throw new InvalidDomainTransitionError("review_final_state_invalid");
+  }
   for (const report of before.reportVersions) {
     const next = existingById(after.reportVersions, report.id);
     if (!next) throw new InvalidDomainTransitionError("report_history_removed");
@@ -305,8 +347,9 @@ export function validateResourceTransition(
   before: EduTrackDatabase,
   after: EduTrackDatabase,
   resource: Tuition360Resource,
+  deferredCollections: ReadonlySet<string> = new Set(),
 ): void {
-  validateReferences(after);
+  validateReferences(after, deferredCollections);
   if (resource !== "dashboard") {
     validateImmutableCollections(before, after);
     validateEnrolmentTransitions(before, after);

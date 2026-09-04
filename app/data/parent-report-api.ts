@@ -1,6 +1,6 @@
 import type { ParentDecision, ReportVersion, Student } from "../lib/domain/types";
 
-export type ParentReportData = Pick<ReportVersion, "id" | "studentId" | "enrolmentId" | "type" | "displayType" | "versionNumber" | "status" | "publishedAt" | "overallScore" | "criterionBreakdown" | "tierLabel" | "recommendationCurriculumDefinitionId" | "teacherSummary" | "strengths" | "developmentAreas">;
+export type ParentReportData = Pick<ReportVersion, "id" | "studentId" | "enrolmentId" | "sessionId" | "type" | "displayType" | "versionNumber" | "status" | "publishedAt" | "overallScore" | "criterionBreakdown" | "tierLabel" | "recommendationCurriculumDefinitionId" | "recommendationCurriculumVersionId" | "teacherSummary" | "strengths" | "developmentAreas" | "reviewId" | "curriculumVersionId" | "lessonsCompleted" | "lessonsTotal" | "takeHomeCompleted" | "takeHomeAssigned" | "screeningBaselineScore" | "reviewOutcome" | "recommendation">;
 
 export type ParentReportResponse = Readonly<{
   readonly report: ParentReportData;
@@ -8,6 +8,7 @@ export type ParentReportResponse = Readonly<{
   readonly guardian: Readonly<{ readonly relationship: string }>;
   readonly recommendation: Readonly<{ readonly name: string }> | null;
   readonly decision: Pick<ParentDecision, "decision" | "decidedAt"> | null;
+  readonly actionableRecommendation: boolean;
 }>;
 
 export type ParentDecisionResponse = Pick<ParentDecision, "decision" | "decidedAt">;
@@ -44,10 +45,20 @@ function parseDecision(value: unknown): ParentDecisionResponse | null {
 
 function parseReport(value: unknown): ParentReportData | null {
   if (!isRecord(value)) return null;
-  if (!isString(value.id) || !isString(value.studentId) || !isNullableString(value.enrolmentId)) return null;
+  if (!isString(value.id) || !isString(value.studentId) || !isNullableString(value.enrolmentId) || !isNullableString(value.sessionId)) return null;
   if (!isString(value.type) || !isString(value.displayType) || typeof value.versionNumber !== "number" || !isString(value.status) || !isString(value.publishedAt)) return null;
   if (!isNullableNumber(value.overallScore) || !isCriterionBreakdown(value.criterionBreakdown) || !isNullableString(value.tierLabel)) return null;
   if (!isNullableString(value.recommendationCurriculumDefinitionId) || !isString(value.teacherSummary) || !isStringArray(value.strengths) || !isStringArray(value.developmentAreas)) return null;
+  if (value.recommendationCurriculumVersionId !== undefined && !isNullableString(value.recommendationCurriculumVersionId)) return null;
+  if (value.reviewId !== undefined && !isNullableString(value.reviewId)) return null;
+  if (value.curriculumVersionId !== undefined && !isNullableString(value.curriculumVersionId)) return null;
+  if (value.lessonsCompleted !== undefined && typeof value.lessonsCompleted !== "number") return null;
+  if (value.lessonsTotal !== undefined && typeof value.lessonsTotal !== "number") return null;
+  if (value.takeHomeCompleted !== undefined && typeof value.takeHomeCompleted !== "number") return null;
+  if (value.takeHomeAssigned !== undefined && typeof value.takeHomeAssigned !== "number") return null;
+  if (value.screeningBaselineScore !== undefined && !isNullableNumber(value.screeningBaselineScore)) return null;
+  if (value.reviewOutcome !== undefined && value.reviewOutcome !== null && !["progressing", "needs_support", "completed"].includes(value.reviewOutcome as string)) return null;
+  if (value.recommendation !== undefined && !isNullableString(value.recommendation)) return null;
   return value as ParentReportData;
 }
 
@@ -66,7 +77,9 @@ export function parseParentReportResponse(value: unknown): ParentReportResponse 
       ? { name: value.recommendation.name }
       : null;
   const decision = value.decision === null ? null : parseDecision(value.decision);
-  return report && student && guardian ? { report, student, guardian, recommendation, decision } : null;
+  return report && student && guardian && typeof value.actionableRecommendation === "boolean"
+    ? { report, student, guardian, recommendation, decision, actionableRecommendation: value.actionableRecommendation }
+    : null;
 }
 
 export function parseParentDecisionResponse(value: unknown): ParentDecisionResponse | null {

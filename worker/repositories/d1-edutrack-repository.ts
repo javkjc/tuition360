@@ -9,10 +9,13 @@ import { emptyDatabase, isEduTrackDatabase, type EduTrackDatabase } from "../../
 import type {
   ActivityRecord,
   ActivityType,
+  AssessmentSession,
   CurriculumVersion,
   Enrolment,
   LessonSession,
   LessonTemplate,
+  ReportVersion,
+  Review,
   TakeHomeAssignment,
 } from "../../app/lib/domain/types";
 import { lessonSessionTransitionError } from "../../app/lib/domain/lesson-validation";
@@ -67,6 +70,7 @@ const RESOURCE_REVISION_TABLE = "tuition360_resource_revisions";
 
 type StoredRow = Readonly<{ readonly id?: string; readonly payload: string }>;
 type RevisionRow = Readonly<{ readonly revision: number }>;
+type ColumnRow = Readonly<{ readonly name: string }>;
 type TokenHashRow = Readonly<{ readonly id: string; readonly token_hash: string | null }>;
 type ParentShareRow = Readonly<{
   readonly report_version_id: string;
@@ -94,6 +98,16 @@ export type Tuition360TakeHomeMutation = Readonly<{
   readonly assignment: TakeHomeAssignment;
   readonly activityRecords: readonly ActivityRecord[];
   readonly expectedAssignmentRevision: number;
+}>;
+
+export type Tuition360ReviewMutation = Readonly<{
+  readonly review: Review;
+  readonly assessmentSession: AssessmentSession;
+  readonly report: ReportVersion | null;
+  readonly supersededReport: ReportVersion | null;
+  readonly enrolment: Enrolment | null;
+  readonly activityRecords: readonly ActivityRecord[];
+  readonly expectedRevisions: ReadonlyMap<Tuition360Resource, number>;
 }>;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -275,6 +289,59 @@ function insertTakeHomeAssignmentStatement(database: D1Database, assignment: Tak
     assignment.updatedAt,
     payloadForEntity("takeHomeAssignments", assignment),
   );
+}
+
+function insertReviewStatement(database: D1Database, review: Review, now: string): D1Statement {
+  const payload = payloadForEntity("reviews", review);
+  const values = [
+    ...commonValues("reviews", review, payload, now, null),
+    review.reviewerId ?? null,
+    review.revision ?? 1,
+    review.createdAt ?? now,
+    review.completedAt ?? null,
+  ];
+  return database.prepare(
+    `INSERT INTO tuition360_reviews
+      (id, school_id, student_id, guardian_id, enrolment_id, definition_id,
+       curriculum_version_id, assessment_version_id, rubric_version_id,
+       lesson_template_id, session_id, report_version_id, entity_type, entity_id,
+       teacher_id, status, kind, version_number, token_hash, expires_at, payload,
+       updated_at, reviewer_id, revision, created_at, completed_at)
+     VALUES (${values.map(() => "?").join(", ")})
+     ON CONFLICT(id) DO UPDATE SET
+       school_id = excluded.school_id, student_id = excluded.student_id,
+       enrolment_id = excluded.enrolment_id, curriculum_version_id = excluded.curriculum_version_id,
+       session_id = excluded.session_id, report_version_id = excluded.report_version_id,
+       teacher_id = excluded.teacher_id, status = excluded.status, kind = excluded.kind,
+       version_number = excluded.version_number, payload = excluded.payload, updated_at = excluded.updated_at,
+       reviewer_id = excluded.reviewer_id, revision = excluded.revision,
+       created_at = excluded.created_at, completed_at = excluded.completed_at`,
+  ).bind(...values);
+}
+
+function insertReportVersionStatement(database: D1Database, report: ReportVersion, now: string): D1Statement {
+  const payload = payloadForEntity("reportVersions", report);
+  const values = [
+    ...commonValues("reportVersions", report, payload, now, null),
+    report.recommendationCurriculumVersionId ?? null,
+    report.reviewId ?? null,
+  ];
+  return database.prepare(
+    `INSERT INTO tuition360_report_versions
+      (id, school_id, student_id, guardian_id, enrolment_id, definition_id,
+       curriculum_version_id, assessment_version_id, rubric_version_id,
+       lesson_template_id, session_id, report_version_id, entity_type, entity_id,
+       teacher_id, status, kind, version_number, token_hash, expires_at, payload,
+       updated_at, recommendation_curriculum_version_id, review_id)
+     VALUES (${values.map(() => "?").join(", ")})
+     ON CONFLICT(id) DO UPDATE SET
+       school_id = excluded.school_id, student_id = excluded.student_id,
+       enrolment_id = excluded.enrolment_id, curriculum_version_id = excluded.curriculum_version_id,
+       session_id = excluded.session_id, teacher_id = excluded.teacher_id, status = excluded.status,
+       kind = excluded.kind, version_number = excluded.version_number, payload = excluded.payload,
+       updated_at = excluded.updated_at, recommendation_curriculum_version_id = excluded.recommendation_curriculum_version_id,
+       review_id = excluded.review_id`,
+  ).bind(...values);
 }
 
 export class D1PayloadIntegrityError extends Error {
@@ -538,18 +605,23 @@ export class D1EduTrackRepository {
     if (writes.some((write) => currentByResource.get(write.envelope.resource) !== write.expectedRevision)) return null;
     const before = await this.load();
     const nextDatabase = writes.reduce((database, write) => mergeTuition360Resource(database, write.envelope), before);
-    validateResourceTransition(before, nextDatabase, writes[0].envelope.resource);
+    const requestedCollections = new Set(writes.flatMap((write) => resourceCollections(write.envelope.resource)));
+    const deferredCollections = new Set<string>();
+    if (!requestedCollections.has("reviews")) deferredCollections.add("reviews");
+    if (!requestedCollections.has("reportVersions")) deferredCollections.add("reportVersions");
+    validateResourceTransition(before, nextDatabase, writes[0].envelope.resource, deferredCollections);
 
     const now = new Date().toISOString();
     const statements: D1Statement[] = [];
     const tokenHashes = writes.some((write) => write.envelope.resource === "reports") ? await this.readTokenHashes() : new Map<string, string>();
+    const t6ReviewColumns = requestedCollections.has("reviews") ? await this.tableColumns("tuition360_reviews") : new Set<string>();
+    const t6ReportColumns = requestedCollections.has("reportVersions") ? await this.tableColumns("tuition360_report_versions") : new Set<string>();
     for (const write of writes) {
       const currentRevision = currentByResource.get(write.envelope.resource) ?? 0;
       statements.push(...this.revisionStatements(write.envelope.resource, write.expectedRevision, currentRevision + 1, now));
     }
     statements.push(...additionalStatements);
     const resources = new Set(writes.map((write) => write.envelope.resource));
-    const requestedCollections = new Set(writes.flatMap((write) => resourceCollections(write.envelope.resource)));
     const collections = PERSISTENCE_ORDER.filter((collection) => requestedCollections.has(collection));
     for (const collection of collections) {
       const previous = new Map(collectionEntries(before, collection).map((entity) => [entity.id, JSON.stringify(entity)]));
@@ -561,7 +633,12 @@ export class D1EduTrackRepository {
         const studentId = collection === "reportShares"
           ? nextDatabase.reportVersions.find((report) => report.id === stringField(entity, "reportVersionId"))?.studentId ?? null
           : null;
-        statements.push(insertEntityStatement(this.database, collection, entity, now, tokenHash, studentId));
+        const statement = collection === "reviews" && t6ReviewColumns.has("reviewer_id")
+          ? insertReviewStatement(this.database, entity as Review, now)
+          : collection === "reportVersions" && t6ReportColumns.has("review_id")
+            ? insertReportVersionStatement(this.database, entity as ReportVersion, now)
+            : insertEntityStatement(this.database, collection, entity, now, tokenHash, studentId);
+        statements.push(statement);
       }
     }
     if (resources.has("students")) {
@@ -615,6 +692,17 @@ export class D1EduTrackRepository {
 
   async loadForResources(resources: readonly Tuition360Resource[]): Promise<EduTrackDatabase> {
     return this.loadCollections([...new Set(resources.flatMap(resourceCollections))]);
+  }
+
+  async getReviewBundle(reviewId: string): Promise<Readonly<{ review: Review; assessmentSession: AssessmentSession | null; report: ReportVersion | null }> | null> {
+    const database = await this.load();
+    const review = database.reviews.find((item) => item.id === reviewId);
+    if (!review) return null;
+    return {
+      review,
+      assessmentSession: review.sessionId ? database.assessmentSessions.find((item) => item.id === review.sessionId) ?? null : null,
+      report: review.reportVersionId ? database.reportVersions.find((item) => item.id === review.reportVersionId) ?? null : null,
+    };
   }
 
   async loadLessonCommandSnapshot(enrolmentId: string): Promise<EduTrackDatabase> {
@@ -727,12 +815,13 @@ export class D1EduTrackRepository {
   ): Promise<EduTrackDatabase> {
     const enrolmentIds = enrolments.map((enrolment) => enrolment.id);
     const curriculumVersionIds = enrolments.map((enrolment) => enrolment.curriculumVersionId);
-    const [versionRows, lessonRows, assignmentRows, screeningRows, reviewRows, activityRows] = await Promise.all([
+    const [versionRows, lessonRows, assignmentRows, screeningRows, reviewRows, reportRows, activityRows] = await Promise.all([
       this.rowsForValues("tuition360_curriculum_versions", "id", curriculumVersionIds),
       this.rowsForValues("tuition360_lesson_sessions", "enrolment_id", enrolmentIds, "json_extract(payload, '$.lessonOrder'), id"),
       this.rowsForValues("tuition360_take_home_assignments", "enrolment_id", enrolmentIds, "json_extract(payload, '$.assignedAt') DESC, id"),
       this.rowsForValues("tuition360_assessment_sessions", "student_id", [studentId]),
       this.rowsForValues("tuition360_reviews", "enrolment_id", enrolmentIds),
+      this.rowsForValues("tuition360_report_versions", "enrolment_id", enrolmentIds),
       this.rowsForValues("tuition360_activity_records", "student_id", [studentId], "json_extract(payload, '$.occurredAt') DESC, id"),
     ]);
     const versions = versionRows.map(parseCurriculumVersion);
@@ -750,6 +839,7 @@ export class D1EduTrackRepository {
       takeHomeAssignments: assignmentRows.map(parseTakeHomeAssignment),
       assessmentSessions: parseRows(screeningRows, "assessmentSessions"),
       reviews: parseRows(reviewRows, "reviews"),
+      reportVersions: parseRows(reportRows, "reportVersions"),
       activityRecords: parseRows(activityRows, "activityRecords"),
     };
     return isEduTrackDatabase(candidate) ? candidate : emptyDatabase();
@@ -864,6 +954,125 @@ export class D1EduTrackRepository {
     const results = await this.database.batch(statements);
     if (results.some((result) => !result.success)) throw new Error("Tuition360 take-home persistence failed");
     return new Map([["assignments", assignmentRevision + 1]]);
+  }
+
+  async persistReviewMutation(
+    mutation: Tuition360ReviewMutation,
+    auditStatements: readonly Tuition360D1Statement[],
+  ): Promise<ReadonlyMap<Tuition360Resource, number> | null> {
+    if (auditStatements.length === 0) throw new Error("Review mutation requires an audit statement");
+    const changedResources: Tuition360Resource[] = ["reviews"];
+    if (mutation.report || mutation.supersededReport) changedResources.push("reports");
+    if (mutation.enrolment) changedResources.push("enrolments");
+    const revisionEntries = await Promise.all(changedResources.map(async (resource) => [resource, await this.readRevision(resource)] as const));
+    const currentRevisions = new Map(revisionEntries);
+    if (changedResources.some((resource) => currentRevisions.get(resource) !== mutation.expectedRevisions.get(resource))) return null;
+
+    const before = await this.load();
+    const currentReview = before.reviews.find((item) => item.id === mutation.review.id);
+    const currentEnrolment = before.enrolments.find((item) => item.id === mutation.review.enrolmentId);
+    if (!currentReview || !currentEnrolment) throw new InvalidDomainTransitionError("review_reference");
+    if (currentEnrolment.studentId !== mutation.review.studentId || mutation.review.curriculumVersionId !== currentEnrolment.curriculumVersionId) {
+      throw new InvalidDomainTransitionError("review_ownership");
+    }
+    if (mutation.review.reviewerId !== currentEnrolment.teacherId || !before.staffUsers.some((staff) => staff.id === mutation.review.reviewerId)) {
+      throw new InvalidDomainTransitionError("review_reviewer");
+    }
+    if ((currentReview.revision ?? 1) + 1 !== (mutation.review.revision ?? 1)) throw new InvalidDomainTransitionError("review_revision");
+    if (mutation.review.status === "completed") {
+      if (currentReview.status !== "in_progress") throw new InvalidDomainTransitionError("review_completion_requires_in_progress");
+      if (currentEnrolment.status !== "in_progress") throw new InvalidDomainTransitionError("review_enrolment_not_in_progress");
+    } else if (mutation.review.status === "in_progress") {
+      if (currentReview.status === "completed") throw new InvalidDomainTransitionError("review_completed_immutable");
+      if (currentReview.status !== "scheduled" && currentReview.status !== "due" && currentReview.status !== "in_progress") {
+        throw new InvalidDomainTransitionError("review_lifecycle_invalid");
+      }
+    } else {
+      throw new InvalidDomainTransitionError("review_lifecycle_invalid");
+    }
+    if (currentReview.sessionId !== null && mutation.review.sessionId !== currentReview.sessionId) {
+      throw new InvalidDomainTransitionError("review_session_reference");
+    }
+    const currentSession = before.assessmentSessions.find((item) => item.id === mutation.assessmentSession.id);
+    if (currentSession && (currentSession.studentId !== mutation.review.studentId || currentSession.enrolmentId !== mutation.review.enrolmentId || currentSession.kind !== mutation.review.kind)) {
+      throw new InvalidDomainTransitionError("review_session_reference");
+    }
+    if (!currentSession && (currentReview.sessionId !== null || mutation.review.sessionId !== mutation.assessmentSession.id)) {
+      throw new InvalidDomainTransitionError("review_session_reference");
+    }
+    if (currentSession && currentSession.status === "completed" && JSON.stringify(currentSession) !== JSON.stringify(mutation.assessmentSession)) {
+      throw new InvalidDomainTransitionError("review_session_final_state_invalid");
+    }
+    if (mutation.report) {
+      if (mutation.report.reviewId !== mutation.review.id
+        || mutation.report.studentId !== mutation.review.studentId
+        || mutation.report.enrolmentId !== mutation.review.enrolmentId
+        || mutation.report.sessionId !== mutation.assessmentSession.id
+        || mutation.report.curriculumVersionId !== currentEnrolment.curriculumVersionId
+        || mutation.report.type !== (mutation.review.kind === "final_review" ? "curriculum_completion" : "mid_curriculum_progress")
+        || mutation.report.status !== "current") {
+        throw new InvalidDomainTransitionError("report_ownership");
+      }
+      const existingReport = before.reportVersions.find((item) => item.id === mutation.report?.id);
+      if (existingReport && JSON.stringify(existingReport) !== JSON.stringify(mutation.report)) throw new InvalidDomainTransitionError("report_history_changed");
+    }
+    if (mutation.supersededReport) {
+      const existingReport = before.reportVersions.find((item) => item.id === mutation.supersededReport?.id);
+      if (!existingReport || existingReport.reviewId !== mutation.review.id || existingReport.status !== "current") {
+        throw new InvalidDomainTransitionError("report_supersession_invalid");
+      }
+      const allowed = { ...existingReport, status: "superseded" as const };
+      if (JSON.stringify(allowed) !== JSON.stringify(mutation.supersededReport)) throw new InvalidDomainTransitionError("report_history_changed");
+    }
+    if (mutation.review.status === "completed" && (mutation.report === null || mutation.report.status !== "current")) throw new InvalidDomainTransitionError("review_report_missing");
+    if (mutation.review.status === "completed" && mutation.report && mutation.review.reportVersionId !== mutation.report.id) {
+      throw new InvalidDomainTransitionError("review_report_scope");
+    }
+    if (mutation.review.status !== "completed" && (mutation.report !== null || mutation.supersededReport !== null || mutation.enrolment !== null)) {
+      throw new InvalidDomainTransitionError("review_completion_state_invalid");
+    }
+    if (mutation.review.status === "completed" && mutation.review.kind === "final_review" && mutation.enrolment === null) {
+      throw new InvalidDomainTransitionError("review_enrolment_completion_missing");
+    }
+    if (mutation.review.kind === "mid_review" && mutation.enrolment !== null) {
+      throw new InvalidDomainTransitionError("review_enrolment_completion_invalid");
+    }
+    if (mutation.enrolment && (mutation.enrolment.id !== currentEnrolment.id || mutation.enrolment.studentId !== currentEnrolment.studentId || mutation.enrolment.curriculumVersionId !== currentEnrolment.curriculumVersionId || mutation.enrolment.status !== "completed" || mutation.enrolment.completedAt === null || !Number.isFinite(Date.parse(mutation.enrolment.completedAt)))) {
+      throw new InvalidDomainTransitionError("review_enrolment_completion_invalid");
+    }
+    const activityIds = [...new Set(mutation.activityRecords.map((record) => record.id))];
+    const existingActivityRows = activityIds.length === 0
+      ? { results: [] as StoredRow[] }
+      : await this.database.prepare(`SELECT id, payload FROM tuition360_activity_records WHERE id IN (${activityIds.map(() => "?").join(", ")})`).bind(...activityIds).all<StoredRow>();
+    const existingActivities = new Map(existingActivityRows.results.map((row) => {
+      const record = parseActivityRecord(row);
+      return [record.id, record] as const;
+    }));
+    const newActivities = mutation.activityRecords.filter((record) => {
+      const existing = existingActivities.get(record.id);
+      if (existing && JSON.stringify(existing) !== JSON.stringify(record)) throw new InvalidDomainTransitionError("activity_history_changed");
+      return !existing;
+    });
+
+    const now = new Date().toISOString();
+    const statements: D1Statement[] = changedResources.flatMap((resource) => this.revisionStatements(resource, mutation.expectedRevisions.get(resource) ?? 0, (currentRevisions.get(resource) ?? 0) + 1, now));
+    statements.push(insertEntityStatement(this.database, "assessmentSessions", mutation.assessmentSession, now, null));
+    statements.push(insertReviewStatement(this.database, mutation.review, now));
+    if (mutation.supersededReport) statements.push(insertReportVersionStatement(this.database, mutation.supersededReport, now));
+    if (mutation.report) statements.push(insertReportVersionStatement(this.database, mutation.report, now));
+    if (mutation.enrolment) statements.push(insertEntityStatement(this.database, "enrolments", mutation.enrolment, now, null));
+    statements.push(...newActivities.map((record) => insertEntityStatement(this.database, "activityRecords", record, now, null)));
+    statements.push(...auditStatements);
+    try {
+      const results = await this.database.batch(statements);
+      if (results.some((result) => !result.success)) throw new Error("Tuition360 review persistence failed");
+    } catch (error: unknown) {
+      const latestEntries = await Promise.all(changedResources.map(async (resource) => [resource, await this.readRevision(resource)] as const));
+      const latest = new Map(latestEntries);
+      if (changedResources.some((resource) => latest.get(resource) !== mutation.expectedRevisions.get(resource))) return null;
+      throw error;
+    }
+    return new Map(changedResources.map((resource) => [resource, (currentRevisions.get(resource) ?? 0) + 1] as const));
   }
 
   async persistLessonMutation(
@@ -1066,6 +1275,18 @@ export class D1EduTrackRepository {
         "SELECT id, payload FROM tuition360_curriculum_definitions WHERE id = ? LIMIT 1",
       ).bind(recommendationId).first<StoredRow>()
       : null;
+    const recommendationVersionId = stringField(reportEntity, "recommendationCurriculumVersionId");
+    const sourceScreeningId = stringField(reportEntity, "sessionId");
+    const actionableRecommendation = reportEntity?.type === "screening_evaluation"
+      && recommendation !== null
+      && recommendationId !== null
+      && recommendationVersionId !== null
+      && sourceScreeningId !== null
+      && await this.database.prepare(
+        `SELECT id FROM tuition360_enrolments
+         WHERE source_screening_id = ? AND student_id = ? AND curriculum_version_id = ? AND status = 'recommended'
+         LIMIT 1`,
+      ).bind(sourceScreeningId, share.student_id, recommendationVersionId).first<{ readonly id: string }>() !== null;
     const decision = await this.database.prepare(
       "SELECT id, payload FROM tuition360_parent_decisions WHERE report_version_id = ? AND student_id = ? AND guardian_id = ? LIMIT 1",
     ).bind(share.report_version_id, share.student_id, share.guardian_id).first<StoredRow>();
@@ -1075,6 +1296,7 @@ export class D1EduTrackRepository {
       guardian: parseRows([guardian], "guardians")[0] ?? null,
       recommendation: recommendation ? parseRows([recommendation], "curriculumDefinitions")[0] ?? null : null,
       decision: decision ? parseRows([decision], "parentDecisions")[0] ?? null : null,
+      actionableRecommendation,
     };
   }
 
@@ -1184,6 +1406,11 @@ export class D1EduTrackRepository {
       .bind(revisionKey(resource))
       .first<RevisionRow>();
     return row?.revision ?? 0;
+  }
+
+  private async tableColumns(table: string): Promise<ReadonlySet<string>> {
+    const rows = await this.database.prepare(`PRAGMA table_info(${table})`).all<ColumnRow>();
+    return new Set(rows.results.map((row) => row.name));
   }
 
   private revisionStatements(

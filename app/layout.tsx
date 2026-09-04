@@ -36,8 +36,8 @@ export default function RootLayout({
         <EduTrackProvider>
           {process.env.NODE_ENV === "development" ? (
             <>
-              <Script crossOrigin="anonymous" src="//unpkg.com/react-grab/dist/index.global.js" strategy="beforeInteractive" />
-              <Script crossOrigin="anonymous" src="//unpkg.com/react-scan/dist/auto.global.js" strategy="beforeInteractive" />
+              <Script crossOrigin="anonymous" src="//unpkg.com/react-grab/dist/index.global.js" strategy="afterInteractive" />
+              <Script crossOrigin="anonymous" src="//unpkg.com/react-scan/dist/auto.global.js" strategy="afterInteractive" />
             </>
           ) : null}
           {children}

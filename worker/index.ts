@@ -28,6 +28,7 @@ import { handleAssignmentRequest } from "./assignment-api";
 import { handleSessionPermissions } from "./session-api";
 import { handleParentReport } from "./parent-report";
 import { handleProgressRequest, type ProgressResource } from "./progress-api";
+import { handleReviewRequest } from "./review-api";
 import { authenticationFailure, createTuition360AuthModule } from "./integration/access-control/route-guard";
 import { TUITION360_RESOURCES, type Tuition360Resource } from "../app/data/api-contract";
 import { TUITION360_ACCESS_CONTROL } from "./integration/access-control/application-manifest";
@@ -118,6 +119,10 @@ async function handleApi(request: Request, env: Env): Promise<Response | null> {
   if (url.pathname === "/api/assignments" || url.pathname.startsWith("/api/assignments/")) {
     const suffix = url.pathname.slice("/api/assignments".length).split("/").filter(Boolean);
     return handleAssignmentRequest(request, env, suffix);
+  }
+  if (url.pathname === "/api/reviews" || url.pathname.startsWith("/api/reviews/")) {
+    const suffix = url.pathname.slice("/api/reviews".length).split("/").filter(Boolean);
+    return handleReviewRequest(request, env, suffix);
   }
   const t2Response = await handleT2Request(request, env);
   if (t2Response) return t2Response;

@@ -313,11 +313,11 @@ export function buildSeedDatabase(): EduTrackDatabase {
 
   // -- reviews ----------------------------------------------------------------
   const reviews: Review[] = [
-    { id: "REV-j-e1-mid", enrolmentId: "ENR-j-1", studentId: "STU-0001", kind: "mid_review", status: "completed", sessionId: "SES-j-e1-mid", dueAfterLessonOrder: 6 },
-    { id: "REV-j-e1-final", enrolmentId: "ENR-j-1", studentId: "STU-0001", kind: "final_review", status: "completed", sessionId: "SES-j-e1-final", dueAfterLessonOrder: 12 },
-    { id: "REV-j-e2-mid", enrolmentId: "ENR-j-2", studentId: "STU-0001", kind: "mid_review", status: "due", sessionId: null, dueAfterLessonOrder: 6 },
-    { id: "REV-k-e1-final", enrolmentId: "ENR-k-1", studentId: "STU-0004", kind: "final_review", status: "completed", sessionId: "SES-k-e1-final", dueAfterLessonOrder: 12 },
-    { id: "REV-r-e1-final", enrolmentId: "ENR-r-1", studentId: "STU-0005", kind: "final_review", status: "due", sessionId: null, dueAfterLessonOrder: 12 },
+    { id: "REV-j-e1-mid", enrolmentId: "ENR-j-1", studentId: "STU-0001", curriculumVersionId: "CV-fcp-a-v3", reviewerId: TAN, kind: "mid_review", status: "completed", sessionId: "SES-j-e1-mid", dueAfterLessonOrder: 6, observations: "Steady comprehension gains; expressive sentences still short.", outcome: "progressing", recommendation: "Continue extending sentence length.", reportVersionId: "RPV-j-mid-v2", revision: 2, createdAt: "2026-06-01T09:00:00.000Z", updatedAt: "2026-06-15T10:00:00.000Z", completedAt: "2026-06-15T10:00:00.000Z" },
+    { id: "REV-j-e1-final", enrolmentId: "ENR-j-1", studentId: "STU-0001", curriculumVersionId: "CV-fcp-a-v3", reviewerId: TAN, kind: "final_review", status: "completed", sessionId: "SES-j-e1-final", dueAfterLessonOrder: 12, observations: "Strong improvement in comprehension and vocabulary usage.", outcome: "completed", recommendation: "Review next curriculum options.", reportVersionId: "RPV-j-comp-v1", revision: 2, createdAt: "2026-07-01T09:00:00.000Z", updatedAt: "2026-07-22T10:00:00.000Z", completedAt: "2026-07-22T10:00:00.000Z" },
+    { id: "REV-j-e2-mid", enrolmentId: "ENR-j-2", studentId: "STU-0001", curriculumVersionId: "CV-fdp-b-v2", reviewerId: TAN, kind: "mid_review", status: "due", sessionId: null, dueAfterLessonOrder: 6, observations: "", outcome: null, recommendation: null, reportVersionId: null, revision: 1, createdAt: "2026-08-01T09:00:00.000Z", updatedAt: "2026-08-01T09:00:00.000Z", completedAt: null },
+    { id: "REV-k-e1-final", enrolmentId: "ENR-k-1", studentId: "STU-0004", curriculumVersionId: "CV-fcp-a-v3", reviewerId: LIM, kind: "final_review", status: "completed", sessionId: "SES-k-e1-final", dueAfterLessonOrder: 12, observations: "Strong progress across all categories; ready for advanced work.", outcome: "completed", recommendation: "Move to the advanced communication programme.", reportVersionId: "RPV-k-comp-v1", revision: 2, createdAt: "2026-07-01T09:00:00.000Z", updatedAt: "2026-07-27T10:00:00.000Z", completedAt: "2026-07-27T10:00:00.000Z" },
+    { id: "REV-r-e1-final", enrolmentId: "ENR-r-1", studentId: "STU-0005", curriculumVersionId: "CV-fdp-b-v2", reviewerId: TAN, kind: "final_review", status: "due", sessionId: null, dueAfterLessonOrder: 12, observations: "", outcome: null, recommendation: null, reportVersionId: null, revision: 1, createdAt: "2026-08-01T09:00:00.000Z", updatedAt: "2026-08-01T09:00:00.000Z", completedAt: null },
   ];
 
   // -- reports (immutable frozen snapshots) ------------------------------------
@@ -336,7 +336,7 @@ export function buildSeedDatabase(): EduTrackDatabase {
       developmentAreas: ["Vocabulary usage in new contexts", "Independent sentence formation"],
     },
     {
-      id: "RPV-j-mid-v1", studentId: "STU-0001", enrolmentId: "ENR-j-1", sessionId: "SES-j-e1-mid",
+      id: "RPV-j-mid-v1", studentId: "STU-0001", enrolmentId: "ENR-j-1", sessionId: "SES-j-e1-mid", reviewId: "REV-j-e1-mid", curriculumVersionId: "CV-fcp-a-v3",
       type: "mid_curriculum_progress", displayType: "Mid-Curriculum Progress", versionNumber: 1, status: "superseded",
       publishedAt: "2026-06-16T09:00:00.000Z", authorTeacherId: TAN, overallScore: 58,
       criterionBreakdown: [
@@ -347,7 +347,7 @@ export function buildSeedDatabase(): EduTrackDatabase {
       teacherSummary: "Steady progress since baseline.", strengths: ["Task persistence"], developmentAreas: ["Sentence length"],
     },
     {
-      id: "RPV-j-mid-v2", studentId: "STU-0001", enrolmentId: "ENR-j-1", sessionId: "SES-j-e1-mid",
+      id: "RPV-j-mid-v2", studentId: "STU-0001", enrolmentId: "ENR-j-1", sessionId: "SES-j-e1-mid", reviewId: "REV-j-e1-mid", curriculumVersionId: "CV-fcp-a-v3",
       type: "mid_curriculum_progress", displayType: "Mid-Curriculum Progress", versionNumber: 2, status: "current",
       publishedAt: "2026-08-04T09:00:00.000Z", authorTeacherId: TAN, overallScore: 58,
       criterionBreakdown: [
@@ -372,7 +372,7 @@ export function buildSeedDatabase(): EduTrackDatabase {
       strengths: ["Recognizes familiar objects confidently"], developmentAreas: ["Expressive communication", "Response speed"],
     },
     {
-      id: "RPV-k-comp-v1", studentId: "STU-0004", enrolmentId: "ENR-k-1", sessionId: "SES-k-e1-final",
+      id: "RPV-k-comp-v1", studentId: "STU-0004", enrolmentId: "ENR-k-1", sessionId: "SES-k-e1-final", reviewId: "REV-k-e1-final", curriculumVersionId: "CV-fcp-a-v3",
       type: "curriculum_completion", displayType: "Curriculum Completion", versionNumber: 1, status: "current",
       publishedAt: "2026-07-30T09:00:00.000Z", authorTeacherId: LIM, overallScore: 82,
       criterionBreakdown: [
@@ -382,6 +382,18 @@ export function buildSeedDatabase(): EduTrackDatabase {
       tierLabel: "Tier A", recommendationCurriculumDefinitionId: DEFINITION_IDS.curriculumAcpC, recommendationCurriculumVersionId: "CV-acp-c-v1",
       teacherSummary: "Strong progress across all categories; recommend the advanced communication programme.",
       strengths: ["Independent response", "Category fluency"], developmentAreas: ["Storytelling structure"],
+    },
+    {
+      id: "RPV-j-comp-v1", studentId: "STU-0001", enrolmentId: "ENR-j-1", sessionId: "SES-j-e1-final", reviewId: "REV-j-e1-final", curriculumVersionId: "CV-fcp-a-v3",
+      type: "curriculum_completion", displayType: "Curriculum Completion", versionNumber: 1, status: "current",
+      publishedAt: "2026-07-22T10:05:00.000Z", authorTeacherId: TAN, overallScore: 76,
+      criterionBreakdown: [
+        { label: "Communication", score: 72 }, { label: "Recognition", score: 78 },
+        { label: "Attention", score: 80 }, { label: "Motor skills", score: 74 },
+      ],
+      tierLabel: "Tier B", recommendationCurriculumDefinitionId: null, recommendationCurriculumVersionId: null,
+      teacherSummary: "Strong improvement in comprehension and vocabulary usage.", strengths: ["Consistent engagement"], developmentAreas: ["Independent sentence formation"],
+      lessonsCompleted: 12, lessonsTotal: 12, takeHomeCompleted: 0, takeHomeAssigned: 0, screeningBaselineScore: 61, reviewOutcome: "completed", recommendation: "Review next curriculum options.",
     },
   ];
 

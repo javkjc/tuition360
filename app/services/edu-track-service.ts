@@ -13,7 +13,10 @@ import {
   type LessonSession,
   type LessonSessionStatus,
   type ReportDisplayType,
+  type ReportVersion,
   type ReportType,
+  type Review,
+  type ReviewOutcome,
   type Student,
   type StudentStatus,
   type StudentGuardian,
@@ -21,6 +24,8 @@ import {
 } from "../lib/domain/types.ts";
 import { EduTrackRepository } from "../data/repository.ts";
 import type { EduTrackDatabase } from "../data/storage.ts";
+import { exactLessonSetReadiness } from "../lib/domain/lesson-set-integrity.ts";
+import { isActiveParentShare } from "../lib/domain/parent-share.ts";
 
 /** Typed domain failure — UI surfaces message; no silent fallbacks anywhere. */
 export class DomainError extends Error {
@@ -55,6 +60,20 @@ export interface UpdateTakeHomeAssignmentInput {
   instructions?: string;
   summary?: string | null;
   attachmentRef?: string | null;
+  expectedRevision: number;
+}
+
+export interface UpdateReviewInput {
+  scores: string[];
+  observations: string;
+  outcome: ReviewOutcome | null;
+  recommendation: string | null;
+  expectedRevision: number;
+}
+
+export interface CompleteReviewDetails {
+  outcome: ReviewOutcome;
+  recommendation: string | null;
   expectedRevision: number;
 }
 
@@ -292,6 +311,9 @@ export class EduTrackService {
     const database = this.repo.getSnapshot();
     const existing = database.enrolments.find((enrolment) => enrolment.id === enrolmentId);
     if (!existing) throw new DomainError(`Unknown enrolment: ${enrolmentId}`);
+    if (input.status === "completed" && existing.status !== "completed") {
+      throw new DomainError("Enrolment completion is only authorized by Curriculum Review");
+    }
     if (input.status !== undefined && input.status !== existing.status && !canTransition(existing.status, input.status)) {
       throw new DomainError(`Enrolment cannot move from ${existing.status} to ${input.status}`);
     }
@@ -597,9 +619,7 @@ export class EduTrackService {
     const share = db.reportShares.find((item) =>
       item.reportVersionId === reportVersionId &&
       item.guardianId === guardianId &&
-      item.status !== "revoked" &&
-      item.status !== "expired" &&
-      (item.expiresAt === null || item.expiresAt > new Date().toISOString()),
+      isActiveParentShare(item),
     );
     if (!share) throw new DomainError("Guardian does not have an active share for this report");
     const decidedAt = nowIso();
@@ -697,7 +717,7 @@ export class EduTrackService {
     const db = this.repo.getSnapshot();
     const share = db.reportShares.find((item) => item.token === token);
     if (!share) throw new DomainError(`Unknown share token`);
-    if (share.status === "revoked") throw new DomainError("This share has been revoked");
+    if (!isActiveParentShare(share)) throw new DomainError("This share is not active");
     const viewedAt = nowIso();
     if (share.firstViewedAt) {
       this.repo.mutate((database) => ({
@@ -1081,12 +1101,43 @@ export class EduTrackService {
   // Reviews
   // ---------------------------------------------------------------------
 
-  /** Creates a draft assessment session for a scheduled/due review. */
-  startReview(reviewId: string): string {
+  startReview(reviewId: string, expectedRevision: number): string {
     const db = this.repo.getSnapshot();
     const review = db.reviews.find((item) => item.id === reviewId);
     if (!review) throw new DomainError(`Unknown review: ${reviewId}`);
-    if (review.sessionId) return review.sessionId;
+    const enrolment = assertReviewOwnership(db, review);
+    if (!Number.isInteger(expectedRevision) || expectedRevision < 1) throw new DomainError("Review revision is invalid");
+    if (expectedRevision !== (review.revision ?? 1)) throw new DomainError("Review revision is stale");
+    if (review.status === "completed") throw new DomainError("Completed review is immutable");
+    if (review.status !== "scheduled" && review.status !== "due" && review.status !== "in_progress") {
+      throw new DomainError("Review lifecycle transition is invalid");
+    }
+    if (review.sessionId) {
+      const session = db.assessmentSessions.find((item) => item.id === review.sessionId);
+      if (!session || session.studentId !== enrolment.studentId || session.enrolmentId !== enrolment.id || session.kind !== review.kind) {
+        throw new DomainError("Review session ownership is inconsistent");
+      }
+      if (session.status === "completed") throw new DomainError("Completed review session is immutable");
+      if (review.status !== "in_progress") {
+        assertReviewEligibility(db, review, enrolment);
+        const timestamp = nowIso();
+        this.repo.mutate((database) => ({
+          ...database,
+          reviews: database.reviews.map((item) => item.id === reviewId ? {
+            ...normalizeReview(item, enrolment, timestamp),
+            status: "in_progress" as const,
+            revision: (item.revision ?? 1) + 1,
+            updatedAt: timestamp,
+          } : item),
+          activityRecords: [
+            activity("review_started", review.studentId, "review", reviewId, this.actorStaffId ?? enrolment.teacherId, "Curriculum review started", "blue"),
+            ...database.activityRecords,
+          ],
+        }));
+      }
+      return session.id;
+    }
+    assertReviewEligibility(db, review, enrolment);
     const assessmentVersion = db.assessmentVersions.find(
       (version) => version.id === db.assessmentDefinitions[0]?.currentVersionId,
     );
@@ -1096,6 +1147,8 @@ export class EduTrackService {
     if (!assessmentVersion || !rubricVersion) throw new DomainError("Published assessment/rubric version missing");
 
     const sessionId = nextId("SES");
+    const timestamp = nowIso();
+    const normalizedReview = normalizeReview(review, enrolment, timestamp);
     this.repo.mutate((database) => ({
       ...database,
       assessmentSessions: [
@@ -1114,27 +1167,105 @@ export class EduTrackService {
           overallScore: null,
           tierResult: null,
           completedAt: null,
+          createdAt: timestamp,
+          updatedAt: timestamp,
+          draftScores: assessmentVersion.criteria.map(() => null),
         },
       ],
-      reviews: database.reviews.map((item) => (item.id === reviewId ? { ...item, sessionId } : item)),
+      reviews: database.reviews.map((item) => (item.id === reviewId ? {
+        ...normalizedReview,
+        status: "in_progress" as const,
+        sessionId,
+        revision: (normalizedReview.revision ?? 1) + 1,
+        updatedAt: timestamp,
+      } : item)),
+      activityRecords: [
+        activity("review_started", review.studentId, "review", reviewId, this.actorStaffId ?? enrolment.teacherId, "Curriculum review started", "blue"),
+        ...database.activityRecords,
+      ],
     }));
     return sessionId;
   }
 
-  /** Completes a review session and publishes its progress/completion report. */
-  completeReview(reviewId: string, rawScores: string[], observations: string): void {
+  updateReview(reviewId: string, input: UpdateReviewInput): Review | Promise<Review | null> {
+    const database = this.repo.getSnapshot();
+    const existing = database.reviews.find((item) => item.id === reviewId);
+    if (!existing) throw new DomainError(`Unknown review: ${reviewId}`);
+    const enrolment = assertReviewOwnership(database, existing);
+    if (existing.status === "completed") throw new DomainError("Completed review is immutable");
+    if (existing.status !== "in_progress") throw new DomainError("Review must be in progress before it can be saved");
+    const currentRevision = existing.revision ?? 1;
+    if (input.expectedRevision !== currentRevision) throw new DomainError("Review revision is stale");
+    if (input.outcome !== null && input.outcome !== "progressing" && input.outcome !== "needs_support" && input.outcome !== "completed") {
+      throw new DomainError("Review outcome is invalid");
+    }
+    if (!database.assessmentSessions.some((session) => session.id === existing.sessionId && session.status === "draft")) {
+      throw new DomainError("Review has no editable draft session");
+    }
+    const session = database.assessmentSessions.find((item) => item.id === existing.sessionId);
+    if (!session) throw new DomainError("Review session missing");
+    const assessmentVersion = database.assessmentVersions.find((version) => version.id === session.assessmentVersionId);
+    if (!assessmentVersion) throw new DomainError("Pinned assessment version missing");
+    const draftScores = reviewDraftScores(input.scores, assessmentVersion.maxCriterionScore, assessmentVersion.criteria.length);
+    const observations = boundedReviewText(input.observations, "Review observations", 6000);
+    const recommendation = boundedOptionalReviewText(input.recommendation, "Review recommendation", 1200);
+    const timestamp = nowIso();
+    const updated: Review = {
+      ...normalizeReview(existing, enrolment, timestamp),
+      status: "in_progress",
+      observations,
+      outcome: input.outcome,
+      recommendation,
+      revision: currentRevision + 1,
+      updatedAt: timestamp,
+    };
+    const result = this.repo.mutate((current) => ({
+      ...current,
+      reviews: current.reviews.map((item) => item.id === reviewId ? updated : item),
+      assessmentSessions: current.assessmentSessions.map((item) => item.id === session.id ? {
+        ...item,
+        observations,
+        draftScores,
+        updatedAt: timestamp,
+      } : item),
+      activityRecords: [
+        activity("review_updated", existing.studentId, "review", reviewId, this.actorStaffId ?? enrolment.teacherId, "Curriculum review draft saved", "blue"),
+        ...current.activityRecords,
+      ],
+    }));
+    return result instanceof Promise ? result.then((acknowledged) => acknowledged ? updated : null) : updated;
+  }
+
+  completeReview(reviewId: string, rawScores: string[], observations: string, details: CompleteReviewDetails): MutationAcknowledgement {
     const db = this.repo.getSnapshot();
     const review = db.reviews.find((item) => item.id === reviewId);
     if (!review) throw new DomainError(`Unknown review: ${reviewId}`);
+    const enrolment = assertReviewOwnership(db, review);
+    if (!details || typeof details !== "object") throw new DomainError("Review completion details are required");
+    const currentRevision = review.revision ?? 1;
+    if (!Number.isInteger(details.expectedRevision) || details.expectedRevision < 1) throw new DomainError("Review revision is invalid");
+    if (details.expectedRevision !== currentRevision) throw new DomainError("Review revision is stale");
+    if (review.status === "completed") {
+      if (!review.reportVersionId || !db.reportVersions.some((report) => report.id === review.reportVersionId && report.reviewId === review.id)) {
+        throw new DomainError("Completed review is missing its final report");
+      }
+      return true;
+    }
+    if (review.status !== "in_progress") throw new DomainError("Review must be in progress before it can be completed");
+    assertReviewEligibility(db, review, enrolment);
     if (!review.sessionId) throw new DomainError("Review has no session — start it first");
     const session = db.assessmentSessions.find((item) => item.id === review.sessionId);
     if (!session) throw new DomainError("Review session missing");
-    if (session.status === "completed") return;
-
+    if (session.status === "completed") throw new DomainError("Completed review session cannot be relinked");
+    if (!Array.isArray(rawScores) || rawScores.some((score: unknown) => typeof score !== "string")) {
+      throw new DomainError("Review scores must be strings");
+    }
     const assessmentVersion = db.assessmentVersions.find((version) => version.id === session.assessmentVersionId);
     const rubricVersion = db.rubricVersions.find((version) => version.id === session.rubricVersionId);
     if (!assessmentVersion || !rubricVersion) throw new DomainError("Pinned content versions missing");
 
+    const boundedObservations = boundedReviewText(observations, "Review observations", 6000);
+    const recommendation = boundedOptionalReviewText(details.recommendation, "Review recommendation", 1200);
     const criterionResults = buildCriterionResults(assessmentVersion, rawScores);
     const overall = computeOverallScore(assessmentVersion, criterionResults);
     const tier = resolveTier(overall, rubricVersion);
@@ -1142,25 +1273,68 @@ export class EduTrackService {
 
     const completedAt = nowIso();
     const reportType: ReportType = review.kind === "mid_review" ? "mid_curriculum_progress" : "curriculum_completion";
+    const reportId = nextId("RPV");
+    const outcome: ReviewOutcome = details.outcome;
+    if (outcome !== "progressing" && outcome !== "needs_support" && outcome !== "completed") {
+      throw new DomainError("Review outcome is invalid");
+    }
 
-    this.repo.mutate((database) => {
-      const enrolment = database.enrolments.find((item) => item.id === review.enrolmentId);
-      const version = enrolment
-        ? database.curriculumVersions.find((item) => item.id === enrolment.curriculumVersionId)
-        : undefined;
-      const definition = version
-        ? database.curriculumDefinitions.find((item) => item.id === version.definitionId)
-        : undefined;
+    const result = this.repo.mutate((database) => {
+      const version = database.curriculumVersions.find((item) => item.id === enrolment.curriculumVersionId);
+      if (!version) throw new DomainError("Enrolment references missing curriculum version");
       const priorCurrent = database.reportVersions.find(
         (report) =>
-          report.studentId === review.studentId &&
+          report.studentId === enrolment.studentId &&
           report.type === reportType &&
-          report.enrolmentId === review.enrolmentId &&
+          report.enrolmentId === enrolment.id &&
           report.status === "current",
       );
       const priorMaxVersion = database.reportVersions
-        .filter((report) => report.studentId === review.studentId && report.type === reportType)
+        .filter((report) => report.studentId === enrolment.studentId && report.type === reportType && report.enrolmentId === enrolment.id)
         .reduce((max, report) => Math.max(max, report.versionNumber), 0);
+      const lessons = database.lessonSessions.filter((lesson) => lesson.enrolmentId === enrolment.id && lesson.studentId === enrolment.studentId);
+      const assignments = database.takeHomeAssignments.filter((assignment) => assignment.enrolmentId === enrolment.id && assignment.studentId === enrolment.studentId);
+      const baseline = matchingScreening(database, enrolment);
+      const updatedReview: Review = {
+        ...normalizeReview(review, enrolment, completedAt),
+        status: "completed",
+        observations: boundedObservations,
+        outcome,
+        recommendation,
+        reportVersionId: reportId,
+        revision: currentRevision + 1,
+        completedAt,
+        updatedAt: completedAt,
+      };
+      const report: ReportVersion = {
+        id: reportId,
+        studentId: enrolment.studentId,
+        enrolmentId: enrolment.id,
+        sessionId: session.id,
+        reviewId,
+        curriculumVersionId: version.id,
+        type: reportType,
+        displayType: reportType === "mid_curriculum_progress" ? "Mid-Curriculum Progress" : "Curriculum Completion",
+        versionNumber: priorMaxVersion + 1,
+        status: "current",
+        publishedAt: completedAt,
+        authorTeacherId: session.teacherId,
+        overallScore: overall,
+        criterionBreakdown: criterionResults.map((item) => ({ label: item.label, score: item.score })),
+        tierLabel: TIER_PROFILES[tier].label,
+        recommendationCurriculumDefinitionId: null,
+        recommendationCurriculumVersionId: null,
+        teacherSummary: boundedObservations || "Review completed.",
+        strengths: ["Completed the planned curriculum lessons", "Engaged with guided activities"],
+        developmentAreas: ["Continue building independent communication"],
+        lessonsCompleted: lessons.filter((lesson) => lesson.status === "completed").length,
+        lessonsTotal: Math.max(lessons.length, version.lessonTemplateIds.length),
+        takeHomeCompleted: assignments.filter((assignment) => assignment.status === "completed").length,
+        takeHomeAssigned: assignments.length,
+        screeningBaselineScore: baseline?.overallScore ?? null,
+        reviewOutcome: outcome,
+        recommendation,
+      };
 
       return {
         ...database,
@@ -1169,17 +1343,19 @@ export class EduTrackService {
             ? {
                 ...item,
                 status: "completed" as const,
-                observations,
+                observations: boundedObservations,
                 criterionResults,
                 overallScore: overall,
                 tierResult: tier,
                 completedAt,
+                updatedAt: completedAt,
+                draftScores: criterionResults.map((item) => item.score),
               }
             : item,
         ),
-        reviews: database.reviews.map((item) => (item.id === reviewId ? { ...item, status: "completed" as const } : item)),
+        reviews: database.reviews.map((item) => (item.id === reviewId ? updatedReview : item)),
         enrolments: database.enrolments.map((item) =>
-          item.id === review.enrolmentId && review.kind === "final_review"
+          item.id === enrolment.id && review.kind === "final_review"
             ? { ...item, status: "completed" as const, completedAt, updatedAt: nextTimestamp(item.updatedAt) }
             : item,
         ),
@@ -1187,34 +1363,13 @@ export class EduTrackService {
           ...database.reportVersions.map((report) =>
             report.id === priorCurrent?.id ? { ...report, status: "superseded" as const } : report,
           ),
-          {
-            id: nextId("RPV"),
-            studentId: review.studentId,
-            enrolmentId: review.enrolmentId,
-            sessionId: session.id,
-            type: reportType,
-            displayType:
-              reportType === "mid_curriculum_progress"
-                ? ("Mid-Curriculum Progress" as ReportDisplayType)
-                : ("Curriculum Completion" as ReportDisplayType),
-            versionNumber: priorMaxVersion + 1,
-            status: "current" as const,
-            publishedAt: completedAt,
-            authorTeacherId: session.teacherId,
-            overallScore: overall,
-            criterionBreakdown: criterionResults.map((result) => ({ label: result.label, score: result.score })),
-            tierLabel: TIER_PROFILES[tier].label,
-            recommendationCurriculumDefinitionId: definition?.id ?? null,
-            teacherSummary: observations,
-            strengths: ["Consistent engagement", "Growing independence"],
-            developmentAreas: ["Extended vocabulary use"],
-          },
+          report,
         ],
         activityRecords: [
           {
             id: nextId("ACT"),
             type: review.kind === "mid_review" ? ("review_completed" as const) : ("curriculum_completed" as const),
-            studentId: review.studentId,
+            studentId: enrolment.studentId,
             entityType: "assessment_session",
             entityId: session.id,
             actorStaffId: this.actorStaffId ?? session.teacherId,
@@ -1222,11 +1377,101 @@ export class EduTrackService {
             summary: `${review.kind === "mid_review" ? "Mid review" : "Final review"} completed · ${overall} / 100 · ${TIER_PROFILES[tier].label}`,
             tone: "teal" as const,
           },
+          {
+            id: nextId("ACT"),
+            type: "report_finalized" as const,
+            studentId: enrolment.studentId,
+            entityType: "report_version",
+            entityId: reportId,
+            actorStaffId: this.actorStaffId ?? session.teacherId,
+            occurredAt: completedAt,
+            summary: `${report.displayType} report finalized · v${report.versionNumber}`,
+            tone: "blue" as const,
+          },
           ...database.activityRecords,
         ],
       };
     });
+    return mutationAcknowledgement(result);
   }
+}
+
+function normalizeReview(review: Review, enrolment: Enrolment, timestamp: string): Review {
+  return {
+    ...review,
+    curriculumVersionId: review.curriculumVersionId ?? enrolment.curriculumVersionId,
+    reviewerId: review.reviewerId ?? enrolment.teacherId,
+    observations: review.observations ?? "",
+    outcome: review.outcome ?? null,
+    recommendation: review.recommendation ?? null,
+    reportVersionId: review.reportVersionId ?? null,
+    revision: review.revision ?? 1,
+    createdAt: review.createdAt ?? enrolment.createdAt ?? timestamp,
+    updatedAt: review.updatedAt ?? enrolment.updatedAt ?? timestamp,
+    completedAt: review.completedAt ?? null,
+  };
+}
+
+function assertReviewOwnership(database: EduTrackDatabase, review: Review): Enrolment {
+  const enrolment = database.enrolments.find((item) => item.id === review.enrolmentId);
+  if (!enrolment || enrolment.studentId !== review.studentId) throw new DomainError("Review student enrolment ownership is inconsistent");
+  if (review.curriculumVersionId !== undefined && review.curriculumVersionId !== enrolment.curriculumVersionId) {
+    throw new DomainError("Review curriculum version does not match the enrolment");
+  }
+  if (!database.students.some((student) => student.id === review.studentId)) throw new DomainError("Review student is missing");
+  if (!database.staffUsers.some((staff) => staff.id === (review.reviewerId ?? enrolment.teacherId))) throw new DomainError("Review reviewer is missing");
+  return enrolment;
+}
+
+function reviewLessonCounts(database: EduTrackDatabase, enrolment: Enrolment): { completed: number; total: number } {
+  const version = database.curriculumVersions.find((item) => item.id === enrolment.curriculumVersionId);
+  const lessonSet = version ? exactLessonSetReadiness(database, enrolment, version) : null;
+  return {
+    completed: lessonSet?.completed ?? 0,
+    total: lessonSet?.valid ? lessonSet.expectedTotal : 0,
+  };
+}
+
+function assertReviewEligibility(database: EduTrackDatabase, review: Review, enrolment: Enrolment): void {
+  if (enrolment.status !== "in_progress") throw new DomainError("Review is not available for this enrolment");
+  const counts = reviewLessonCounts(database, enrolment);
+  const eligible = review.kind === "final_review"
+    ? counts.total > 0 && counts.completed === counts.total
+    : counts.total > 0 && counts.completed >= review.dueAfterLessonOrder;
+  if (!eligible) throw new DomainError("Enrolment is not ready for this review");
+}
+
+function reviewDraftScores(rawScores: readonly string[], maximum: number, criterionCount: number): Array<number | null> {
+  if (rawScores.length !== criterionCount) throw new DomainError("Every review criterion must be included");
+  return rawScores.map((rawScore) => {
+    if (rawScore.trim() === "") return null;
+    const parsed = parseScore(rawScore, maximum);
+    if (parsed === null) throw new DomainError(`Review scores must be whole numbers between 0 and ${maximum}`);
+    return parsed;
+  });
+}
+
+function boundedReviewText(value: unknown, label: string, maximum: number): string {
+  if (typeof value !== "string") throw new DomainError(`${label} must be a string`);
+  const trimmed = value.trim();
+  if (trimmed.length > maximum) throw new DomainError(`${label} must be ${maximum} characters or fewer`);
+  return trimmed;
+}
+
+function boundedOptionalReviewText(value: unknown, label: string, maximum: number): string | null {
+  if (value === null) return null;
+  return boundedReviewText(value, label, maximum);
+}
+
+function matchingScreening(database: EduTrackDatabase, enrolment: Enrolment): AssessmentSession | null {
+  return database.assessmentSessions.find((session) =>
+    session.id === enrolment.sourceScreeningId
+    && session.studentId === enrolment.studentId
+    && session.enrolmentId === null
+    && session.kind === "screening"
+    && session.status === "completed"
+    && session.recommendationCurriculumVersionId === enrolment.curriculumVersionId,
+  ) ?? null;
 }
 
 function addWeeks(isoDate: string, weeks: number): string {

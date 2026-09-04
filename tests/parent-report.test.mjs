@@ -10,7 +10,7 @@ function payload(value) {
   return { payload: JSON.stringify(value) };
 }
 
-function createParentReportD1({ crossStudent = false } = {}) {
+function createParentReportD1({ crossStudent = false, status = "sent", expiresAt = "2099-01-01T00:00:00.000Z", reportVersionId = "RPV-synthetic", reportStatus = "current", guardianId = "GRD-synthetic", reportType = null, recommendationDefinitionId = null, recommendationVersionId = null, sessionId = null, hasRecommendedEnrolment = false } = {}) {
   return {
     prepare(sql) {
       return {
@@ -19,16 +19,23 @@ function createParentReportD1({ crossStudent = false } = {}) {
             async first() {
               if (sql.includes("tuition360_parent_report_access")) {
                 if (values[0] !== validHash) return null;
+                if (status === "revoked") return null;
                 return {
-                  report_version_id: "RPV-synthetic",
+                  report_version_id: reportVersionId,
                   student_id: crossStudent ? "STU-foreign" : "STU-synthetic",
-                  guardian_id: "GRD-synthetic",
-                  expires_at: "2099-01-01T00:00:00.000Z",
-                  status: "sent",
+                  guardian_id: guardianId,
+                  expires_at: expiresAt,
+                  status,
                 };
               }
               if (sql.includes("tuition360_report_versions")) {
-                return values[1] === "STU-synthetic" ? payload({ id: "RPV-synthetic", studentId: "STU-synthetic", status: "current", role: "internal" }) : null;
+                return values[0] === "RPV-synthetic" && values[1] === "STU-synthetic" ? payload({ id: reportVersionId, studentId: "STU-synthetic", status: reportStatus, role: "internal", type: reportType, recommendationCurriculumDefinitionId: recommendationDefinitionId, recommendationCurriculumVersionId: recommendationVersionId, sessionId }) : null;
+              }
+              if (sql.includes("tuition360_curriculum_definitions")) {
+                return values[0] === recommendationDefinitionId ? payload({ id: recommendationDefinitionId, name: "Synthetic curriculum" }) : null;
+              }
+              if (sql.includes("tuition360_enrolments")) {
+                return hasRecommendedEnrolment && values[0] === sessionId && values[1] === "STU-synthetic" && values[2] === recommendationVersionId ? { id: "ENR-recommended" } : null;
               }
               if (sql.includes("tuition360_students")) {
                 return values[0] === "STU-synthetic" ? payload({ id: "STU-synthetic", initial: "S", email: "internal@example.invalid" }) : null;
@@ -52,11 +59,20 @@ test("parent report returns only the intended safe fields for a valid token", as
   );
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), {
-    report: { id: "RPV-synthetic", studentId: "STU-synthetic", status: "current" },
+    report: {
+      id: "RPV-synthetic",
+      studentId: "STU-synthetic",
+      type: null,
+      status: "current",
+      recommendationCurriculumDefinitionId: null,
+      recommendationCurriculumVersionId: null,
+      sessionId: null,
+    },
     student: { id: "STU-synthetic", initial: "S" },
     guardian: { relationship: "Guardian" },
     recommendation: null,
     decision: null,
+    actionableRecommendation: false,
   });
 });
 
@@ -94,4 +110,34 @@ test("parent decision mutations require same-origin and a supported choice", asy
     createParentReportD1(),
   );
   assert.equal(invalidChoice.status, 400);
+});
+
+test("production parent report rejects expired and revoked shares", async () => {
+  for (const options of [{ expiresAt: "2020-01-01T00:00:00.000Z" }, { status: "revoked" }]) {
+    const response = await handleParentReport(
+      new Request(`https://tuition.example.invalid/api/parent/report/${validToken}`),
+      createParentReportD1(options),
+    );
+    assert.equal(response.status, 404, JSON.stringify(options));
+  }
+});
+
+test("parent shares remain bound to the current exact report and guardian", async () => {
+  for (const options of [{ reportStatus: "superseded" }, { reportVersionId: "RPV-other" }, { guardianId: "GRD-other" }]) {
+    const response = await handleParentReport(
+      new Request(`https://tuition.example.invalid/api/parent/report/${validToken}`),
+      createParentReportD1(options),
+    );
+    assert.equal(response.status, 404, JSON.stringify(options));
+  }
+});
+
+test("parent actionability requires an exact screening recommendation enrolment", async () => {
+  const response = await handleParentReport(
+    new Request(`https://tuition.example.invalid/api/parent/report/${validToken}`),
+    createParentReportD1({ reportType: "screening_evaluation", recommendationDefinitionId: "CUR-synthetic", recommendationVersionId: "CV-synthetic", sessionId: "SES-synthetic", hasRecommendedEnrolment: true }),
+  );
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.actionableRecommendation, true);
 });

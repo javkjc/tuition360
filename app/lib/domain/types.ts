@@ -217,6 +217,7 @@ export interface AssessmentSession {
   completedAt: string | null;
   createdAt?: string;
   updatedAt?: string;
+  draftScores?: Array<number | null>;
   recommendationCurriculumVersionId?: string | null;
 }
 
@@ -305,7 +306,8 @@ export interface LessonSession {
 // ---------------------------------------------------------------------------
 
 export type ReviewKind = "mid_review" | "final_review";
-export type ReviewStatus = "scheduled" | "due" | "completed";
+export type ReviewStatus = "scheduled" | "due" | "in_progress" | "completed";
+export type ReviewOutcome = "progressing" | "needs_support" | "completed";
 
 /** Review = a review point on an enrolment, conducted via an assessment session. */
 export interface Review {
@@ -316,6 +318,16 @@ export interface Review {
   status: ReviewStatus;
   sessionId: string | null;
   dueAfterLessonOrder: number;
+  curriculumVersionId?: string;
+  reviewerId?: string;
+  observations?: string;
+  outcome?: ReviewOutcome | null;
+  recommendation?: string | null;
+  reportVersionId?: string | null;
+  revision?: number;
+  createdAt?: string;
+  updatedAt?: string;
+  completedAt?: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -346,6 +358,8 @@ export interface ReportVersion {
   status: ReportVersionStatus;
   publishedAt: string;
   authorTeacherId: string;
+  reviewId?: string | null;
+  curriculumVersionId?: string | null;
   /** Frozen copies — never re-derived from live student data. */
   overallScore: number | null;
   criterionBreakdown: Array<{ label: string; score: number }>;
@@ -355,6 +369,13 @@ export interface ReportVersion {
   teacherSummary: string;
   strengths: string[];
   developmentAreas: string[];
+  lessonsCompleted?: number;
+  lessonsTotal?: number;
+  takeHomeCompleted?: number;
+  takeHomeAssigned?: number;
+  screeningBaselineScore?: number | null;
+  reviewOutcome?: ReviewOutcome | null;
+  recommendation?: string | null;
 }
 
 export type ShareStatus = "sent" | "viewed" | "expired" | "revoked";
@@ -413,6 +434,10 @@ export type ActivityType =
   | "take_home_updated"
   | "take_home_completed"
   | "review_completed"
+  | "review_created"
+  | "review_updated"
+  | "review_started"
+  | "report_finalized"
   | "curriculum_completed"
   | "next_curriculum_recommended";
 

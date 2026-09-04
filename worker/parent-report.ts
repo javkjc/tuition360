@@ -95,13 +95,15 @@ async function handleParentReportRequest(request: Request, database: D1Database 
   return Response.json({
     report: pick(result.report, [
       "id", "studentId", "enrolmentId", "type", "displayType", "versionNumber", "status", "publishedAt",
-      "overallScore", "criterionBreakdown", "tierLabel", "recommendationCurriculumDefinitionId", "teacherSummary",
-      "strengths", "developmentAreas",
+      "overallScore", "criterionBreakdown", "tierLabel", "recommendationCurriculumDefinitionId", "recommendationCurriculumVersionId", "sessionId", "teacherSummary",
+      "strengths", "developmentAreas", "reviewId", "curriculumVersionId", "lessonsCompleted", "lessonsTotal",
+      "takeHomeCompleted", "takeHomeAssigned", "screeningBaselineScore", "reviewOutcome", "recommendation",
     ]),
     student: pick(result.student, ["id", "initial"]),
     guardian: pick(result.guardian, ["relationship"]),
     recommendation: result.recommendation ? pick(result.recommendation, ["name"]) : null,
     decision: result.decision ? pick(result.decision, ["decision", "decidedAt"]) : null,
+    actionableRecommendation: result.actionableRecommendation === true,
   });
 }
 

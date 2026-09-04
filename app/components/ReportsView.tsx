@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { useEduTrackDatabase } from "../hooks/edu-track";
+import { isActiveParentShare } from "../lib/domain/parent-share";
 import { ContextualNavigation, PageHeader } from "./AppShell";
 import { NotFoundView } from "./not-found-view";
 import { Button, Icon, Panel, ScoreBar, StatusPill } from "./ui";
@@ -77,9 +78,9 @@ export function ReportVersionDetailView({ reportVersionId }: { reportVersionId: 
   const recommendation = report.recommendationCurriculumDefinitionId
     ? db.curriculumDefinitions.find((definition) => definition.id === report.recommendationCurriculumDefinitionId)
     : null;
-  const share = db.reportShares.find(
-    (item) => item.reportVersionId === report.id && item.status !== "revoked",
-  );
+  const share = report.status === "current" ? db.reportShares.find(
+    (item) => item.reportVersionId === report.id && isActiveParentShare(item),
+  ) : undefined;
   const guardian = share ? db.guardians.find((item) => item.id === share.guardianId) : null;
 
   return (
@@ -110,7 +111,8 @@ export function ReportVersionDetailView({ reportVersionId }: { reportVersionId: 
             <div className="report-detail-copy">
               <h3>{recommendation?.name ?? "No recommendation recorded"}</h3>
               <p>{`Published ${report.publishedAt.slice(0, 10)} · values are frozen and never re-derived from live records`}</p>
-              <span>{`Guardian access: ${share ? share.status : "Not shared"}`}</span>
+              <span>{`Curriculum: ${report.curriculumVersionId ?? "Screening baseline"} · Review: ${report.reviewId ?? "Not review-linked"}`}</span>
+              <span>{`Guardian access: ${share ? share.status : report.status === "current" ? "Not shared" : "Unavailable for superseded version"}`}</span>
             </div>
           </div>
           <div className="report-breakdown">
@@ -118,6 +120,7 @@ export function ReportVersionDetailView({ reportVersionId }: { reportVersionId: 
               <ScoreBar key={item.label} label={item.label} value={item.score} />
             ))}
           </div>
+          <div className="record-grid"><div><span>Lessons</span><strong>{report.lessonsCompleted !== undefined ? `${report.lessonsCompleted} / ${report.lessonsTotal ?? "—"}` : "—"}</strong></div><div><span>Take-home</span><strong>{report.takeHomeCompleted !== undefined ? `${report.takeHomeCompleted} / ${report.takeHomeAssigned ?? "—"}` : "—"}</strong></div><div><span>Review outcome</span><strong>{report.reviewOutcome ?? "—"}</strong></div><div><span>Recommendation</span><strong>{report.recommendation ?? recommendation?.name ?? "—"}</strong></div></div>
           <div className="report-comment"><span className="overline">Teacher summary</span><p>{report.teacherSummary || "—"}</p></div>
         </Panel>
         <Panel title="Share record" eyebrow="Parent access">

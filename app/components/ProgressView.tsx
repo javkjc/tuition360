@@ -27,6 +27,8 @@ function enrolmentTone(status: EnrolmentStatus): "teal" | "blue" | "amber" | "ne
 }
 
 function reviewSummary(detail: EnrolmentProgress): string {
+  if (detail.finalReport) return "Report available";
+  if (detail.reviewProgress.some((item) => item.review.status === "in_progress")) return "Review in progress";
   if (detail.readyForReview) return "Ready for review";
   const nextReview = detail.reviewProgress.find((item) => item.review.status !== "completed");
   if (!nextReview) return detail.reviewProgress.length > 0 ? "Review history recorded" : "Not recorded yet";
@@ -135,7 +137,7 @@ export function ProgressView({ studentId }: { studentId: string }) {
               <div className="progress-summary-grid">
                 <div className="progress-summary-stat"><span>Lessons</span><strong>{current.lessonsProgress.completed} / {current.lessonsProgress.total}</strong><small>{current.lessonsProgress.percent}% completed</small></div>
                 <div className="progress-summary-stat"><span>Take-home</span><strong>{current.assignmentsProgress.completed} / {current.assignmentsProgress.assigned}</strong><small>{current.assignmentsProgress.outstanding} outstanding</small></div>
-                <div className="progress-summary-stat"><span>Review</span><strong>{current.readyForReview ? "Ready" : "Pending"}</strong><small>{reviewSummary(current)}</small></div>
+                <div className="progress-summary-stat"><span>Review</span><strong>{current.finalReport ? "Completed" : current.reviewProgress.some((item) => item.review.status === "in_progress") ? "In progress" : current.readyForReview ? "Ready" : "Pending"}</strong><small>{reviewSummary(current)}</small></div>
               </div>
               <div className="progress-meter">
                 <div className="progress-meter-heading"><strong>Lesson delivery</strong><span>{current.lessonsProgress.percent}%</span></div>
@@ -143,6 +145,7 @@ export function ProgressView({ studentId }: { studentId: string }) {
                 <span className="progress-meter-note">{current.readyForReview ? "All required lesson sessions are complete. Enrolment remains in progress until Curriculum Review." : current.currentLesson ? `Current lesson: Lesson ${current.currentLesson.lessonOrder} · ${current.currentLesson.title}` : current.nextLesson ? `Next lesson: Lesson ${current.nextLesson.lessonOrder} · ${current.nextLesson.title}` : current.lessonsProgress.total === 0 ? "No lesson templates are pinned to this version." : "Lesson delivery has not started."}</span>
               </div>
               {current.readyForReview ? <div className="progress-callout" role="status"><div><strong>Ready for Curriculum Review</strong><span>Take-home completion is not required for readiness under the current rules.</span></div></div> : null}
+              {current.finalReport ? <div className="progress-callout" role="status"><div><strong>Curriculum completed</strong><span>Final report v{current.finalReport.versionNumber} is available as an immutable snapshot.</span></div><Link href={`/reports/${current.finalReport.id}`} className="button button-secondary button-compact">Open report <Icon glyph="→" /></Link></div> : null}
             </>
           )}
         </Panel>

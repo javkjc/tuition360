@@ -137,8 +137,8 @@ test("final lesson completion leaves enrolment in progress until Curriculum Revi
   assert.equal(afterLessons.lessonSessions.filter((item) => item.enrolmentId === "ENR-k-2" && item.status === "completed").length, 16);
   assert.equal(afterLessons.reportVersions.some((report) => report.enrolmentId === "ENR-k-2" && report.type === "curriculum_completion"), false);
 
-  service.startReview("REV-t3-final");
-  service.completeReview("REV-t3-final", ["80", "80", "80", "80"], "Curriculum review complete");
+  service.startReview("REV-t3-final", repo.reviewById("REV-t3-final")?.revision ?? 1);
+  service.completeReview("REV-t3-final", ["80", "80", "80", "80"], "Curriculum review complete", { outcome: "completed", recommendation: null, expectedRevision: repo.reviewById("REV-t3-final")?.revision ?? 1 });
 
   const afterReview = repo.getSnapshot();
   const completedEnrolment = afterReview.enrolments.find((item) => item.id === "ENR-k-2");

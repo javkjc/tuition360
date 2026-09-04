@@ -110,12 +110,17 @@ export type Tuition360ResourceResponse = Readonly<{
 }>;
 
 export type Tuition360ResourcePatchResponse = Readonly<{
-  readonly resource: "lessons" | "enrolments" | "assignments";
+  readonly resource: "lessons" | "enrolments" | "assignments" | "reviews" | "reports";
   readonly revision: number;
   readonly patch: Readonly<{
     readonly lessonSessions?: LessonSession[];
     readonly enrolments?: Enrolment[];
     readonly takeHomeAssignments?: TakeHomeAssignment[];
+    readonly reviews?: Review[];
+    readonly assessmentSessions?: AssessmentSession[];
+    readonly reportVersions?: ReportVersion[];
+    readonly reportShares?: ReportShare[];
+    readonly parentDecisions?: ParentDecision[];
     readonly activityRecords: ActivityRecord[];
   }>;
 }>;

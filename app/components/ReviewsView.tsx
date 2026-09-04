@@ -7,6 +7,7 @@ import type { CriterionResult } from "../lib/domain/types";
 import { TIER_PROFILES } from "../lib/domain/types";
 import { parseScore } from "../lib/domain/scoring";
 import { completedScreening, curriculumLabelFor } from "../data/selectors";
+import { getEnrolmentProgress } from "../data/progress";
 import { useEduTrackDatabase, useEduTrackService } from "../hooks/edu-track";
 import { ContextualNavigation, PageHeader } from "./AppShell";
 import { NotFoundView } from "./not-found-view";
@@ -36,6 +37,11 @@ export function ReviewsIndexView() {
           studentInitial: student?.initial ?? "—",
           programme: curriculumLabelFor(db, review.enrolmentId),
           score: session?.overallScore ?? null,
+          report: db.reportVersions.find((item) => item.reviewId === review.id && item.status === "current") ?? null,
+          ready: (() => {
+            const enrolment = db.enrolments.find((item) => item.id === review.enrolmentId && item.studentId === review.studentId);
+            return enrolment ? getEnrolmentProgress(db, enrolment).readyForReview : false;
+          })(),
         };
       }),
     [db],
@@ -55,13 +61,14 @@ export function ReviewsIndexView() {
     <div className="page-stack">
       <PageHeader eyebrow="Workspace / Reviews" title="Reviews" description="Compare measurable progress at the moments that matter in each curriculum." />
       <div className="filter-bar filter-bar-panel"><label className="search-field"><Icon glyph="⌕" /><span className="sr-only">Search reviews</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search student or review" /></label><label className="select-field"><span className="sr-only">Review type</span><select value={filter} onChange={(event) => setFilter(event.target.value)}><option>All review types</option><option>Mid Review</option><option>Final Review</option></select><Icon glyph="⌄" /></label></div>
-      <Panel className="table-panel"><div className="responsive-table-wrap"><table className="data-table reviews-table"><caption className="sr-only">Upcoming reviews and decisions</caption><thead><tr><th>Student</th><th>Curriculum</th><th>Review type</th><th>Review point</th><th>Status</th><th /></tr></thead><tbody>{visibleRows.map((row) => (
+      <Panel className="table-panel"><div className="responsive-table-wrap"><table className="data-table reviews-table"><caption className="sr-only">Curriculum reviews and report status</caption><thead><tr><th>Student</th><th>Curriculum</th><th>Review type</th><th>Review point</th><th>Status</th><th>Report</th><th /></tr></thead><tbody>{visibleRows.map((row) => (
         <tr className="clickable-row" key={row.review.id} tabIndex={0} onClick={() => router.push(`/students/${row.review.studentId}/reviews/${row.review.id}`)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); router.push(`/students/${row.review.studentId}/reviews/${row.review.id}`); } }}>
           <td data-label="Student"><div className="student-cell"><div className="avatar avatar-tiny">{row.studentInitial}</div><div><strong>Student {row.studentInitial}</strong><span>{row.review.studentId}</span></div></div></td>
           <td data-label="Curriculum">{row.programme}</td>
           <td data-label="Review type">{REVIEW_KIND_LABELS[row.review.kind]}</td>
           <td data-label="Review point">{`Due after lesson ${row.review.dueAfterLessonOrder}${row.score !== null ? ` · scored ${row.score} / 100` : ""}`}</td>
-          <td data-label="Status"><StatusPill tone={row.review.status === "completed" ? "teal" : row.review.status === "due" ? "amber" : "blue"}>{row.review.status}</StatusPill></td>
+          <td data-label="Status"><StatusPill tone={row.review.status === "completed" ? "teal" : row.review.status === "in_progress" ? "blue" : row.ready ? "amber" : "neutral"}>{row.review.status === "completed" ? "Completed" : row.review.status === "in_progress" ? "In progress" : row.ready ? "Ready" : "Not ready"}</StatusPill></td>
+          <td data-label="Report"><StatusPill tone={row.report ? "teal" : "neutral"}>{row.report ? `Available · v${row.report.versionNumber}` : "Not finalized"}</StatusPill></td>
           <td className="row-action"><Button variant="ghost" size="compact" aria-label={`Open ${REVIEW_KIND_LABELS[row.review.kind]} for Student ${row.studentInitial}`} onClick={(event) => { event.stopPropagation(); router.push(`/students/${row.review.studentId}/reviews/${row.review.id}`); }}><Icon glyph="›" /></Button></td>
         </tr>
       ))}</tbody></table></div></Panel>
@@ -83,6 +90,9 @@ export function ReviewDetailView({ studentId, reviewId }: { studentId: string; r
   if (!student) {
     return <NotFoundView title="Student not found" description={`No student exists with id ${studentId}.`} backHref="/students" backLabel="Back to students" />;
   }
+  const enrolment = db.enrolments.find((item) => item.id === review.enrolmentId && item.studentId === studentId) ?? null;
+  const progress = enrolment ? getEnrolmentProgress(db, enrolment) : null;
+  const report = review.reportVersionId ? db.reportVersions.find((item) => item.id === review.reportVersionId && item.reviewId === review.id) ?? null : null;
   const screening = completedScreening(db, studentId);
   const enrolmentSessions = (kind: "mid_review" | "final_review") =>
     db.assessmentSessions.find(
@@ -134,8 +144,18 @@ export function ReviewDetailView({ studentId, reviewId }: { studentId: string; r
         backHref={`/students/${studentId}`}
         backLabel="Back to student"
       />
-      <PageHeader eyebrow="Workspace / Reviews" title={`${REVIEW_KIND_LABELS[review.kind]} · Student ${student.initial}`} description={`${curriculumLabelFor(db, review.enrolmentId)} · due after lesson ${review.dueAfterLessonOrder}`} />
+      <PageHeader eyebrow="Workspace / Reviews" title={`${REVIEW_KIND_LABELS[review.kind]} · Student ${student.initial}`} description={`${curriculumLabelFor(db, review.enrolmentId)} · pinned version ${progress?.curriculumVersion.versionNumber ?? "—"} · due after lesson ${review.dueAfterLessonOrder}`} />
       {error ? <p role="alert" className="table-secondary">{error}</p> : null}
+      <Panel title="Reference / progress context" eyebrow="Read-only source records">
+        <div className="record-grid">
+          <div><span>Enrolment</span><strong>{enrolment?.status.replaceAll("_", " ") ?? "—"}</strong></div>
+          <div><span>Lesson progress</span><strong>{progress ? `${progress.lessonsProgress.completed} / ${progress.lessonsProgress.total}` : "—"}</strong></div>
+          <div><span>Review status</span><strong>{review.status === "in_progress" ? "In progress" : review.status}</strong></div>
+          <div><span>Report</span><strong>{report ? `Available · v${report.versionNumber}` : "Not finalized"}</strong></div>
+          <div><span>Screening baseline</span><strong>{screening?.overallScore != null ? `${screening.overallScore} / 100` : "—"}</strong></div>
+          <div><span>Take-home</span><strong>{progress ? `${progress.assignmentsProgress.completed} / ${progress.assignmentsProgress.assigned}` : "—"}</strong></div>
+        </div>
+      </Panel>
       <Panel title="Progress comparison" eyebrow={review.status === "completed" ? "Completed review" : "Pending review"}>
         <div className="comparison-grid">
           <div className="comparison-chart" role="img" aria-label={`Progress comparison for Student ${student.initial}: screening ${points[0] ?? "not recorded"}, mid review ${points[1] ?? "not recorded"}, final review ${points[2] ?? "not recorded"}.`}>
@@ -168,7 +188,7 @@ export function ReviewDetailView({ studentId, reviewId }: { studentId: string; r
             <Button variant="primary" onClick={() => {
               setError(null);
               try {
-                service.startReview(review.id);
+                service.startReview(review.id, review.revision ?? 1);
               } catch (cause) {
                 setError(cause instanceof Error ? cause.message : "Could not start the review");
               }
@@ -177,33 +197,45 @@ export function ReviewDetailView({ studentId, reviewId }: { studentId: string; r
         ) : null}
         {draftSession && assessmentVersion && rubricVersion ? (
           <DraftReviewScoring
-            rawScoresInitial={assessmentVersion.criteria.map(() => "")}
+            rawScoresInitial={assessmentVersion.criteria.map((_, index) => {
+              const score = draftSession.draftScores?.[index];
+              return score === null || score === undefined ? "" : String(score);
+            })}
+            observationsInitial={review.observations ?? draftSession.observations}
+            outcomeInitial={review.outcome ?? null}
+            recommendationInitial={review.recommendation ?? null}
             criteria={assessmentVersion.criteria.map((criterion) => ({ id: criterion.id, label: criterion.label, weight: criterion.weight }))}
             maxCriterionScore={assessmentVersion.maxCriterionScore}
-            onComplete={(scores, observations) => {
+            onSave={(scores, observations, outcome, recommendation) => {
               setError(null);
               try {
-                service.completeReview(review.id, scores, observations);
+                const result = service.updateReview(review.id, { scores, observations, outcome, recommendation, expectedRevision: review.revision ?? 1 });
+                if (result instanceof Promise) void result.then((acknowledged) => { if (!acknowledged) setError("Draft was not acknowledged by production storage"); }).catch((cause: unknown) => setError(cause instanceof Error ? cause.message : "Could not save the review draft"));
+              } catch (cause) {
+                setError(cause instanceof Error ? cause.message : "Could not save the review draft");
+              }
+            }}
+            onComplete={(scores, observations, outcome, recommendation) => {
+              setError(null);
+              try {
+                const result = service.completeReview(review.id, scores, observations, { outcome, recommendation, expectedRevision: review.revision ?? 1 });
+                if (result instanceof Promise) void result.then((acknowledged) => { if (!acknowledged) setError("Review completion was not acknowledged by production storage"); }).catch((cause: unknown) => setError(cause instanceof Error ? cause.message : "Could not complete the review"));
               } catch (cause) {
                 setError(cause instanceof Error ? cause.message : "Could not complete the review");
               }
             }}
           />
         ) : null}
-        {review.status === "completed" ? <CompletedReviewNote sessionId={draftSession ? null : review.sessionId} /> : null}
+        {review.status === "completed" ? <CompletedReviewNote sessionId={review.sessionId} reportVersionId={review.reportVersionId ?? null} /> : null}
       </Panel>
     </div>
   );
 }
 
-function CompletedReviewNote({ sessionId }: { sessionId: string | null }) {
+function CompletedReviewNote({ sessionId, reportVersionId }: { sessionId: string | null; reportVersionId: string | null }) {
   const db = useEduTrackDatabase();
   const session = sessionId ? db.assessmentSessions.find((item) => item.id === sessionId) : null;
-  const report = session
-    ? db.reportVersions.find(
-        (item) => item.sessionId === session.id && item.enrolmentId === session.enrolmentId,
-      )
-    : null;
+  const report = reportVersionId ? db.reportVersions.find((item) => item.id === reportVersionId) ?? null : session ? db.reportVersions.find((item) => item.sessionId === session.id && item.enrolmentId === session.enrolmentId && item.status === "current") ?? null : null;
   if (!session) return null;
   return (
     <div className="panel-footer-action">
@@ -215,17 +247,27 @@ function CompletedReviewNote({ sessionId }: { sessionId: string | null }) {
 
 function DraftReviewScoring({
   rawScoresInitial,
+  observationsInitial,
+  outcomeInitial,
+  recommendationInitial,
   criteria,
   maxCriterionScore,
+  onSave,
   onComplete,
 }: {
   rawScoresInitial: string[];
+  observationsInitial: string;
+  outcomeInitial: "progressing" | "needs_support" | "completed" | null;
+  recommendationInitial: string | null;
   criteria: Array<{ id: string; label: string; weight: number }>;
   maxCriterionScore: number;
-  onComplete: (scores: string[], observations: string) => void;
+  onSave: (scores: string[], observations: string, outcome: "progressing" | "needs_support" | "completed" | null, recommendation: string | null) => void;
+  onComplete: (scores: string[], observations: string, outcome: "progressing" | "needs_support" | "completed", recommendation: string | null) => void;
 }) {
   const [rawScores, setRawScores] = useState(rawScoresInitial);
-  const [observations, setObservations] = useState("");
+  const [observations, setObservations] = useState(observationsInitial);
+  const [outcome, setOutcome] = useState(outcomeInitial);
+  const [recommendation, setRecommendation] = useState(recommendationInitial ?? "");
   const parsed = rawScores.map((raw) => parseScore(raw, maxCriterionScore));
   const allValid = parsed.every((score) => score !== null);
   return (
@@ -241,10 +283,16 @@ function DraftReviewScoring({
           </div>
         ))}
       </div>
-      <label className="field field-wide"><span>Review observations</span><textarea value={observations} onChange={(event) => setObservations(event.target.value)} rows={3} /></label>
+      <label className="field field-wide"><span>Review observations</span><textarea value={observations} onChange={(event) => setObservations(event.target.value)} rows={4} maxLength={6000} /></label>
+      <div className="form-grid">
+        <label className="field"><span>Review outcome</span><select value={outcome ?? ""} onChange={(event) => setOutcome(event.target.value === "" ? null : event.target.value as "progressing" | "needs_support" | "completed")}><option value="">Select outcome</option><option value="progressing">Progressing</option><option value="needs_support">Needs support</option><option value="completed">Curriculum completed</option></select></label>
+        <label className="field"><span>Recommended next step</span><input value={recommendation} maxLength={1200} onChange={(event) => setRecommendation(event.target.value)} placeholder="Optional teacher recommendation" /></label>
+      </div>
       <div className="panel-footer-action">
-        <Button variant="primary" disabled={!allValid} onClick={() => allValid && onComplete(rawScores, observations)}>Complete review <Icon glyph="✓" /></Button>
+        <Button variant="secondary" onClick={() => onSave(rawScores, observations, outcome, recommendation.trim() || null)}>Save draft</Button>
+        <Button variant="primary" disabled={!allValid || outcome === null} onClick={() => allValid && outcome !== null && onComplete(rawScores, observations, outcome, recommendation.trim() || null)}>Complete review <Icon glyph="✓" /></Button>
         {!allValid ? <span className="helper-text">{`Every category needs a whole number between 0 and ${maxCriterionScore}.`}</span> : null}
+        {outcome === null ? <span className="helper-text">Choose an outcome before completing the review.</span> : null}
       </div>
     </>
   );

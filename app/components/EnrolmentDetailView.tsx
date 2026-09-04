@@ -85,7 +85,7 @@ export function EnrolmentDetailView({ studentId, enrolmentId }: { studentId: str
         <div className="summary-item">
           <span>Progress</span>
           <strong>{detail.progressPercent}%</strong>
-          <small>{detail.lessonsProgress.completed} of {detail.lessonsProgress.total} lessons completed{detail.readyForReview ? " · curriculum review pending" : ""}</small>
+          <small>{detail.lessonsProgress.completed} of {detail.lessonsProgress.total} lessons completed{detail.readyForReview && detail.enrolment.status !== "completed" ? " · curriculum review pending" : detail.enrolment.status === "completed" ? " · curriculum completed" : ""}</small>
         </div>
         <div className="summary-item">
           <span>Start date</span>
@@ -163,9 +163,11 @@ export function EnrolmentDetailView({ studentId, enrolmentId }: { studentId: str
                   <span>
                     {session?.overallScore != null
                       ? `${session.overallScore} / 100`
-                      : `Due after lesson ${review.dueAfterLessonOrder}`}
+                      : review.status === "in_progress" ? "In progress" : review.status === "completed" ? "Completed" : detail.readyForReview ? "Ready for review" : `Due after lesson ${review.dueAfterLessonOrder}`}
                   </span>
                 </div>
+                <StatusPill tone={review.status === "completed" ? "teal" : review.status === "in_progress" ? "blue" : detail.readyForReview ? "amber" : "neutral"}>{review.status === "completed" ? "Completed" : review.status === "in_progress" ? "In progress" : detail.readyForReview ? "Ready" : "Not ready"}</StatusPill>
+                {detail.reviewProgress.find((item) => item.review.id === review.id)?.report ? <StatusPill tone="teal">Report available</StatusPill> : null}
                 <Icon glyph="›" />
               </Link>
             );
@@ -175,6 +177,11 @@ export function EnrolmentDetailView({ studentId, enrolmentId }: { studentId: str
           ) : null}
         </div>
       </Panel>
+      {detail.finalReport ? (
+        <Panel title="Final report" eyebrow="Immutable curriculum outcome" action={<Link href={`/reports/${detail.finalReport.id}`} className="button button-secondary button-compact">Open report <Icon glyph="→" /></Link>}>
+          <div className="record-grid"><div><span>Status</span><strong><StatusPill tone="teal">Available · v{detail.finalReport.versionNumber}</StatusPill></strong></div><div><span>Finalized</span><strong>{detail.finalReport.publishedAt.slice(0, 10)}</strong></div><div><span>Review outcome</span><strong>{detail.finalReport.reviewOutcome ?? "—"}</strong></div><div><span>Completed at</span><strong>{detail.enrolment.completedAt?.slice(0, 10) ?? "—"}</strong></div></div>
+        </Panel>
+      ) : null}
     </div>
   );
 }

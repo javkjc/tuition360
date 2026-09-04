@@ -208,9 +208,8 @@ function OverviewTab({ student, studentId }: { student: Student; studentId: stri
   const nextLesson = detail?.currentLesson ?? null;
   const lessonsComplete = detail?.readyForReview === true || detail?.journeyStage === "COMPLETED";
   const nextReview = detail?.reviews.find((review) => review.status !== "completed") ?? null;
-  const reviewLink = latestReviewSession
-    ? db.reviews.find((review) => review.sessionId === latestReviewSession.id)
-    : null;
+  const reviewLink = detail?.reviews.find((review) => review.kind === "final_review") ?? nextReview ?? (latestReviewSession ? db.reviews.find((review) => review.sessionId === latestReviewSession.id) : null);
+  const finalReport = detail?.finalReport ?? null;
 
   return (
     <>
@@ -247,7 +246,7 @@ function OverviewTab({ student, studentId }: { student: Student; studentId: stri
               <div className="programme-meta">
                 <div><span>Started</span><strong>{detail.enrolment.startDate ?? "Not started"}</strong></div>
                 <div><span>Next lesson</span><strong>{nextLesson ? `Lesson ${nextLesson.lessonOrder}` : detail.enrolment.status === "completed" ? "Programme complete" : lessonsComplete ? "Lessons complete · review pending" : "Pending start"}</strong></div>
-                <div><span>Next review</span><strong>{nextReview ? `After lesson ${nextReview.dueAfterLessonOrder}` : "—"}</strong></div>
+                <div><span>Curriculum review</span><strong>{finalReport ? "Completed · report available" : detail?.reviews.some((review) => review.status === "in_progress") ? "In progress" : nextReview ? `After lesson ${nextReview.dueAfterLessonOrder}` : "—"}</strong></div>
               </div>
             </>
           )}
@@ -255,7 +254,9 @@ function OverviewTab({ student, studentId }: { student: Student; studentId: stri
         <Panel
           title="Latest progress"
           action={
-            reviewLink ? (
+            finalReport ? (
+              <Link href={`/reports/${finalReport.id}`} className="button button-ghost button-compact">View report <Icon glyph="→" /></Link>
+            ) : reviewLink ? (
               <Link href={`/students/${studentId}/reviews/${reviewLink.id}`} className="button button-ghost button-compact">View review <Icon glyph="→" /></Link>
             ) : undefined
           }

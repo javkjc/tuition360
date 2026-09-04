@@ -6,10 +6,12 @@ import type {
   Enrolment,
   LessonSession,
   PlacementTier,
+  ReportVersion,
   Review,
   TakeHomeAssignment,
 } from "../lib/domain/types";
 import type { EduTrackDatabase } from "./storage";
+import { exactLessonSetReadiness } from "../lib/domain/lesson-set-integrity";
 
 export type ProgressJourneyStage =
   | "SCREENING"
@@ -52,6 +54,7 @@ export interface ScreeningBaseline {
 export interface ReviewProgress {
   readonly review: Review;
   readonly session: AssessmentSession | null;
+  readonly report: ReportVersion | null;
 }
 
 export interface EnrolmentProgress {
@@ -62,6 +65,7 @@ export interface EnrolmentProgress {
   readonly assignments: readonly TakeHomeAssignment[];
   readonly reviews: readonly Review[];
   readonly reviewProgress: readonly ReviewProgress[];
+  readonly finalReport: ReportVersion | null;
   readonly screening: ScreeningBaseline | null;
   readonly lessonsProgress: LessonsProgress;
   readonly progressPercent: number;
@@ -229,6 +233,9 @@ function reviewProgress(db: EduTrackDatabase, enrolment: Enrolment): ReviewProgr
           && session.status === "completed",
         ) ?? null
         : null,
+      report: db.reportVersions
+        .filter((report) => report.reviewId === review.id && report.studentId === enrolment.studentId && report.enrolmentId === enrolment.id && report.status === "current")
+        .sort((left, right) => right.versionNumber - left.versionNumber)[0] ?? null,
     }));
 }
 
@@ -240,6 +247,9 @@ function reviewStep(
   const finalReview = reviews.find((item) => item.review.kind === "final_review");
   if (enrolment.status === "completed" || finalReview?.review.status === "completed") {
     return { key: "curriculum-review", label: "Curriculum Review", status: "completed", detail: "Completed" };
+  }
+  if (finalReview?.review.status === "in_progress") {
+    return { key: "curriculum-review", label: "Curriculum Review", status: "current", detail: "In progress" };
   }
   if (readyForReview || reviews.some((item) => item.review.status === "due")) {
     return { key: "curriculum-review", label: "Curriculum Review", status: "current", detail: readyForReview ? "Ready for review" : "Due" };
@@ -321,22 +331,11 @@ export function getEnrolmentProgress(db: EduTrackDatabase, enrolment: Enrolment)
     throw new Error(`Curriculum version ${enrolment.curriculumVersionId} missing for enrolment ${enrolment.id}`);
   }
   const curriculumDefinition = db.curriculumDefinitions.find((definition) => definition.id === curriculumVersion.definitionId) ?? null;
-  const pinnedTemplateIds = new Set(curriculumVersion.lessonTemplateIds);
-  const pinnedTemplates = new Map(db.lessonTemplates
-    .filter((template) => template.curriculumVersionId === curriculumVersion.id)
-    .map((template) => [template.id, template]));
-  const scopedLessons = db.lessonSessions
-    .filter((lesson) => lesson.enrolmentId === enrolment.id && lesson.studentId === enrolment.studentId)
-    .sort((left, right) => left.lessonOrder - right.lessonOrder);
-  if (scopedLessons.some((lesson) => {
-    const template = pinnedTemplates.get(lesson.lessonTemplateId);
-    return !template
-      || !pinnedTemplateIds.has(lesson.lessonTemplateId)
-      || template.curriculumVersionId !== curriculumVersion.id
-      || template.order !== lesson.lessonOrder;
-  })) {
+  const lessonSet = exactLessonSetReadiness(db, enrolment, curriculumVersion);
+  if (!lessonSet.structurallyValid) {
     throw new ProgressIntegrityError("lesson_reference");
   }
+  const scopedLessons = lessonSet.lessons;
   const lessonIds = new Set(scopedLessons.map((lesson) => lesson.id));
   const scopedAssignments = db.takeHomeAssignments
     .filter((assignment) => assignment.enrolmentId === enrolment.id && assignment.studentId === enrolment.studentId)
@@ -347,12 +346,14 @@ export function getEnrolmentProgress(db: EduTrackDatabase, enrolment: Enrolment)
   const lessons = scopedLessons;
   const assignments = scopedAssignments;
   const reviews = reviewProgress(db, enrolment);
+  const finalReport = reviews.find((item) => item.review.kind === "final_review")?.report ?? null;
   const lessonActivity = recentLessonActivity(db, enrolment.studentId, new Set(lessons.map((lesson) => lesson.id)));
   const lessonsProgress = lessonProgress(lessons, curriculumVersion);
   const assignmentsProgress = calculateTakeHomeProgress(assignments);
   const readyForReview = enrolment.status === "in_progress"
-    && lessonsProgress.total > 0
-    && lessonsProgress.completed === lessonsProgress.total;
+    && lessonSet.valid
+    && lessonSet.expectedTotal > 0
+    && lessonSet.completed === lessonSet.expectedTotal;
   const screening = screeningBaseline(db, getRelevantScreeningForEnrolment(db, enrolment));
   const currentLesson = lessons.find((lesson) => lesson.status === "current") ?? null;
   const nextLesson = lessons.find((lesson) => lesson.status !== "completed") ?? null;
@@ -371,6 +372,7 @@ export function getEnrolmentProgress(db: EduTrackDatabase, enrolment: Enrolment)
     assignments,
     reviews: reviews.map((item) => item.review),
     reviewProgress: reviews,
+    finalReport,
     screening,
     lessonsProgress,
     progressPercent: lessonsProgress.percent,

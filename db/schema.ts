@@ -221,12 +221,23 @@ export const tuition360Reviews = sqliteTable("tuition360_reviews", {
   enrolmentId: text("enrolment_id").notNull(),
   status: text("status").notNull(),
   kind: text("kind").notNull(),
+  reviewerId: text("reviewer_id").notNull(),
+  revision: integer("revision").notNull().default(1),
+  createdAt: text("created_at").notNull(),
+  completedAt: text("completed_at"),
 }, (table) => ({
   studentForeignKey: foreignKey({ columns: [table.studentId], foreignColumns: [tuition360Students.id] }),
   enrolmentIndex: index("tuition360_reviews_enrolment_idx").on(table.enrolmentId),
+  studentStatusIndex: index("tuition360_reviews_student_status_idx").on(table.studentId, table.status),
+  enrolmentStatusIndex: index("tuition360_reviews_enrolment_status_idx").on(table.enrolmentId, table.status),
+  reportIndex: index("tuition360_reviews_report_idx").on(table.reportVersionId),
   enrolmentForeignKey: foreignKey(() => ({ columns: [table.enrolmentId, table.studentId], foreignColumns: [tuition360Enrolments.id, tuition360Enrolments.studentId] })),
-  statusCheck: check("tuition360_reviews_status_check", sql`${table.status} IN ('scheduled', 'due', 'completed')`),
+  reviewerForeignKey: foreignKey({ columns: [table.reviewerId], foreignColumns: [tuition360StaffUsers.id] }),
+  finalEnrolmentUnique: uniqueIndex("tuition360_reviews_final_enrolment_uq").on(table.enrolmentId).where(sql`${table.kind} = 'final_review'`),
+  statusCheck: check("tuition360_reviews_status_check", sql`${table.status} IN ('scheduled', 'due', 'in_progress', 'completed')`),
   kindCheck: check("tuition360_reviews_kind_check", sql`${table.kind} IN ('mid_review', 'final_review')`),
+  revisionCheck: check("tuition360_reviews_revision_check", sql`${table.revision} >= 1`),
+  completedStateCheck: check("tuition360_reviews_completed_state_check", sql`(${table.status} = 'completed' AND ${table.completedAt} IS NOT NULL) OR (${table.status} <> 'completed' AND ${table.completedAt} IS NULL)`),
 }));
 export const tuition360ReportVersions = sqliteTable("tuition360_report_versions", {
   id: text("id").primaryKey().notNull(),
@@ -235,13 +246,18 @@ export const tuition360ReportVersions = sqliteTable("tuition360_report_versions"
   enrolmentId: text("enrolment_id"),
   status: text("status").notNull(),
   recommendationCurriculumVersionId: text("recommendation_curriculum_version_id"),
+  reviewId: text("review_id"),
 }, (table) => ({
   studentIndex: index("tuition360_reports_student_idx").on(table.studentId),
+  reviewIndex: index("tuition360_reports_review_idx").on(table.reviewId),
   recommendationIndex: index("tuition360_reports_recommendation_idx").on(table.recommendationCurriculumVersionId),
   studentForeignKey: foreignKey({ columns: [table.studentId], foreignColumns: [tuition360Students.id] }),
   enrolmentForeignKey: foreignKey(() => ({ columns: [table.enrolmentId, table.studentId], foreignColumns: [tuition360Enrolments.id, tuition360Enrolments.studentId] })),
   recommendationForeignKey: foreignKey({ columns: [table.recommendationCurriculumVersionId], foreignColumns: [tuition360CurriculumVersions.id] }),
+  reviewForeignKey: foreignKey({ columns: [table.reviewId], foreignColumns: [tuition360Reviews.id] }),
   identityUnique: uniqueIndex("tuition360_report_versions_id_student_uq").on(table.id, table.studentId),
+  reviewVersionUnique: uniqueIndex("tuition360_reports_review_version_uq").on(table.reviewId, table.versionNumber).where(sql`${table.reviewId} IS NOT NULL`),
+  reviewCurrentUnique: uniqueIndex("tuition360_reports_review_current_uq").on(table.reviewId).where(sql`${table.reviewId} IS NOT NULL AND ${table.status} = 'current'`),
   statusCheck: check("tuition360_report_versions_status_check", sql`${table.status} IN ('current', 'superseded')`),
 }));
 export const tuition360ParentReportAccess = sqliteTable("tuition360_parent_report_access", {

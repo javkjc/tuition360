@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { parseParentDecisionResponse, parseParentReportResponse, type ParentReportResponse } from "../data/parent-report-api";
 import { useEduTrackDatabase, useEduTrackService, useTuition360Mode } from "../hooks/edu-track";
+import { isActiveParentShare } from "../lib/domain/parent-share";
 import { Button, Icon, Panel, ScoreBar, StatusPill } from "./ui";
 
 export function ParentReportView({ token }: { token: string }) {
@@ -14,9 +15,9 @@ export function ParentReportView({ token }: { token: string }) {
   const [parentReport, setParentReport] = useState<ParentReportResponse | null>(null);
   const [parentReportLoading, setParentReportLoading] = useState(mode === "production");
 
-  const share = mode === "demo" ? db.reportShares.find((item) => item.token === token) : null;
+  const share = mode === "demo" ? db.reportShares.find((item) => item.token === token && isActiveParentShare(item)) : null;
   const demoReport = share ? db.reportVersions.find((item) => item.id === share.reportVersionId) : undefined;
-  const report = mode === "production" ? parentReport?.report : demoReport;
+  const report = mode === "production" ? parentReport?.report : demoReport?.status === "current" ? demoReport : null;
   const student = mode === "production"
     ? parentReport?.student
     : report ? db.students.find((item) => item.id === report.studentId) : undefined;
@@ -80,7 +81,7 @@ export function ParentReportView({ token }: { token: string }) {
     );
   }
 
-  if (!report || !student || (mode === "demo" && (!share || share.status === "revoked" || share.status === "expired"))) {
+  if (!report || !student || (mode === "demo" && !share)) {
     return (
       <div className="parent-shell">
         <header className="parent-header"><div className="parent-brand"><div className="brand-mark">T3</div><div><strong>Tuition360</strong><span>Portfolio Learning Studio</span></div></div>{mode === "demo" ? <span className="portfolio-demo-label">Portfolio Demo — synthetic data</span> : null}</header>
@@ -94,6 +95,21 @@ export function ParentReportView({ token }: { token: string }) {
       </div>
     );
   }
+
+  const actionableRecommendation = mode === "production"
+    ? parentReport?.actionableRecommendation === true
+    : report.type === "screening_evaluation"
+      && recommendation !== null
+      && report.recommendationCurriculumDefinitionId !== null
+      && report.recommendationCurriculumVersionId !== null
+      && report.recommendationCurriculumVersionId !== undefined
+      && report.sessionId !== null
+      && db.enrolments.some((enrolment) =>
+        enrolment.status === "recommended"
+        && enrolment.studentId === report.studentId
+        && enrolment.curriculumVersionId === report.recommendationCurriculumVersionId
+        && enrolment.sourceScreeningId === report.sessionId,
+      );
 
   const recordDecision = async (choice: "accepted" | "discussion_requested") => {
     setError(null);
@@ -127,18 +143,19 @@ export function ParentReportView({ token }: { token: string }) {
           <Panel title="Category breakdown"><div className="score-list">{report.criterionBreakdown.map((item) => <ScoreBar key={item.label} label={item.label} value={item.score} />)}</div></Panel>
         </div>
         <Panel title="Teacher summary" className="parent-wide-panel"><p className="parent-copy">{report.teacherSummary || "No summary was recorded for this report."}</p><div className="parent-columns"><div><span className="overline">Strengths</span><ul>{report.strengths.map((strength) => <li key={strength}>{strength}</li>)}</ul></div><div><span className="overline">Development areas</span><ul>{report.developmentAreas.map((area) => <li key={area}>{area}</li>)}</ul></div></div></Panel>
-        <Panel title={report.type === "screening_evaluation" ? "Recommended programme" : "Programme context"} className="parent-recommendation">
-          <div className="recommendation-card"><div className="recommendation-number">01</div><div><span className="overline">{report.type === "screening_evaluation" ? "Next step" : "Report context"}</span><h2>{recommendation?.name ?? "—"}</h2><p>Recorded when this report was published.</p></div><StatusPill tone={report.status === "current" ? "blue" : "neutral"}>{report.status === "current" ? "Current" : "Superseded"}</StatusPill></div>
-          <p className="parent-copy">The teacher will discuss progress at the next review point. You can respond to this recommendation below.</p>
+        <Panel title={report.type === "screening_evaluation" ? "Recommended programme" : "Curriculum review outcome"} className="parent-recommendation">
+          <div className="recommendation-card"><div className="recommendation-number">01</div><div><span className="overline">{report.type === "screening_evaluation" ? "Next step" : "Teacher recommendation"}</span><h2>{report.recommendation ?? recommendation?.name ?? "Curriculum review completed"}</h2><p>Recorded when this report was published.</p></div><StatusPill tone={report.status === "current" ? "blue" : "neutral"}>{report.status === "current" ? "Current" : "Superseded"}</StatusPill></div>
+          {report.lessonsCompleted !== undefined ? <div className="record-grid"><div><span>Lessons</span><strong>{report.lessonsCompleted} / {report.lessonsTotal ?? "—"}</strong></div><div><span>Take-home</span><strong>{report.takeHomeCompleted ?? 0} / {report.takeHomeAssigned ?? 0}</strong></div><div><span>Review outcome</span><strong>{report.reviewOutcome ?? "—"}</strong></div></div> : null}
+          <p className="parent-copy">{report.type === "screening_evaluation" ? "You can respond to this recommendation below." : "This report records the teacher's review of the completed curriculum."}</p>
           {error ? <p role="alert" className="table-secondary">{error}</p> : null}
           {decision ? (
             <div className="decision-confirmation"><div className="confirmation-mark">✓</div><div><strong>{decision.decision === "accepted" ? "Recommendation accepted" : "Discussion requested"}</strong><span>{decision.decision === "accepted" ? "The teacher can now proceed with curriculum enrolment." : "The centre will contact you to discuss the recommendation."}</span></div></div>
-          ) : (
+          ) : actionableRecommendation ? (
             <div className="parent-actions">
               <Button variant="primary" onClick={() => recordDecision("accepted")}>Accept recommendation <Icon glyph="→" /></Button>
               <Button variant="secondary" onClick={() => recordDecision("discussion_requested")}>Request discussion</Button>
             </div>
-          )}
+          ) : null}
         </Panel>
         <footer className="parent-footer">
           <span>{`Shared by ${author?.name ?? "the teaching team"} · Portfolio Learning Studio${guardian ? ` · for ${guardian.relationship.toLowerCase()}` : ""}`}</span>

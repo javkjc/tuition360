@@ -14,8 +14,9 @@ import { TIER_PROFILES } from "./types";
 
 /** Parses raw user input into a bounded score, or null when invalid.
  * Rejects NaN, negatives above range, empty input; rounds to nearest integer. */
-export function parseScore(raw: string, max: number): number | null {
+export function parseScore(raw: unknown, max: number): number | null {
   if (!Number.isFinite(max) || max <= 0) return null;
+  if (typeof raw !== "string") return null;
   const trimmed = raw.trim();
   if (trimmed === "") return null;
   const parsed = Number(trimmed);
