@@ -411,6 +411,31 @@ test("real Lesson persistence rejects stale revisions and cross-enrolment sessio
   }, [auditStatement]), /Invalid Tuition360 domain transition/);
 });
 
+test("real Lesson persistence rejects an upcoming session promoted directly to completed", async () => {
+  const database = new DatabaseSync(":memory:");
+  const { repository, seed } = await seedThroughRepository(database, 6);
+  createAuditEventsTable(database);
+  assert.equal(await repository.replaceResource(extractTuition360Resource(seed, "lessons"), 0), 1);
+  const upcoming = await repository.getLessonSession("ENR-j-2-LES-08");
+  assert.ok(upcoming);
+  assert.equal(upcoming.status, "upcoming");
+  const auditStatement = d1(database).prepare(
+    `INSERT INTO audit_events
+      (id, actor_user_id, actor_label, actor_email, action, category, source, outcome,
+       target_type, target_id, target_label, before_state, after_state, metadata, request_id, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).bind("audit-illegal-transition", "STF-tan", "Teacher", null, "LESSON_COMPLETED", "APPLICATION", "tuition360", "SUCCESS", "lesson_session", upcoming.id, null, "{}", "{}", "{}", "req-illegal-transition", "2026-01-01T00:00:00.000Z");
+
+  await assert.rejects(repository.persistLessonMutation({
+    enrolment: null,
+    lessonSessions: [{ ...upcoming, status: "completed", conductedAt: "2026-01-01T00:00:00.000Z" }],
+    activityRecords: [],
+    expectedLessonRevision: 1,
+    expectedEnrolmentRevision: 1,
+  }, [auditStatement]), /Invalid Tuition360 domain transition/);
+  assert.equal((await repository.getLessonSession(upcoming.id))?.status, "upcoming");
+});
+
 test("0005 rejects orphaned legacy rows before any table replacement and can be retried", async () => {
   const database = new DatabaseSync(":memory:");
   await applyMigrations(database, 4);

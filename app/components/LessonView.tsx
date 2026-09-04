@@ -53,20 +53,28 @@ export function LessonSessionView({ studentId, enrolmentId, lessonSessionId }: {
       canEdit={canEdit}
       nextLessonHref={nextLesson ? `/students/${studentId}/enrolments/${enrolmentId}/lessons/${nextLesson.id}` : null}
       backHref={`/students/${studentId}/enrolments/${enrolmentId}`}
-      onSave={(input) => {
+      onSave={async (input) => {
         setError(null);
         try {
-          service.saveLessonProgress(lessonSessionId, input);
+          const saved = await service.saveLessonProgress(lessonSessionId, input);
+          if (saved === null) {
+            setError("Lesson progress was not acknowledged by production storage");
+            return false;
+          }
           return true;
         } catch (cause) {
           setError(cause instanceof Error ? cause.message : "Could not save lesson progress");
           return false;
         }
       }}
-      onComplete={(input) => {
+      onComplete={async (input) => {
         setError(null);
         try {
-          service.completeLesson(lessonSessionId, input);
+          const completed = await service.completeLesson(lessonSessionId, input);
+          if (!completed) {
+            setError("Lesson completion was not acknowledged by production storage");
+            return false;
+          }
           return true;
         } catch (cause) {
           setError(cause instanceof Error ? cause.message : "Could not complete the lesson");
@@ -121,8 +129,8 @@ function LessonSessionBody({
   canEdit: boolean;
   nextLessonHref: string | null;
   backHref: string;
-  onSave: (input: LessonProgressInput) => boolean;
-  onComplete: (input: LessonCompletionInput) => boolean;
+  onSave: (input: LessonProgressInput) => Promise<boolean>;
+  onComplete: (input: LessonCompletionInput) => Promise<boolean>;
   error: string | null;
 }) {
   const [conducted, setConducted] = useState(activitiesConductedInitial);
@@ -130,15 +138,28 @@ function LessonSessionBody({
   const [result, setResult] = useState(resultSummary ?? "");
   const [completed, setCompleted] = useState(status === "completed");
   const [saved, setSaved] = useState(false);
+  const [busy, setBusy] = useState(false);
   const isCompleted = completed || status === "completed";
   const editable = canEdit && !isCompleted;
-  const save = () => {
-    if (onSave({ activitiesConducted: conducted, teacherObservations: observation, resultSummary: result || null })) setSaved(true);
+  const save = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      if (await onSave({ activitiesConducted: conducted, teacherObservations: observation, resultSummary: result || null })) setSaved(true);
+    } finally {
+      setBusy(false);
+    }
   };
-  const complete = () => {
-    if (onComplete({ activitiesConducted: conducted, teacherObservations: observation, resultSummary: result || null, issueTakeHome: false })) {
-      setCompleted(true);
-      setSaved(true);
+  const complete = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      if (await onComplete({ activitiesConducted: conducted, teacherObservations: observation, resultSummary: result || null, issueTakeHome: false })) {
+        setCompleted(true);
+        setSaved(true);
+      }
+    } finally {
+      setBusy(false);
     }
   };
   const toggleActivity = (activity: string) => {
@@ -162,7 +183,7 @@ function LessonSessionBody({
         backHref={backHref}
         backLabel="Back to curriculum"
       />
-      <PageHeader eyebrow={`${programmeCode} / Lesson ${lessonOrder} of ${totalLessons}`} title={`Lesson ${lessonOrder}: ${title}`} description={`Student ${initial} · ${programmeName}`} action={<div className="header-actions">{isCompleted && nextLessonHref ? <Link href={nextLessonHref} className="button button-secondary">Continue to next lesson <Icon glyph="→" /></Link> : null}{editable ? <Button variant="secondary" onClick={save}>Save progress</Button> : null}{editable ? <Button variant="primary" onClick={complete}>Complete lesson <Icon glyph="✓" /></Button> : null}</div>} />
+      <PageHeader eyebrow={`${programmeCode} / Lesson ${lessonOrder} of ${totalLessons}`} title={`Lesson ${lessonOrder}: ${title}`} description={`Student ${initial} · ${programmeName}`} action={<div className="header-actions">{isCompleted && nextLessonHref ? <Link href={nextLessonHref} className="button button-secondary">Continue to next lesson <Icon glyph="→" /></Link> : null}{editable ? <Button variant="secondary" onClick={save} disabled={busy}>Save progress</Button> : null}{editable ? <Button variant="primary" onClick={complete} disabled={busy}>Complete lesson <Icon glyph="✓" /></Button> : null}</div>} />
       <div className="lesson-meta-strip"><div><span>Lesson status</span><StatusPill tone={isCompleted ? "teal" : status === "current" ? "blue" : "neutral"}>{isCompleted ? "Completed" : status === "current" ? "In progress" : "Not started"}</StatusPill></div><div><span>Pinned curriculum</span><strong>{versionNumber ? `v${versionNumber}` : "—"}</strong></div><div><span>Lesson progress</span><strong>{completedCount} of {totalLessons} completed</strong></div></div>
       <div className="lesson-grid">
         <div className="lesson-main">
@@ -196,8 +217,8 @@ function LessonSessionBody({
           {!isCompleted && !canEdit ? <Panel title="Lesson unavailable"><p className="table-secondary">This lesson can be viewed, but delivery edits are only available for the current lesson in an active enrolment.</p></Panel> : null}
         </div>
       </div>
-      {error ? <p role="alert" className="table-secondary">{error}</p> : null}
-      <div className="lesson-save-bar"><span>{isCompleted ? `Lesson completed${saved ? " · Record saved" : ""}` : saved ? "Progress saved · Lesson remains in progress" : "Save progress as you work, then complete the lesson when delivery is finished."}</span><div>{isCompleted && nextLessonHref ? <Link href={nextLessonHref} className="button button-primary">Continue to next lesson <Icon glyph="→" /></Link> : editable ? <><Button variant="secondary" onClick={save}>Save progress</Button><Button variant="primary" onClick={complete}>Complete lesson</Button></> : <StatusPill tone={isCompleted ? "teal" : "neutral"}>{isCompleted ? "History preserved" : "View only"}</StatusPill>}</div></div>
+      {error ? <p role="alert" className="form-error">{error}</p> : null}
+      <div className="lesson-save-bar"><span role="status" aria-live="polite">{isCompleted ? `Lesson completed${saved ? " · Record saved" : ""}` : saved ? "Progress saved · Lesson remains in progress" : "Save progress as you work, then complete the lesson when delivery is finished."}</span><div>{isCompleted && nextLessonHref ? <Link href={nextLessonHref} className="button button-primary">Continue to next lesson <Icon glyph="→" /></Link> : editable ? <><Button variant="secondary" onClick={save} disabled={busy}>Save progress</Button><Button variant="primary" onClick={complete} disabled={busy}>Complete lesson</Button></> : <StatusPill tone={isCompleted ? "teal" : "neutral"}>{isCompleted ? "History preserved" : "View only"}</StatusPill>}</div></div>
     </div>
   );
 }

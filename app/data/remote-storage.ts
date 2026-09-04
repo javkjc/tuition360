@@ -153,7 +153,7 @@ type FlushResult = Readonly<{
 export class RemoteStorageAdapter implements StorageAdapter {
   private database: EduTrackDatabase;
   private readonly revisions = new Map<Tuition360Resource, number>();
-  private pendingWrite: Promise<void> = Promise.resolve();
+  private pendingWrite: Promise<boolean> = Promise.resolve(true);
   private lastError: Error | null = null;
 
   constructor(private readonly fallback: StorageAdapter) {
@@ -165,7 +165,7 @@ export class RemoteStorageAdapter implements StorageAdapter {
     return this.database;
   }
 
-  save(database: EduTrackDatabase): void {
+  save(database: EduTrackDatabase): Promise<boolean> {
     const previous = this.database;
     this.database = database;
     const changedResources = TUITION360_RESOURCES.filter((resource) => resourceChanged(previous, database, resource));
@@ -191,10 +191,17 @@ export class RemoteStorageAdapter implements StorageAdapter {
           for (const handledResource of result.handledResources ?? [resource]) handled.add(handledResource);
         }
         this.database = current;
+        this.lastError = null;
+        return true;
       })
-      .catch((error: unknown) => {
-        this.lastError = error instanceof Error ? error : new Error("Production resource persistence failed");
+      .catch(async (error: unknown) => {
+        const failure = error instanceof Error ? error : new Error("Production resource persistence failed");
+        const reconciled = await this.hydrate();
+        if (!reconciled) this.database = previous;
+        this.lastError = failure;
+        return false;
       });
+    return this.pendingWrite;
   }
 
   async hydrate(): Promise<boolean> {

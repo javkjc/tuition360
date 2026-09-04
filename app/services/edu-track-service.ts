@@ -1,6 +1,7 @@
 import { nextId, nowIso } from "../lib/domain/ids.ts";
 import { buildCriterionResults, computeOverallScore, parseScore, resolveTier } from "../lib/domain/scoring.ts";
 import { TIER_CURRICULUM_RECOMMENDATION } from "../lib/domain/config.ts";
+import { lessonMutationValidationError, lessonSessionTransitionError } from "../lib/domain/lesson-validation.ts";
 import {
   TIER_PROFILES,
   type ActivityRecord,
@@ -9,6 +10,7 @@ import {
   type EnrolmentStatus,
   type Guardian,
   type LessonSession,
+  type LessonSessionStatus,
   type ReportDisplayType,
   type ReportType,
   type Student,
@@ -37,6 +39,12 @@ export interface LessonProgressInput {
   activitiesConducted: string[];
   teacherObservations: string;
   resultSummary?: string | null;
+}
+
+type MutationAcknowledgement = true | Promise<boolean>;
+
+function mutationAcknowledgement(result: void | Promise<boolean>): MutationAcknowledgement {
+  return result instanceof Promise ? result : true;
 }
 
 export interface CreateStudentInput {
@@ -701,26 +709,16 @@ export class EduTrackService {
    * sessions from the pinned curriculum version templates, activates first
    * lesson. Idempotent when already in flight.
    */
-  startEnrolment(enrolmentId: string): void {
+  startEnrolment(enrolmentId: string): MutationAcknowledgement {
     const db = this.repo.getSnapshot();
     const enrolment = db.enrolments.find((item) => item.id === enrolmentId);
     if (!enrolment) throw new DomainError(`Unknown enrolment: ${enrolmentId}`);
     if (enrolment.status !== "parent_accepted" && enrolment.status !== "in_progress") {
       throw new DomainError(`Enrolment cannot start from status "${enrolment.status}"`);
     }
-    if (enrolment.status === "in_progress") {
-      const version = db.curriculumVersions.find((item) => item.id === enrolment.curriculumVersionId);
-      const templates = version
-        ? db.lessonTemplates.filter((template) => template.curriculumVersionId === version.id)
-        : [];
-      const existingOrders = new Set(
-        db.lessonSessions.filter((session) => session.enrolmentId === enrolmentId).map((session) => session.lessonOrder),
-      );
-      if (templates.length > 0 && templates.every((template) => existingOrders.has(template.order))) return;
-    }
     const today = nowIso().slice(0, 10);
 
-    this.repo.mutate((database) => {
+    const result = this.repo.mutate((database) => {
       const version = database.curriculumVersions.find((item) => item.id === enrolment.curriculumVersionId);
       if (!version) throw new DomainError("Enrolment references missing curriculum version");
       const templates = database.lessonTemplates
@@ -750,21 +748,44 @@ export class EduTrackService {
           takeHome: null,
         }));
 
+      const allSessions = [
+        ...database.lessonSessions.filter((session) => session.enrolmentId === enrolmentId),
+        ...newSessions,
+      ];
+      const currentCandidate = allSessions
+        .filter((session) => session.status !== "completed")
+        .sort((left, right) => left.lessonOrder - right.lessonOrder)[0] ?? null;
+      const repairedSessions = allSessions.map((session) => {
+        if (session.status === "completed") return session;
+        const status: LessonSessionStatus = currentCandidate && session.id === currentCandidate.id ? "current" : "upcoming";
+        return session.status === status ? session : { ...session, status };
+      });
+      const sessionsChanged = repairedSessions.some((session, index) => JSON.stringify(session) !== JSON.stringify(allSessions[index]))
+        || newSessions.length > 0;
+      const nextEnrolment = database.enrolments.find((item) => item.id === enrolmentId);
+      if (!nextEnrolment) throw new DomainError(`Unknown enrolment: ${enrolmentId}`);
+      const enrolmentNeedsUpdate = nextEnrolment.status !== "in_progress"
+        || nextEnrolment.startDate === null
+        || nextEnrolment.expectedCompletionDate === null;
+      const updatedEnrolment = {
+        ...nextEnrolment,
+        status: "in_progress" as const,
+        startDate: nextEnrolment.startDate ?? today,
+        expectedCompletionDate: nextEnrolment.expectedCompletionDate ?? addWeeks(today, Math.ceil(templates.length)),
+        updatedAt: enrolmentNeedsUpdate ? nextTimestamp(nextEnrolment.updatedAt) : nextEnrolment.updatedAt,
+      };
+      const enrolmentChanged = JSON.stringify(updatedEnrolment) !== JSON.stringify(nextEnrolment);
+      if (!sessionsChanged && !enrolmentChanged) return database;
+
       return {
         ...database,
         enrolments: database.enrolments.map((item) =>
-          item.id === enrolmentId
-            ? {
-                ...item,
-                status: "in_progress" as const,
-                startDate: item.startDate ?? today,
-                expectedCompletionDate:
-                  item.expectedCompletionDate ?? addWeeks(today, Math.ceil(templates.length)),
-                updatedAt: nextTimestamp(item.updatedAt),
-              }
-            : item,
+          item.id === enrolmentId ? updatedEnrolment : item,
         ),
-        lessonSessions: [...database.lessonSessions, ...newSessions],
+        lessonSessions: [
+          ...database.lessonSessions.filter((session) => session.enrolmentId !== enrolmentId),
+          ...repairedSessions,
+        ],
         activityRecords: [
           {
             id: nextId("ACT"),
@@ -781,6 +802,7 @@ export class EduTrackService {
         ],
       };
     });
+    return mutationAcknowledgement(result);
   }
 
   /**
@@ -788,18 +810,24 @@ export class EduTrackService {
    * session is a no-op (no duplicate activities/events). Never touches the
    * lesson template or any other enrolment's history.
    */
-  completeLesson(lessonSessionId: string, input: LessonCompletionInput): void {
+  completeLesson(lessonSessionId: string, input: LessonCompletionInput): MutationAcknowledgement {
     const db = this.repo.getSnapshot();
     const session = db.lessonSessions.find((item) => item.id === lessonSessionId);
     if (!session) throw new DomainError(`Unknown lesson session: ${lessonSessionId}`);
-    if (session.status === "completed") return; // idempotent
+    if (session.status === "completed") return true; // idempotent
     assertOpenLessonContext(db, session);
+    const payloadError = lessonMutationValidationError({
+      activitiesConducted: input.activitiesConducted,
+      teacherObservations: input.teacherObservations,
+      resultSummary: input.resultSummary ?? session.resultSummary,
+    });
+    if (payloadError) throw new DomainError(payloadError);
 
     const conductedAt = nowIso();
-    this.repo.mutate((database) => {
+    const result = this.repo.mutate((database) => {
       const updatedSessions = database.lessonSessions.map((item) => {
         if (item.id !== lessonSessionId) return item;
-        return {
+        const updated: LessonSession = {
           ...item,
           status: "completed" as const,
           conductedAt,
@@ -821,6 +849,9 @@ export class EduTrackService {
               }
             : item.takeHome,
         };
+        const transitionError = lessonSessionTransitionError(item, updated);
+        if (transitionError) throw new DomainError(transitionError);
+        return updated;
       });
 
       // Advance the next upcoming lesson to current within the same enrolment.
@@ -832,26 +863,11 @@ export class EduTrackService {
         nextUpcoming && item.id === nextUpcoming.id ? { ...item, status: "current" as const } : item,
       );
 
-      const enrolment = database.enrolments.find((item) => item.id === session.enrolmentId);
-      const total = enrolmentLessons.length;
-      const completedCount = enrolmentLessons.filter((item) =>
-        item.id === lessonSessionId ? true : item.status === "completed",
-      ).length;
-      const enrolmentComplete = total > 0 && completedCount === total;
-
       let nextDb: EduTrackDatabase = {
         ...database,
         lessonSessions: withAdvanced,
-        enrolments: database.enrolments.map((item) =>
-          item.id === session.enrolmentId
-            ? {
-                ...item,
-                status: enrolmentComplete && item.status === "in_progress" ? ("completed" as const) : item.status,
-                completedAt: enrolmentComplete ? conductedAt : item.completedAt,
-              }
-            : item,
-        ),
       };
+      const enrolment = database.enrolments.find((item) => item.id === session.enrolmentId);
 
       const alreadyRecorded = database.activityRecords.some(
         (record) => record.type === "lesson_completed" && record.entityId === lessonSessionId,
@@ -892,9 +908,10 @@ export class EduTrackService {
       }
       return nextDb;
     });
+    return mutationAcknowledgement(result);
   }
 
-  saveLessonProgress(lessonSessionId: string, input: LessonProgressInput): LessonSession {
+  saveLessonProgress(lessonSessionId: string, input: LessonProgressInput): LessonSession | Promise<LessonSession | null> {
     const database = this.repo.getSnapshot();
     const session = database.lessonSessions.find((item) => item.id === lessonSessionId);
     if (!session) throw new DomainError(`Unknown lesson session: ${lessonSessionId}`);
@@ -907,9 +924,17 @@ export class EduTrackService {
       teacherObservations: input.teacherObservations,
       resultSummary: input.resultSummary === undefined ? session.resultSummary : input.resultSummary,
     };
+    const payloadError = lessonMutationValidationError({
+      activitiesConducted: updated.activitiesConducted,
+      teacherObservations: updated.teacherObservations,
+      resultSummary: updated.resultSummary,
+    });
+    if (payloadError) throw new DomainError(payloadError);
+    const transitionError = lessonSessionTransitionError(session, updated);
+    if (transitionError) throw new DomainError(transitionError);
     if (JSON.stringify(updated) === JSON.stringify(session)) return session;
 
-    this.repo.mutate((current) => ({
+    const result = this.repo.mutate((current) => ({
       ...current,
       lessonSessions: current.lessonSessions.map((item) => item.id === lessonSessionId ? updated : item),
       activityRecords: [
@@ -917,7 +942,7 @@ export class EduTrackService {
         ...current.activityRecords,
       ],
     }));
-    return updated;
+    return result instanceof Promise ? result.then((acknowledged) => acknowledged ? updated : null) : updated;
   }
 
   // ---------------------------------------------------------------------

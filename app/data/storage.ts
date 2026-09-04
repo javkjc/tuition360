@@ -76,7 +76,7 @@ export function emptyDatabase(): EduTrackDatabase {
  */
 export interface StorageAdapter {
   load(): EduTrackDatabase;
-  save(database: EduTrackDatabase): void;
+  save(database: EduTrackDatabase): void | Promise<boolean>;
 }
 
 const DATABASE_COLLECTION_KEYS = [

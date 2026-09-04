@@ -184,7 +184,11 @@ read-only history. No lesson-level rubric engine is introduced because the
 current Lesson domain has no rubric association.
 
 Lesson list and workspace reads use typed Lesson routes. Start, progress save,
-and completion use targeted D1 operations with optimistic revisions.
+and completion use targeted D1 operations with optimistic revisions. Production
+UI commands report success only after the remote response acknowledges the
+mutation; conflicts, validation failures, server failures, and network
+failures reconcile the local snapshot to authoritative data when possible and
+preserve the active form input.
 `LESSON_ENROLMENT_STARTED`, `LESSON_UPDATED`, and `LESSON_COMPLETED`
 application audit records are written in the same D1 batch as the business
 mutation. Repeated start and completion are no-ops; a completed session is
@@ -192,9 +196,18 @@ never replaced. The demo uses the same service lifecycle and validation rules
 as production. Take-home workflow is not part of T3.
 
 Lesson start requires `lessons.manage` and `enrolments.manage`; progress save
-requires `lessons.manage`; completion requires both because it may advance or
-complete the enrolment. Authenticated reusable-auth identity is the audit
-actor; assigned teacher data is not an actor override.
+and completion require `lessons.manage`. Completion only changes the lesson
+session, lesson progression, and lesson audit record; even the final lesson
+leaves the enrolment `in_progress`. Curriculum Review remains the sole
+lesson-independent authority for the later enrolment completion transition.
+Authenticated reusable-auth identity is the audit actor; assigned teacher data
+is not an actor override.
+
+Completed lesson sessions retain title and planned activities directly. The
+current supported write boundary also makes `LessonTemplate` rows immutable,
+so historical views resolving overview/objectives from the pinned template
+cannot drift under supported operations. Snapshotting those two fields remains
+safe deferred debt rather than a T3 model change.
 
 Migration-owned expression indexes and some cross-row/domain checks remain in
 SQL migrations; Drizzle mirrors the relational columns, keys, indexes, and

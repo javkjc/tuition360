@@ -15,6 +15,7 @@ import type {
   LessonTemplate,
   TakeHomeAssignment,
 } from "../../app/lib/domain/types";
+import { lessonSessionTransitionError } from "../../app/lib/domain/lesson-validation";
 import { InvalidDomainTransitionError, validateResourceTransition } from "../domain-validation";
 
 type DomainEntity = Readonly<{ readonly id: string }>;
@@ -655,15 +656,8 @@ export class D1EduTrackRepository {
       if (!current && storedLessons.has(lesson.id)) {
         throw new InvalidDomainTransitionError("lesson_reference");
       }
-      if (current && (current.enrolmentId !== lesson.enrolmentId
-        || current.studentId !== lesson.studentId
-        || current.lessonTemplateId !== lesson.lessonTemplateId
-        || current.lessonOrder !== lesson.lessonOrder
-        || JSON.stringify(current.plannedActivitiesSnapshot) !== JSON.stringify(lesson.plannedActivitiesSnapshot))) {
-        throw new InvalidDomainTransitionError("lesson_history_changed");
-      }
-      if (current?.status === "completed" && JSON.stringify(current) !== JSON.stringify(lesson)) {
-        throw new InvalidDomainTransitionError("lesson_history_changed");
+      if (lessonSessionTransitionError(current ?? null, lesson)) {
+        throw new InvalidDomainTransitionError("lesson_transition_invalid");
       }
       if (!current || JSON.stringify(current) !== JSON.stringify(lesson)) changedLessons.set(lesson.id, lesson);
     }

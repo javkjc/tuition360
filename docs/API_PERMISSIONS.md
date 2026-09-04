@@ -19,7 +19,7 @@ manage permission plus the reusable same-origin check.
 | `/api/screenings/:screeningId/complete` | none | `POST` `screenings.manage` + `enrolments.manage` (creates the recommendation row) |
 | `/api/screenings/:screeningId/decision` | none | `POST` `screenings.manage` + `enrolments.manage` |
 | `/api/lessons` | `lessons.read` | `lessons.manage` |
-| `/api/lessons/:lessonSessionId` | `lessons.read` | `PATCH` progress: `lessons.manage`; `POST /complete`: `lessons.manage` + `enrolments.manage` |
+| `/api/lessons/:lessonSessionId` | `lessons.read` | `PATCH` progress: `lessons.manage`; `POST /complete`: `lessons.manage` |
 | `/api/lessons/start` | none | `lessons.manage` + `enrolments.manage` |
 | `/api/reviews` | `reviews.read` | `reviews.manage` |
 | `/api/reports` | `reports.read` | `reports.manage`; new `current` report versions additionally require `reports.publish` |
@@ -50,11 +50,13 @@ envelopes. The decision command requires both screening management and
 enrolment management, so a screening operator cannot create or accept an
 enrolment without the second permission.
 
-Lesson start and completion are also domain commands. They use targeted D1
-operations, preserve existing session rows, and require application audit in
-the same batch. `assignedTeacherId`/`teacherId` is assignment data; the actor
-for audit and authorization always comes from reusable-auth and cannot be
-supplied in the request body.
+Lesson start and completion are also domain commands. Start requires both
+lesson and enrolment management because it opens delivery and sets enrolment
+dates; completion requires only lesson management because it no longer changes
+enrolment state. Both use targeted D1 operations, preserve existing session
+rows, and require application audit in the same batch. `assignedTeacherId`/
+`teacherId` is assignment data; the actor for audit and authorization always
+comes from reusable-auth and cannot be supplied in the request body.
 
 Lesson progress saves use `PATCH /api/lessons/:lessonSessionId` with only the
 mutable delivery fields. They do not change status or enrolment state. Lesson

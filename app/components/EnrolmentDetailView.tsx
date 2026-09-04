@@ -24,6 +24,7 @@ export function EnrolmentDetailView({ studentId, enrolmentId }: { studentId: str
   const canManageEnrolments = useTuition360Permission("enrolments.manage");
   const canManageLessons = useTuition360Permission("lessons.manage");
   const [lessonError, setLessonError] = useState<string | null>(null);
+  const [startingDelivery, setStartingDelivery] = useState(false);
   const student = findStudent(db, studentId);
   const enrolment = db.enrolments.find((item) => item.id === enrolmentId);
   if (!student || !enrolment || enrolment.studentId !== studentId) {
@@ -41,12 +42,18 @@ export function EnrolmentDetailView({ studentId, enrolmentId }: { studentId: str
     STATUS_TONES[detail.enrolment.status as keyof typeof STATUS_TONES] ?? "neutral";
   const completedLessons = detail.lessons.filter((lesson) => lesson.status === "completed");
   const currentLesson = detail.lessons.find((lesson) => lesson.status === "current") ?? null;
-  const startDelivery = () => {
+  const startDelivery = async () => {
+    if (startingDelivery) return;
     setLessonError(null);
+    setStartingDelivery(true);
     try {
-      service.startEnrolment(enrolmentId);
+      if (!(await service.startEnrolment(enrolmentId))) {
+        setLessonError("Lesson delivery was not acknowledged by production storage");
+      }
     } catch (cause) {
       setLessonError(cause instanceof Error ? cause.message : "Lesson delivery could not be started");
+    } finally {
+      setStartingDelivery(false);
     }
   };
 
@@ -77,7 +84,7 @@ export function EnrolmentDetailView({ studentId, enrolmentId }: { studentId: str
         <div className="summary-item">
           <span>Progress</span>
           <strong>{detail.progressPercent}%</strong>
-          <small>{completedLessons.length} of {detail.lessons.length} lessons completed</small>
+          <small>{completedLessons.length} of {detail.lessons.length} lessons completed{detail.enrolment.status === "in_progress" && detail.lessons.length > 0 && completedLessons.length === detail.lessons.length ? " · curriculum review pending" : ""}</small>
         </div>
         <div className="summary-item">
           <span>Start date</span>
@@ -95,7 +102,7 @@ export function EnrolmentDetailView({ studentId, enrolmentId }: { studentId: str
       <Panel title="Operational details" eyebrow="Manage enrolment">
         <EnrolmentStatusEditor enrolmentId={detail.enrolment.id} initialStatus={detail.enrolment.status} startDate={detail.enrolment.startDate} expectedCompletionDate={detail.enrolment.expectedCompletionDate} />
       </Panel>
-      <Panel title="Lessons" eyebrow={`${detail.lessons.length} sessions`} action={canManageEnrolments && canManageLessons && detail.enrolment.status === "parent_accepted" ? <Button variant="primary" size="compact" onClick={startDelivery}>Start delivery <Icon glyph="→" /></Button> : detail.enrolment.status === "in_progress" && currentLesson ? <Link href={`/students/${studentId}/enrolments/${enrolmentId}/lessons/${currentLesson.id}`} className="button button-ghost button-compact">Continue lesson <Icon glyph="→" /></Link> : undefined}>
+      <Panel title="Lessons" eyebrow={`${detail.lessons.length} sessions`} action={canManageEnrolments && canManageLessons && detail.enrolment.status === "parent_accepted" ? <Button variant="primary" size="compact" onClick={startDelivery} disabled={startingDelivery}>Start delivery <Icon glyph="→" /></Button> : detail.enrolment.status === "in_progress" && currentLesson ? <Link href={`/students/${studentId}/enrolments/${enrolmentId}/lessons/${currentLesson.id}`} className="button button-ghost button-compact">Continue lesson <Icon glyph="→" /></Link> : undefined}>
         <ProgressBar
           value={detail.progressPercent}
           label={`${completedLessons.length} of ${detail.lessons.length} lessons`}

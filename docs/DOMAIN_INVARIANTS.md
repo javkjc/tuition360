@@ -85,9 +85,16 @@ T3 Lesson Delivery adds:
   the session is created.
 - Only the current session of an in-progress enrolment can be edited or
   completed. Saving progress does not complete it; completion records
-  `conductedAt`, preserves final delivery data, advances at most the next
-  lesson, and may complete the enrolment only when all sessions are complete.
-- Starting an enrolment is idempotent and adds only missing sessions. Existing
-  and completed lesson history is never deleted or recreated.
+  `conductedAt`, preserves final delivery data, and advances at most the next
+  lesson. Completing the final lesson leaves the enrolment `in_progress` with
+  `completedAt` null; only Curriculum Review may transition it to `completed`.
+- For an open enrolment with unfinished sessions, exactly one session is
+  `current`: the lowest-order unfinished lesson. Earlier completed sessions
+  remain completed and later unfinished sessions are `upcoming`. Starting an
+  enrolment repairs this invariant idempotently and adds only missing sessions.
+  Existing and completed lesson history is never deleted or recreated.
+- Lesson mutation payloads are bounded at the service and API boundaries;
+  oversized activity lists, activity items, observations, and result summaries
+  are rejected without truncation.
 - Lesson progress and completion mutations require audit in the same D1 batch;
   repeated no-op commands do not emit duplicate change events.

@@ -43,9 +43,16 @@ export class EduTrackRepository {
   }
 
   /** Applies a transformation atomically and notifies subscribers. */
-  mutate(transform: (database: EduTrackDatabase) => EduTrackDatabase): void {
+  mutate(transform: (database: EduTrackDatabase) => EduTrackDatabase): void | Promise<boolean> {
     const next = transform(this.storage.load());
-    this.storage.save(next);
+    const saveResult = this.storage.save(next);
+    if (saveResult instanceof Promise) {
+      return saveResult.then((acknowledged) => {
+        this.snapshotVersion += 1;
+        this.listeners.forEach((listener) => listener());
+        return acknowledged;
+      });
+    }
     this.snapshotVersion += 1;
     this.listeners.forEach((listener) => listener());
   }

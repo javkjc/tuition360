@@ -99,6 +99,121 @@ test("recommended enrolments cannot bypass parent acceptance", () => {
   assert.throws(() => service.startEnrolment("ENR-m-1"), DomainError);
 });
 
+function setLessonState(repo, statuses, removeOrders = []) {
+  const before = repo.getSnapshot();
+  repo.replaceSnapshot({
+    ...before,
+    enrolments: before.enrolments.map((enrolment) => enrolment.id === "ENR-k-2"
+      ? { ...enrolment, status: "in_progress", completedAt: null }
+      : enrolment),
+    lessonSessions: before.lessonSessions
+      .filter((session) => session.enrolmentId !== "ENR-k-2" || !removeOrders.includes(session.lessonOrder))
+      .map((session) => {
+        const status = session.enrolmentId === "ENR-k-2" ? statuses[session.lessonOrder] ?? session.status : session.status;
+        return status === "completed"
+          ? { ...session, status, conductedAt: session.conductedAt ?? "2026-01-01T00:00:00.000Z" }
+          : { ...session, status, conductedAt: null };
+      }),
+  });
+}
+
+test("final lesson completion leaves enrolment in progress until Curriculum Review", () => {
+  const { repo, service } = makeRuntime();
+  setLessonState(repo, Object.fromEntries(Array.from({ length: 16 }, (_, index) => [index + 1, index === 15 ? "current" : "completed"])));
+  repo.replaceSnapshot({
+    ...repo.getSnapshot(),
+    reviews: [
+      ...repo.getSnapshot().reviews,
+      { id: "REV-t3-final", enrolmentId: "ENR-k-2", studentId: "STU-0004", kind: "final_review", status: "due", sessionId: null, dueAfterLessonOrder: 16 },
+    ],
+  });
+
+  service.completeLesson("ENR-k-2-LES-16", { activitiesConducted: ["Final activity"], teacherObservations: "Ready for review", issueTakeHome: false });
+
+  const afterLessons = repo.getSnapshot();
+  const enrolment = afterLessons.enrolments.find((item) => item.id === "ENR-k-2");
+  assert.equal(enrolment.status, "in_progress");
+  assert.equal(enrolment.completedAt, null);
+  assert.equal(afterLessons.lessonSessions.filter((item) => item.enrolmentId === "ENR-k-2" && item.status === "completed").length, 16);
+  assert.equal(afterLessons.reportVersions.some((report) => report.enrolmentId === "ENR-k-2" && report.type === "curriculum_completion"), false);
+
+  service.startReview("REV-t3-final");
+  service.completeReview("REV-t3-final", ["80", "80", "80", "80"], "Curriculum review complete");
+
+  const afterReview = repo.getSnapshot();
+  const completedEnrolment = afterReview.enrolments.find((item) => item.id === "ENR-k-2");
+  assert.equal(completedEnrolment.status, "completed");
+  assert.notEqual(completedEnrolment.completedAt, null);
+  assert.equal(afterReview.reportVersions.filter((report) => report.enrolmentId === "ENR-k-2" && report.type === "curriculum_completion").length, 1);
+});
+
+test("starting delivery repairs a missing first lesson and selects it as current", () => {
+  const { repo, service } = makeRuntime();
+  setLessonState(repo, {}, [1]);
+
+  service.startEnrolment("ENR-k-2");
+
+  const lessons = repo.getSnapshot().lessonSessions.filter((session) => session.enrolmentId === "ENR-k-2");
+  assert.equal(lessons.length, 16);
+  assert.equal(lessons.filter((session) => session.status === "current").length, 1);
+  assert.equal(lessons.find((session) => session.status === "current").lessonOrder, 1);
+  assert.equal(lessons.filter((session) => session.status === "completed").length, 0);
+});
+
+test("starting delivery repairs a missing middle lesson without changing completed history", () => {
+  const { repo, service } = makeRuntime();
+  const completed = Object.fromEntries([[1, "completed"], [2, "completed"], [3, "completed"], [4, "completed"], [5, "completed"], [6, "completed"], [7, "current"], [8, "upcoming"], [9, "upcoming"], [10, "upcoming"], [11, "upcoming"], [12, "upcoming"], [13, "upcoming"], [14, "upcoming"], [15, "upcoming"], [16, "upcoming"]]);
+  setLessonState(repo, completed, [8]);
+  const before = repo.getSnapshot().lessonSessions.filter((session) => session.enrolmentId === "ENR-k-2" && session.status === "completed");
+
+  service.startEnrolment("ENR-k-2");
+
+  const lessons = repo.getSnapshot().lessonSessions.filter((session) => session.enrolmentId === "ENR-k-2");
+  assert.equal(lessons.length, 16);
+  assert.equal(lessons.find((session) => session.status === "current").lessonOrder, 7);
+  assert.deepEqual(lessons.filter((session) => session.status === "completed"), before);
+  assert.equal(lessons.find((session) => session.lessonOrder === 8).status, "upcoming");
+});
+
+test("starting delivery repairs existing, missing, duplicate, and partially completed current states idempotently", () => {
+  const cases = [
+    { name: "existing current", statuses: { 1: "current", 2: "upcoming" }, expected: 1 },
+    { name: "no current", statuses: { 1: "upcoming", 2: "upcoming" }, expected: 1 },
+    { name: "two current lessons", statuses: { 1: "completed", 2: "current", 3: "current" }, expected: 2 },
+    { name: "partially completed sequence", statuses: { 1: "completed", 2: "completed", 3: "upcoming", 4: "current", 5: "upcoming" }, expected: 3 },
+  ];
+
+  for (const scenario of cases) {
+    const { repo, service } = makeRuntime();
+    setLessonState(repo, scenario.statuses);
+    service.startEnrolment("ENR-k-2");
+    const repaired = structuredClone(repo.getSnapshot());
+    service.startEnrolment("ENR-k-2");
+    const lessons = repo.getSnapshot().lessonSessions.filter((session) => session.enrolmentId === "ENR-k-2");
+    assert.equal(lessons.filter((session) => session.status === "current").length, 1, scenario.name);
+    assert.equal(lessons.find((session) => session.status === "current").lessonOrder, scenario.expected, scenario.name);
+    assert.deepEqual(repo.getSnapshot(), repaired, scenario.name);
+  }
+});
+
+test("Lesson mutation payload bounds reject oversized activities and observations", () => {
+  const { repo, service } = makeRuntime();
+  const lesson = repo.getSnapshot().lessonSessions.find((session) => session.id === "ENR-j-2-LES-07");
+  assert.throws(() => service.saveLessonProgress(lesson.id, {
+    activitiesConducted: Array.from({ length: 21 }, (_, index) => `Activity ${index}`),
+    teacherObservations: "ok",
+  }), /maximum|activities/i);
+  assert.throws(() => service.saveLessonProgress(lesson.id, {
+    activitiesConducted: ["ok"],
+    teacherObservations: "x".repeat(5001),
+  }), /maximum|observations/i);
+  assert.throws(() => service.saveLessonProgress(lesson.id, {
+    activitiesConducted: ["x".repeat(241)],
+    teacherObservations: "ok",
+  }), /maximum|activity/i);
+  assert.equal(repo.getSnapshot().lessonSessions.find((session) => session.id === lesson.id).teacherObservations, "");
+});
+
 test("lesson progress saves without completing the current session", () => {
   const { repo, service } = makeRuntime();
   const lesson = repo.getSnapshot().lessonSessions.find((session) => session.id === "ENR-j-2-LES-07");

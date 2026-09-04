@@ -40,6 +40,7 @@ export function Student360View({ studentId }: { studentId: string }) {
   const router = useRouter();
   const [tab, setTab] = useState<StudentTab>("Overview");
   const [lessonError, setLessonError] = useState<string | null>(null);
+  const [startingDelivery, setStartingDelivery] = useState(false);
 
   const student = findStudent(db, studentId);
   if (!student) {
@@ -68,14 +69,21 @@ export function Student360View({ studentId }: { studentId: string }) {
     router.push(`/students/${studentId}/screenings/${sessionId}`);
   };
 
-  const startDelivery = () => {
+  const startDelivery = async () => {
     if (!detail) return;
+    if (startingDelivery) return;
     setLessonError(null);
+    setStartingDelivery(true);
     try {
-      service.startEnrolment(detail.enrolment.id);
+      if (!(await service.startEnrolment(detail.enrolment.id))) {
+        setLessonError("Lesson delivery was not acknowledged by production storage");
+        return;
+      }
       router.push(`/students/${studentId}/enrolments/${detail.enrolment.id}`);
     } catch (cause) {
       setLessonError(cause instanceof Error ? cause.message : "Lesson delivery could not be started");
+    } finally {
+      setStartingDelivery(false);
     }
   };
 
@@ -86,7 +94,7 @@ export function Student360View({ studentId }: { studentId: string }) {
       return <Button variant="primary" onClick={startScreening}>{draft ? "Continue screening" : "Start screening"} <Icon glyph="→" /></Button>;
     }
     if (canManageEnrolments && canManageLessons && detail?.enrolment.status === "parent_accepted") {
-      return <Button variant="primary" onClick={startDelivery}>Start delivery <Icon glyph="→" /></Button>;
+      return <Button variant="primary" onClick={startDelivery} disabled={startingDelivery}>Start delivery <Icon glyph="→" /></Button>;
     }
     return (
       <div className="header-actions">
@@ -113,7 +121,7 @@ export function Student360View({ studentId }: { studentId: string }) {
       <div className="student-summary-strip">
         <SummaryItem label="Current programme" value={detail?.curriculumDefinition?.name ?? (screening ? "Recommendation ready" : "Not assigned")} detail={detail ? `${detail.curriculumDefinition?.code ?? ""} · v${detail.curriculumVersion.versionNumber}` : "—"} />
         <SummaryItem label="Assigned teacher" value={staffName(db, student.assignedTeacherId)} detail="Lead teacher" />
-        <SummaryItem label="Current status" value={<StatusPill tone={stageTone(detail)}>{stageLabelOf(detail, Boolean(screening), Boolean(draft))}</StatusPill>} detail={student.status.replace("_", " ")} />
+        <SummaryItem label="Current status" value={<StatusPill tone={stageTone(detail)}>{stageLabelOf(detail, Boolean(screening), Boolean(draft))}</StatusPill>} detail={detail ? "Current enrolment" : student.status.replace("_", " ")} />
         <SummaryItem label="Guardian" value={guardian ? guardian.relationship : "None on file"} detail={guardian ? "Contact details protected" : "Add a guardian to share reports"} />
       </div>
       <div className="tab-bar" role="tablist" aria-label="Student 360 sections">
@@ -190,6 +198,7 @@ function OverviewTab({ student, studentId }: { student: Student; studentId: stri
   };
 
   const nextLesson = detail?.lessons.find((lesson) => lesson.status === "current") ?? null;
+  const lessonsComplete = detail !== null && detail.lessons.length > 0 && detail.progressPercent === 100;
   const nextReview = detail?.reviews.find((review) => review.status !== "completed") ?? null;
   const reviewLink = latestReviewSession
     ? db.reviews.find((review) => review.sessionId === latestReviewSession.id)
@@ -229,7 +238,7 @@ function OverviewTab({ student, studentId }: { student: Student; studentId: stri
               </div>
               <div className="programme-meta">
                 <div><span>Started</span><strong>{detail.enrolment.startDate ?? "Not started"}</strong></div>
-                <div><span>Next lesson</span><strong>{nextLesson ? `Lesson ${nextLesson.lessonOrder}` : detail.enrolment.status === "completed" ? "Programme complete" : "Pending start"}</strong></div>
+                <div><span>Next lesson</span><strong>{nextLesson ? `Lesson ${nextLesson.lessonOrder}` : detail.enrolment.status === "completed" ? "Programme complete" : lessonsComplete ? "Lessons complete · review pending" : "Pending start"}</strong></div>
                 <div><span>Next review</span><strong>{nextReview ? `After lesson ${nextReview.dueAfterLessonOrder}` : "—"}</strong></div>
               </div>
             </>
@@ -415,15 +424,23 @@ function CurriculumTab({ studentId, canStartDelivery }: { studentId: string; can
   const service = useEduTrackService();
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
+  const [startingId, setStartingId] = useState<string | null>(null);
   const details = enrolmentsForStudent(db, studentId);
 
-  const start = (enrolmentId: string) => {
+  const start = async (enrolmentId: string) => {
+    if (startingId) return;
     setError(null);
+    setStartingId(enrolmentId);
     try {
-      service.startEnrolment(enrolmentId);
+      if (!(await service.startEnrolment(enrolmentId))) {
+        setError("Lesson delivery was not acknowledged by production storage");
+        return;
+      }
       router.push(`/students/${studentId}/enrolments/${enrolmentId}`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Lesson delivery could not be started");
+    } finally {
+      setStartingId(null);
     }
   };
 
@@ -453,6 +470,7 @@ function CurriculumTab({ studentId, canStartDelivery }: { studentId: string; can
                     variant="primary"
                     size="compact"
                     onClick={() => start(detail.enrolment.id)}
+                    disabled={startingId === detail.enrolment.id}
                   >
                     Start delivery
                   </Button>

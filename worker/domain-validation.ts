@@ -1,5 +1,6 @@
 import type { Tuition360Resource } from "../app/data/api-contract";
 import type { EduTrackDatabase } from "../app/data/storage";
+import { lessonMutationValidationError, lessonSessionTransitionError } from "../app/lib/domain/lesson-validation";
 import { computeOverallScore, isValidRubricThresholds, resolveTier } from "../app/lib/domain/scoring";
 
 export class InvalidDomainTransitionError extends Error {
@@ -165,6 +166,12 @@ function validateReferences(database: EduTrackDatabase): void {
       || template.order !== lesson.lessonOrder) {
       throw new InvalidDomainTransitionError("lesson_reference");
     }
+    const payloadError = lessonMutationValidationError({
+      activitiesConducted: lesson.activitiesConducted,
+      teacherObservations: lesson.teacherObservations,
+      resultSummary: lesson.resultSummary,
+    });
+    if (payloadError) throw new InvalidDomainTransitionError("lesson_payload_invalid");
     if (lesson.status === "completed" && lesson.conductedAt === null) throw new InvalidDomainTransitionError("lesson_final_state_invalid");
     if (lesson.status !== "completed" && lesson.conductedAt !== null) throw new InvalidDomainTransitionError("lesson_open_state_invalid");
   }
@@ -232,9 +239,7 @@ function validateImmutableCollections(before: EduTrackDatabase, after: EduTrackD
   for (const lesson of before.lessonSessions) {
     const next = existingById(after.lessonSessions, lesson.id);
     if (!next) throw new InvalidDomainTransitionError("lesson_history_removed");
-    if (lesson.studentId !== next.studentId || lesson.enrolmentId !== next.enrolmentId || lesson.lessonTemplateId !== next.lessonTemplateId || lesson.lessonOrder !== next.lessonOrder || !sameJson(lesson.plannedActivitiesSnapshot, next.plannedActivitiesSnapshot)) {
-      throw new InvalidDomainTransitionError("lesson_history_changed");
-    }
+    if (lessonSessionTransitionError(lesson, next)) throw new InvalidDomainTransitionError("lesson_transition_invalid");
   }
   for (const session of before.assessmentSessions) {
     const next = existingById(after.assessmentSessions, session.id);

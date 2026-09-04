@@ -2,13 +2,19 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { handleT2Request, screeningMutationPermissions } from "../worker/t2-api.ts";
-import { handleLessonRequest } from "../worker/lesson-api.ts";
+import { handleLessonRequest, lessonMutationPermissions } from "../worker/lesson-api.ts";
 
 const environment = {
   DB: {},
   CLOUDFLARE_ACCESS_TEAM_DOMAIN: "access.example.invalid",
   CLOUDFLARE_ACCESS_AUD: "tuition360-test-audience",
 };
+
+test("Lesson command permissions match their remaining side effects", () => {
+  assert.deepEqual(lessonMutationPermissions("start"), ["lessons.manage", "enrolments.manage"]);
+  assert.deepEqual(lessonMutationPermissions("complete"), ["lessons.manage"]);
+  assert.deepEqual(lessonMutationPermissions("progress"), ["lessons.manage"]);
+});
 
 test("T2 screening reads require the reusable auth boundary", async () => {
   const response = await handleT2Request(new Request("https://tuition.example.invalid/api/screenings"), environment);

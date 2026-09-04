@@ -217,3 +217,53 @@ test("production remote storage saves Lesson progress through the typed PATCH co
     globalThis.fetch = nativeFetch;
   }
 });
+
+async function assertRemoteLessonFailure(status) {
+  const nativeRequest = globalThis.Request;
+  const nativeFetch = globalThis.fetch;
+  const authoritative = buildSeedDatabase();
+  const authoritativeLesson = authoritative.lessonSessions.find((item) => item.id === "ENR-j-2-LES-07");
+  authoritativeLesson.teacherObservations = "Authoritative server state";
+  const remote = new RemoteStorageAdapter(new MemoryStorageAdapter(buildSeedDatabase()));
+  const repository = new EduTrackRepository(remote);
+  const service = new EduTrackService(repository);
+
+  globalThis.Request = class RelativeRequest extends nativeRequest {
+    constructor(input, init) {
+      super(typeof input === "string" && input.startsWith("/") ? `https://tuition.example.invalid${input}` : input, init);
+    }
+  };
+  globalThis.fetch = async (input) => {
+    const request = input instanceof globalThis.Request ? input : new globalThis.Request(input);
+    const path = new URL(request.url).pathname;
+    if (request.method === "POST") return Response.json({ error: "simulated_failure" }, { status });
+    const resource = path.slice("/api/".length);
+    if (!TUITION360_RESOURCES.includes(resource)) return new Response("Not found", { status: 404 });
+    const envelope = extractTuition360Resource(authoritative, resource);
+    return Response.json({ resource, revision: 9, payload: envelope.payload });
+  };
+
+  try {
+    const acknowledgement = service.completeLesson("ENR-j-2-LES-07", {
+      activitiesConducted: ["Unsaved client activity"],
+      teacherObservations: "Unsaved client note",
+      issueTakeHome: false,
+    });
+    assert.equal(acknowledgement instanceof Promise, true);
+    assert.equal(await acknowledgement, false);
+    assert.equal(repository.getSnapshot().lessonSessions.find((item) => item.id === "ENR-j-2-LES-07").status, "current");
+    assert.equal(repository.getSnapshot().lessonSessions.find((item) => item.id === "ENR-j-2-LES-07").teacherObservations, "Authoritative server state");
+    assert.equal(remote.getLastError() instanceof Error, true);
+  } finally {
+    globalThis.Request = nativeRequest;
+    globalThis.fetch = nativeFetch;
+  }
+}
+
+test("production Lesson 409 does not acknowledge success and reconciles authoritative state", async () => {
+  await assertRemoteLessonFailure(409);
+});
+
+test("production Lesson 500 does not acknowledge success and restores authoritative state", async () => {
+  await assertRemoteLessonFailure(500);
+});
