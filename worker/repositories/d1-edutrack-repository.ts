@@ -110,6 +110,12 @@ export type Tuition360ReviewMutation = Readonly<{
   readonly expectedRevisions: ReadonlyMap<Tuition360Resource, number>;
 }>;
 
+export type Tuition360NextEnrolmentMutation = Readonly<{
+  readonly enrolment: Enrolment;
+  readonly activityRecords: readonly ActivityRecord[];
+  readonly expectedRevisions: ReadonlyMap<Tuition360Resource, number>;
+}>;
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -212,6 +218,7 @@ function insertEntityStatement(
   now: string,
   tokenHash: string | null,
   studentIdOverride: string | null = null,
+  supportsNextProvenance = false,
 ): D1Statement {
   if (collection === "takeHomeAssignments") {
     if (!isTakeHomeAssignment(entity)) throw new InvalidDomainTransitionError("take_home_payload_invalid");
@@ -222,14 +229,14 @@ function insertEntityStatement(
   const extraColumns = collection === "assessmentSessions"
     ? ["recommendation_curriculum_version_id"]
     : collection === "enrolments"
-      ? ["source_screening_id"]
+      ? ["source_screening_id", ...(supportsNextProvenance ? ["previous_enrolment_id", "source_review_id"] : [])]
       : collection === "reportVersions"
         ? ["recommendation_curriculum_version_id"]
         : [];
   const extraValues = collection === "assessmentSessions"
     ? [stringField(entity, "recommendationCurriculumVersionId")]
     : collection === "enrolments"
-      ? [stringField(entity, "sourceScreeningId")]
+      ? [stringField(entity, "sourceScreeningId"), ...(supportsNextProvenance ? [stringField(entity, "previousEnrolmentId"), stringField(entity, "sourceReviewId")] : [])]
       : collection === "reportVersions"
         ? [stringField(entity, "recommendationCurriculumVersionId")]
         : [];
@@ -255,7 +262,7 @@ function insertEntityStatement(
        entity_id = excluded.entity_id, teacher_id = excluded.teacher_id, status = excluded.status,
        kind = excluded.kind, version_number = excluded.version_number,
        token_hash = COALESCE(excluded.token_hash, token_hash), expires_at = excluded.expires_at,
-       payload = excluded.payload, updated_at = excluded.updated_at`,
+       payload = excluded.payload, updated_at = excluded.updated_at${collection === "enrolments" && supportsNextProvenance ? ", previous_enrolment_id = excluded.previous_enrolment_id, source_review_id = excluded.source_review_id" : ""}`,
   ).bind(...values);
 }
 
@@ -397,7 +404,9 @@ function parseEnrolment(row: StoredRow): Enrolment {
     || !["recommended", "parent_accepted", "enrolled", "in_progress", "completed", "cancelled"].includes(value.status as string)
     || typeof value.createdAt !== "string"
     || typeof value.updatedAt !== "string"
-    || !isOptionalString(value.sourceScreeningId)) {
+    || !isOptionalString(value.sourceScreeningId)
+    || !isOptionalString(value.previousEnrolmentId)
+    || !isOptionalString(value.sourceReviewId)) {
     throw new D1PayloadIntegrityError("enrolments", row.id ?? "unknown");
   }
   return {
@@ -412,6 +421,8 @@ function parseEnrolment(row: StoredRow): Enrolment {
     createdAt: value.createdAt,
     updatedAt: value.updatedAt,
     sourceScreeningId: value.sourceScreeningId ?? null,
+    previousEnrolmentId: value.previousEnrolmentId ?? null,
+    sourceReviewId: value.sourceReviewId ?? null,
   };
 }
 
@@ -616,6 +627,7 @@ export class D1EduTrackRepository {
     const tokenHashes = writes.some((write) => write.envelope.resource === "reports") ? await this.readTokenHashes() : new Map<string, string>();
     const t6ReviewColumns = requestedCollections.has("reviews") ? await this.tableColumns("tuition360_reviews") : new Set<string>();
     const t6ReportColumns = requestedCollections.has("reportVersions") ? await this.tableColumns("tuition360_report_versions") : new Set<string>();
+    const t7EnrolmentColumns = requestedCollections.has("enrolments") ? await this.tableColumns("tuition360_enrolments") : new Set<string>();
     for (const write of writes) {
       const currentRevision = currentByResource.get(write.envelope.resource) ?? 0;
       statements.push(...this.revisionStatements(write.envelope.resource, write.expectedRevision, currentRevision + 1, now));
@@ -637,7 +649,7 @@ export class D1EduTrackRepository {
           ? insertReviewStatement(this.database, entity as Review, now)
           : collection === "reportVersions" && t6ReportColumns.has("review_id")
             ? insertReportVersionStatement(this.database, entity as ReportVersion, now)
-            : insertEntityStatement(this.database, collection, entity, now, tokenHash, studentId);
+            : insertEntityStatement(this.database, collection, entity, now, tokenHash, studentId, collection === "enrolments" && t7EnrolmentColumns.has("previous_enrolment_id"));
         statements.push(statement);
       }
     }
@@ -1075,6 +1087,69 @@ export class D1EduTrackRepository {
     return new Map(changedResources.map((resource) => [resource, (currentRevisions.get(resource) ?? 0) + 1] as const));
   }
 
+  async persistNextEnrolment(
+    mutation: Tuition360NextEnrolmentMutation,
+    auditStatements: readonly Tuition360D1Statement[],
+  ): Promise<ReadonlyMap<Tuition360Resource, number> | null> {
+    if (auditStatements.length === 0) throw new Error("Next enrolment mutation requires an audit statement");
+    const [enrolmentRevision, reviewRevision] = await Promise.all([
+      this.readRevision("enrolments"),
+      this.readRevision("reviews"),
+    ]);
+    if (enrolmentRevision !== mutation.expectedRevisions.get("enrolments") || reviewRevision !== mutation.expectedRevisions.get("reviews")) return null;
+
+    const before = await this.load();
+    const next = mutation.enrolment;
+    const previous = before.enrolments.find((item) => item.id === next.previousEnrolmentId);
+    const sourceReview = before.reviews.find((item) => item.id === next.sourceReviewId);
+    const existing = before.enrolments.find((item) => item.previousEnrolmentId === next.previousEnrolmentId || item.sourceReviewId === next.sourceReviewId);
+    if (existing) {
+      if (JSON.stringify(existing) !== JSON.stringify(next)) throw new InvalidDomainTransitionError("next_enrolment_duplicate");
+      return new Map([["enrolments", enrolmentRevision], ["reviews", reviewRevision]]);
+    }
+    if (!previous || !sourceReview) throw new InvalidDomainTransitionError("next_enrolment_source_missing");
+    const nextDatabase: EduTrackDatabase = {
+      ...before,
+      enrolments: [...before.enrolments, next],
+      activityRecords: [...before.activityRecords, ...mutation.activityRecords],
+    };
+    validateResourceTransition(before, nextDatabase, "enrolments");
+
+    const activityIds = [...new Set(mutation.activityRecords.map((record) => record.id))];
+    const existingActivityRows = activityIds.length === 0
+      ? { results: [] as StoredRow[] }
+      : await this.database.prepare(`SELECT id, payload FROM tuition360_activity_records WHERE id IN (${activityIds.map(() => "?").join(", ")})`).bind(...activityIds).all<StoredRow>();
+    const existingActivities = new Map(existingActivityRows.results.map((row) => {
+      const record = parseActivityRecord(row);
+      return [record.id, record] as const;
+    }));
+    const newActivities = mutation.activityRecords.filter((record) => {
+      const existingRecord = existingActivities.get(record.id);
+      if (existingRecord && JSON.stringify(existingRecord) !== JSON.stringify(record)) throw new InvalidDomainTransitionError("activity_history_changed");
+      return !existingRecord;
+    });
+    const now = new Date().toISOString();
+    const statements: D1Statement[] = [
+      ...this.revisionStatements("enrolments", mutation.expectedRevisions.get("enrolments") ?? 0, enrolmentRevision + 1, now),
+      ...this.revisionCheckStatements("reviews", mutation.expectedRevisions.get("reviews") ?? 0),
+      insertEntityStatement(this.database, "enrolments", next, now, null, null, true),
+      ...newActivities.map((record) => insertEntityStatement(this.database, "activityRecords", record, now, null)),
+      ...auditStatements,
+    ];
+    try {
+      const results = await this.database.batch(statements);
+      if (results.some((result) => !result.success)) throw new Error("Tuition360 next enrolment persistence failed");
+    } catch (error: unknown) {
+      const latestRevisions = await Promise.all([
+        this.readRevision("enrolments"),
+        this.readRevision("reviews"),
+      ]);
+      if (latestRevisions[0] !== mutation.expectedRevisions.get("enrolments") || latestRevisions[1] !== mutation.expectedRevisions.get("reviews")) return null;
+      throw error;
+    }
+    return new Map([["enrolments", enrolmentRevision + 1], ["reviews", reviewRevision]]);
+  }
+
   async persistLessonMutation(
     mutation: Tuition360LessonMutation,
     auditStatements: readonly Tuition360D1Statement[],
@@ -1426,6 +1501,28 @@ export class D1EduTrackRepository {
          ON CONFLICT(resource_key) DO UPDATE SET revision = excluded.revision, updated_at = excluded.updated_at
          WHERE revision = ?`,
       ).bind(revisionKey(resource), nextRevision, now, expectedRevision),
+      this.database.prepare(
+        `INSERT INTO ${RESOURCE_REVISION_TABLE} (resource_key, revision, updated_at)
+         SELECT NULL, NULL, NULL WHERE changes() = 0`,
+      ),
+    ];
+  }
+
+  private revisionCheckStatements(
+    resource: Tuition360Resource,
+    expectedRevision: number,
+  ): readonly D1Statement[] {
+    return [
+      this.database.prepare(
+        `INSERT INTO ${RESOURCE_REVISION_TABLE} (resource_key, revision, updated_at)
+         VALUES (?, 0, ?)
+         ON CONFLICT(resource_key) DO NOTHING`,
+      ).bind(revisionKey(resource), new Date().toISOString()),
+      this.database.prepare(
+        `UPDATE ${RESOURCE_REVISION_TABLE}
+         SET revision = revision
+         WHERE resource_key = ? AND revision = ?`,
+      ).bind(revisionKey(resource), expectedRevision),
       this.database.prepare(
         `INSERT INTO ${RESOURCE_REVISION_TABLE} (resource_key, revision, updated_at)
          SELECT NULL, NULL, NULL WHERE changes() = 0`,

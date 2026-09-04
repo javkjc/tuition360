@@ -109,7 +109,7 @@ export function EnrolmentDetailView({ studentId, enrolmentId }: { studentId: str
           <EnrolmentStatusEditor enrolmentId={detail.enrolment.id} initialStatus={detail.enrolment.status} startDate={detail.enrolment.startDate} expectedCompletionDate={detail.enrolment.expectedCompletionDate} />
         </Panel>
       )}
-      <Panel title="Lessons" eyebrow={`${detail.lessonsProgress.total} lessons`} action={canManageEnrolments && canManageLessons && detail.enrolment.status === "parent_accepted" ? <Button variant="primary" size="compact" onClick={startDelivery} disabled={startingDelivery}>Start delivery <Icon glyph="→" /></Button> : detail.enrolment.status === "in_progress" && currentLesson ? <Link href={`/students/${studentId}/enrolments/${enrolmentId}/lessons/${currentLesson.id}`} className="button button-ghost button-compact">Continue lesson <Icon glyph="→" /></Link> : undefined}>
+      <Panel title="Lessons" eyebrow={`${detail.lessonsProgress.total} lessons`} action={canManageEnrolments && canManageLessons && (detail.enrolment.status === "parent_accepted" || detail.enrolment.status === "enrolled") ? <Button variant="primary" size="compact" onClick={startDelivery} disabled={startingDelivery}>Start delivery <Icon glyph="→" /></Button> : detail.enrolment.status === "in_progress" && currentLesson ? <Link href={`/students/${studentId}/enrolments/${enrolmentId}/lessons/${currentLesson.id}`} className="button button-ghost button-compact">Continue lesson <Icon glyph="→" /></Link> : undefined}>
         <ProgressBar
           value={detail.lessonsProgress.percent}
           label={`${detail.lessonsProgress.completed} of ${detail.lessonsProgress.total} lessons completed — ${detail.lessonsProgress.percent}%`}
@@ -146,6 +146,11 @@ export function EnrolmentDetailView({ studentId, enrolmentId }: { studentId: str
         </div>
         {lessonError ? <p className="form-error" role="alert">{lessonError}</p> : null}
       </Panel>
+      {detail.enrolment.previousEnrolmentId && detail.enrolment.sourceReviewId ? (
+        <Panel title="Journey continuity" eyebrow="Source provenance">
+          <p className="table-secondary">This enrolment was started from a completed Curriculum Review. <Link href={`/students/${studentId}/enrolments/${detail.enrolment.previousEnrolmentId}`}>View previous enrolment</Link> · <Link href={`/students/${studentId}/reviews/${detail.enrolment.sourceReviewId}`}>View source review</Link></p>
+        </Panel>
+      ) : null}
       <EnrolmentTakeHomePanel enrolmentId={enrolmentId} studentId={studentId} />
       <Panel title="Reviews" eyebrow="Review points">
         <div className="review-summary-grid">

@@ -246,6 +246,8 @@ export interface Enrolment {
   createdAt: string;
   updatedAt: string;
   sourceScreeningId?: string | null;
+  previousEnrolmentId?: string | null;
+  sourceReviewId?: string | null;
 }
 
 export type LessonSessionStatus = "upcoming" | "current" | "completed";
@@ -439,7 +441,8 @@ export type ActivityType =
   | "review_started"
   | "report_finalized"
   | "curriculum_completed"
-  | "next_curriculum_recommended";
+  | "next_curriculum_recommended"
+  | "next_curriculum_enrolment_created";
 
 /** Structured event — the primary data; display strings are derived. */
 export interface ActivityRecord {

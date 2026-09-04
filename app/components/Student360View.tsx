@@ -99,7 +99,7 @@ export function Student360View({ studentId }: { studentId: string }) {
     if (canManageScreenings && (draft || !screening)) {
       return <Button variant="primary" onClick={startScreening}>{draft ? "Continue screening" : "Start screening"} <Icon glyph="→" /></Button>;
     }
-    if (canManageEnrolments && canManageLessons && detail?.enrolment.status === "parent_accepted") {
+    if (canManageEnrolments && canManageLessons && (detail?.enrolment.status === "parent_accepted" || detail?.enrolment.status === "enrolled")) {
       return <Button variant="primary" onClick={startDelivery} disabled={startingDelivery}>Start delivery <Icon glyph="→" /></Button>;
     }
     return (
@@ -475,7 +475,7 @@ function CurriculumTab({ studentId, canStartDelivery }: { studentId: string; can
                     {detail.enrolment.completedAt ? ` – ${detail.enrolment.completedAt.slice(0, 10)}` : ""}
                   </small>
                 </div>
-                {status === "parent_accepted" && canStartDelivery ? (
+                {(status === "parent_accepted" || status === "enrolled") && canStartDelivery ? (
                   <Button
                     variant="primary"
                     size="compact"

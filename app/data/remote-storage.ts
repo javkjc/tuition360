@@ -75,7 +75,10 @@ function isEnrolment(value: unknown): value is Enrolment {
     && (value.completedAt === null || typeof value.completedAt === "string")
     && ["recommended", "parent_accepted", "enrolled", "in_progress", "completed", "cancelled"].includes(value.status as string)
     && typeof value.createdAt === "string"
-    && typeof value.updatedAt === "string";
+    && typeof value.updatedAt === "string"
+    && (value.sourceScreeningId === undefined || value.sourceScreeningId === null || typeof value.sourceScreeningId === "string")
+    && (value.previousEnrolmentId === undefined || value.previousEnrolmentId === null || typeof value.previousEnrolmentId === "string")
+    && (value.sourceReviewId === undefined || value.sourceReviewId === null || typeof value.sourceReviewId === "string");
 }
 
 function isTakeHomeAssignment(value: unknown): value is TakeHomeAssignment {
@@ -479,6 +482,29 @@ export class RemoteStorageAdapter implements StorageAdapter {
     if (nextEnrolment) {
       const version = after.curriculumVersions.find((item) => item.id === nextEnrolment.curriculumVersionId);
       if (!version) throw new Error("New enrolment has no curriculum version");
+      if (nextEnrolment.previousEnrolmentId && nextEnrolment.sourceReviewId) {
+        const expectedRevisions = {
+          enrolments: this.revisions.get("enrolments") ?? 0,
+          reviews: this.revisions.get("reviews") ?? 0,
+        };
+        return {
+          primary: await this.flushCommand(
+            `/api/enrolments/${nextEnrolment.previousEnrolmentId}/next`,
+            "POST",
+            {
+              studentId: nextEnrolment.studentId,
+              enrolmentId: nextEnrolment.id,
+              sourceReviewId: nextEnrolment.sourceReviewId,
+              curriculumId: version.definitionId,
+              curriculumVersionId: nextEnrolment.curriculumVersionId,
+              teacherId: nextEnrolment.teacherId,
+              expectedRevisions,
+            },
+            "enrolments",
+            expectedRevision,
+          ),
+        };
+      }
       return { primary: await this.flushCommand("/api/enrolments", "POST", { enrolment: { studentId: nextEnrolment.studentId, curriculumId: version.definitionId, curriculumVersionId: nextEnrolment.curriculumVersionId, teacherId: nextEnrolment.teacherId, startDate: nextEnrolment.startDate } }, "enrolments", expectedRevision) };
     }
     const changedEnrolment = after.enrolments.find((enrolment) => JSON.stringify(previousEnrolments.get(enrolment.id)) !== JSON.stringify(enrolment));
@@ -521,7 +547,7 @@ export class RemoteStorageAdapter implements StorageAdapter {
       (["lessons", "enrolments"] as const).map((resource) => [resource, this.revisions.get(resource) ?? 0]),
     );
     if (isLessonStart(before, after)) {
-      const enrolment = after.enrolments.find((item) => item.status === "in_progress" && before.enrolments.find((previous) => previous.id === item.id)?.status === "parent_accepted");
+      const enrolment = after.enrolments.find((item) => item.status === "in_progress" && ["parent_accepted", "enrolled"].includes(before.enrolments.find((previous) => previous.id === item.id)?.status ?? ""));
       if (!enrolment) throw new Error("Lesson start has no transitioned enrolment");
       const responses = await this.flushCommandMulti(
         "/api/lessons/start",
@@ -648,7 +674,7 @@ function isScreeningCompletion(before: EduTrackDatabase, after: EduTrackDatabase
 }
 
 function isLessonStart(before: EduTrackDatabase, after: EduTrackDatabase): boolean {
-  return after.enrolments.some((enrolment) => enrolment.status === "in_progress" && before.enrolments.find((previous) => previous.id === enrolment.id)?.status === "parent_accepted");
+  return after.enrolments.some((enrolment) => enrolment.status === "in_progress" && ["parent_accepted", "enrolled"].includes(before.enrolments.find((previous) => previous.id === enrolment.id)?.status ?? ""));
 }
 
 function isReviewCompletion(before: EduTrackDatabase, after: EduTrackDatabase): boolean {

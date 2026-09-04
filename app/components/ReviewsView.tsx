@@ -3,12 +3,12 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
-import type { CriterionResult } from "../lib/domain/types";
+import type { CriterionResult, Enrolment, ReportVersion, Review } from "../lib/domain/types";
 import { TIER_PROFILES } from "../lib/domain/types";
 import { parseScore } from "../lib/domain/scoring";
 import { completedScreening, curriculumLabelFor } from "../data/selectors";
 import { getEnrolmentProgress } from "../data/progress";
-import { useEduTrackDatabase, useEduTrackService } from "../hooks/edu-track";
+import { useEduTrackDatabase, useEduTrackService, useTuition360Permission } from "../hooks/edu-track";
 import { ContextualNavigation, PageHeader } from "./AppShell";
 import { NotFoundView } from "./not-found-view";
 import { Button, Icon, Panel, ScoreBar, StatusPill } from "./ui";
@@ -227,6 +227,7 @@ export function ReviewDetailView({ studentId, reviewId }: { studentId: string; r
           />
         ) : null}
         {review.status === "completed" ? <CompletedReviewNote sessionId={review.sessionId} reportVersionId={review.reportVersionId ?? null} /> : null}
+        {review.status === "completed" ? <NextCurriculumAction studentId={studentId} review={review} enrolment={enrolment} report={report} /> : null}
       </Panel>
     </div>
   );
@@ -241,6 +242,49 @@ function CompletedReviewNote({ sessionId, reportVersionId }: { sessionId: string
     <div className="panel-footer-action">
       <StatusPill tone="teal">{`${session.overallScore ?? "—"} / 100 · ${session.tierResult ? TIER_PROFILES[session.tierResult].label : "—"}`}</StatusPill>
       {report ? <Link href={`/reports/${report.id}`} className="button button-primary button-compact">Open published report <Icon glyph="→" /></Link> : null}
+    </div>
+  );
+}
+
+function NextCurriculumAction({ studentId, review, enrolment, report }: { studentId: string; review: Review; enrolment: Enrolment | null; report: ReportVersion | null }) {
+  const db = useEduTrackDatabase();
+  const service = useEduTrackService();
+  const router = useRouter();
+  const canManageEnrolments = useTuition360Permission("enrolments.manage");
+  const [selectedVersionId, setSelectedVersionId] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  if (!enrolment || enrolment.status !== "completed" || !report || report.type !== "curriculum_completion" || report.status !== "current") return null;
+  const existing = db.enrolments.find((item) => item.previousEnrolmentId === enrolment.id || item.sourceReviewId === review.id) ?? null;
+  if (existing) {
+    return (
+      <div className="panel-footer-action next-curriculum-action">
+        <span className="helper-text">Next curriculum already started</span>
+        <Link href={`/students/${studentId}/enrolments/${existing.id}`} className="button button-secondary button-compact">Open next enrolment <Icon glyph="→" /></Link>
+      </div>
+    );
+  }
+  if (!canManageEnrolments) return null;
+  const availableVersions = db.curriculumVersions.filter((version) => version.status === "published");
+  const selectedVersion = availableVersions.find((version) => version.id === selectedVersionId) ?? null;
+  const create = async () => {
+    if (!selectedVersion || creating) return;
+    setCreating(true);
+    setError(null);
+    try {
+      const next = await service.createNextEnrolment(enrolment.id, review.id, { curriculumId: selectedVersion.definitionId, curriculumVersionId: selectedVersion.id });
+      router.push(`/students/${studentId}/enrolments/${next.id}`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Next curriculum could not be started");
+    } finally {
+      setCreating(false);
+    }
+  };
+  return (
+    <div className="panel-footer-action next-curriculum-action">
+      <label className="field"><span>Next curriculum version</span><select value={selectedVersionId} onChange={(event) => setSelectedVersionId(event.target.value)} disabled={creating}><option value="">Select a published curriculum version</option>{availableVersions.map((version) => <option key={version.id} value={version.id}>{db.curriculumDefinitions.find((definition) => definition.id === version.definitionId)?.name ?? version.definitionId} · v{version.versionNumber}</option>)}</select></label>
+      <Button variant="primary" onClick={create} disabled={!selectedVersion || creating}>Start next curriculum <Icon glyph="→" /></Button>
+      {error ? <span className="form-error" role="alert">{error}</span> : null}
     </div>
   );
 }
@@ -288,7 +332,7 @@ function DraftReviewScoring({
         <label className="field"><span>Review outcome</span><select value={outcome ?? ""} onChange={(event) => setOutcome(event.target.value === "" ? null : event.target.value as "progressing" | "needs_support" | "completed")}><option value="">Select outcome</option><option value="progressing">Progressing</option><option value="needs_support">Needs support</option><option value="completed">Curriculum completed</option></select></label>
         <label className="field"><span>Recommended next step</span><input value={recommendation} maxLength={1200} onChange={(event) => setRecommendation(event.target.value)} placeholder="Optional teacher recommendation" /></label>
       </div>
-      <div className="panel-footer-action">
+    <div className="panel-footer-action next-curriculum-action">
         <Button variant="secondary" onClick={() => onSave(rawScores, observations, outcome, recommendation.trim() || null)}>Save draft</Button>
         <Button variant="primary" disabled={!allValid || outcome === null} onClick={() => allValid && outcome !== null && onComplete(rawScores, observations, outcome, recommendation.trim() || null)}>Complete review <Icon glyph="✓" /></Button>
         {!allValid ? <span className="helper-text">{`Every category needs a whole number between 0 and ${maxCriterionScore}.`}</span> : null}

@@ -111,6 +111,14 @@ export interface CreateEnrolmentInput {
   startDate: string | null;
 }
 
+export interface CreateNextEnrolmentInput {
+  curriculumId: string;
+  curriculumVersionId: string;
+  studentId?: string;
+  teacherId?: string;
+  enrolmentId?: string;
+}
+
 export interface UpdateEnrolmentInput {
   status?: EnrolmentStatus;
   startDate?: string | null;
@@ -305,6 +313,67 @@ export class EduTrackService {
       activityRecords: [activity("enrolment_created", input.studentId, "enrolment", enrolment.id, this.actorStaffId ?? teacherId, "Enrolment created", "blue"), ...current.activityRecords],
     }));
     return enrolment;
+  }
+
+  createNextEnrolment(previousEnrolmentId: string, sourceReviewId: string, input: CreateNextEnrolmentInput): Enrolment | Promise<Enrolment> {
+    const database = this.repo.getSnapshot();
+    const previous = database.enrolments.find((item) => item.id === previousEnrolmentId);
+    if (!previous) throw new DomainError(`Unknown enrolment: ${previousEnrolmentId}`);
+    if (input.studentId !== undefined && input.studentId !== previous.studentId) throw new DomainError("Next enrolment student does not match the completed journey");
+    if (previous.status !== "completed" || previous.completedAt === null) throw new DomainError("Next curriculum requires a completed enrolment");
+
+    const review = database.reviews.find((item) => item.id === sourceReviewId);
+    if (!review || review.enrolmentId !== previous.id || review.studentId !== previous.studentId || review.curriculumVersionId !== previous.curriculumVersionId || review.kind !== "final_review" || review.status !== "completed") {
+      throw new DomainError("Next curriculum requires the exact completed final review");
+    }
+    const report = review.reportVersionId
+      ? database.reportVersions.find((item) => item.id === review.reportVersionId)
+      : undefined;
+    if (!report || report.type !== "curriculum_completion" || report.status !== "current" || report.reviewId !== review.id || report.sessionId !== review.sessionId || report.studentId !== previous.studentId || report.enrolmentId !== previous.id || report.curriculumVersionId !== previous.curriculumVersionId) {
+      throw new DomainError("Next curriculum requires the exact finalized curriculum report");
+    }
+
+    const version = database.curriculumVersions.find((item) => item.id === input.curriculumVersionId);
+    if (!version || version.definitionId !== input.curriculumId || version.status !== "published") throw new DomainError("Curriculum version does not belong to the selected published curriculum");
+    const definition = database.curriculumDefinitions.find((item) => item.id === version.definitionId);
+    if (!definition) throw new DomainError("Selected curriculum not found");
+    const teacherId = input.teacherId ?? previous.teacherId;
+    if (!database.staffUsers.some((staff) => staff.id === teacherId)) throw new DomainError("Assigned teacher not found");
+
+    const existingBySource = database.enrolments.find((item) => item.previousEnrolmentId === previous.id || item.sourceReviewId === review.id);
+    if (existingBySource) {
+      if (existingBySource.studentId !== previous.studentId || existingBySource.previousEnrolmentId !== previous.id || existingBySource.sourceReviewId !== review.id || existingBySource.curriculumVersionId !== version.id || existingBySource.teacherId !== teacherId) {
+        throw new DomainError("A different next enrolment already exists for this completed review");
+      }
+      return existingBySource;
+    }
+
+    const timestamp = nowIso();
+    const enrolment: Enrolment = {
+      id: input.enrolmentId ?? nextId("ENR"),
+      studentId: previous.studentId,
+      curriculumVersionId: version.id,
+      teacherId,
+      startDate: null,
+      expectedCompletionDate: null,
+      completedAt: null,
+      status: "enrolled",
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      sourceScreeningId: null,
+      previousEnrolmentId: previous.id,
+      sourceReviewId: review.id,
+    };
+    if (database.enrolments.some((item) => item.id === enrolment.id)) throw new DomainError(`Enrolment already exists: ${enrolment.id}`);
+    const acknowledged = this.repo.mutate((current) => ({
+      ...current,
+      enrolments: [...current.enrolments, enrolment],
+      activityRecords: [activity("next_curriculum_enrolment_created", previous.studentId, "enrolment", enrolment.id, this.actorStaffId ?? teacherId, `${definition.name} enrolment created from completed review`, "blue"), ...current.activityRecords],
+    }));
+    return acknowledged instanceof Promise ? acknowledged.then((ok) => {
+      if (!ok) throw new DomainError("Next enrolment was not acknowledged by production storage");
+      return enrolment;
+    }) : enrolment;
   }
 
   updateEnrolment(enrolmentId: string, input: UpdateEnrolmentInput): Enrolment {
@@ -750,7 +819,7 @@ export class EduTrackService {
     const db = this.repo.getSnapshot();
     const enrolment = db.enrolments.find((item) => item.id === enrolmentId);
     if (!enrolment) throw new DomainError(`Unknown enrolment: ${enrolmentId}`);
-    if (enrolment.status !== "parent_accepted" && enrolment.status !== "in_progress") {
+    if (enrolment.status !== "parent_accepted" && enrolment.status !== "enrolled" && enrolment.status !== "in_progress") {
       throw new DomainError(`Enrolment cannot start from status "${enrolment.status}"`);
     }
     const today = nowIso().slice(0, 10);

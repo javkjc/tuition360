@@ -116,7 +116,7 @@ function validateEnrolmentTransitions(before: EduTrackDatabase, after: EduTrackD
   for (const previous of before.enrolments) {
     const next = existingById(after.enrolments, previous.id);
     if (!next) throw new InvalidDomainTransitionError("enrolment_history_removed");
-    if (previous.studentId !== next.studentId || previous.curriculumVersionId !== next.curriculumVersionId || previous.teacherId !== next.teacherId || previous.sourceScreeningId !== next.sourceScreeningId) {
+    if (previous.studentId !== next.studentId || previous.curriculumVersionId !== next.curriculumVersionId || previous.teacherId !== next.teacherId || previous.sourceScreeningId !== next.sourceScreeningId || previous.previousEnrolmentId !== next.previousEnrolmentId || previous.sourceReviewId !== next.sourceReviewId) {
       throw new InvalidDomainTransitionError("enrolment_identity_changed");
     }
     if (previous.status !== next.status && previous.status === "in_progress" && next.status === "completed") {
@@ -140,6 +140,7 @@ function validateReferences(database: EduTrackDatabase, deferredCollections: Rea
   const enrolments = new Map(database.enrolments.map((enrolment) => [enrolment.id, enrolment]));
   const assessmentSessions = new Map(database.assessmentSessions.map((session) => [session.id, session]));
   const curriculumVersions = new Map(database.curriculumVersions.map((version) => [version.id, version]));
+  const reviews = new Map(database.reviews.map((review) => [review.id, review]));
   const reports = new Map(database.reportVersions.map((report) => [report.id, report]));
   const staffIds = new Set(database.staffUsers.map((staff) => staff.id));
   const lessonSessions = new Map(database.lessonSessions.map((lesson) => [lesson.id, lesson]));
@@ -163,6 +164,26 @@ function validateReferences(database: EduTrackDatabase, deferredCollections: Rea
         throw new InvalidDomainTransitionError("enrolment_screening_reference");
       }
     }
+    const hasPrevious = enrolment.previousEnrolmentId !== undefined && enrolment.previousEnrolmentId !== null;
+    const hasSourceReview = enrolment.sourceReviewId !== undefined && enrolment.sourceReviewId !== null;
+    if (hasPrevious !== hasSourceReview) throw new InvalidDomainTransitionError("next_enrolment_provenance_shape");
+    if (hasPrevious && hasSourceReview) {
+      const previous = enrolments.get(enrolment.previousEnrolmentId as string);
+      const review = reviews.get(enrolment.sourceReviewId as string);
+      if (!previous || previous.id === enrolment.id || previous.studentId !== enrolment.studentId || previous.status !== "completed" || previous.completedAt === null) {
+        throw new InvalidDomainTransitionError("next_enrolment_previous_reference");
+      }
+      if ((!review || !review.reportVersionId || !reports.has(review.reportVersionId)) && (deferredCollections.has("reviews") || deferredCollections.has("reportVersions"))) continue;
+      const sourceReport = review?.reportVersionId ? reports.get(review.reportVersionId) : undefined;
+      if (!review || review.id !== enrolment.sourceReviewId || review.enrolmentId !== previous.id || review.studentId !== enrolment.studentId || review.curriculumVersionId !== previous.curriculumVersionId || review.kind !== "final_review" || review.status !== "completed" || !sourceReport || sourceReport.type !== "curriculum_completion" || sourceReport.status !== "current" || sourceReport.reviewId !== review.id || sourceReport.sessionId !== review.sessionId || sourceReport.studentId !== previous.studentId || sourceReport.enrolmentId !== previous.id || sourceReport.curriculumVersionId !== previous.curriculumVersionId) {
+        throw new InvalidDomainTransitionError("next_enrolment_review_reference");
+      }
+    }
+  }
+  const previousEnrolmentIds = database.enrolments.flatMap((enrolment) => enrolment.previousEnrolmentId ? [enrolment.previousEnrolmentId] : []);
+  const sourceReviewIds = database.enrolments.flatMap((enrolment) => enrolment.sourceReviewId ? [enrolment.sourceReviewId] : []);
+  if (new Set(previousEnrolmentIds).size !== previousEnrolmentIds.length || new Set(sourceReviewIds).size !== sourceReviewIds.length) {
+    throw new InvalidDomainTransitionError("duplicate_next_enrolment_source");
   }
   for (const lesson of database.lessonSessions) {
     const enrolment = enrolments.get(lesson.enrolmentId);
