@@ -8,7 +8,7 @@ import {
   type Tuition360Resource,
   type Tuition360ResourceEnvelope,
 } from "./api-contract";
-import type { ActivityRecord, Enrolment, LessonSession } from "../lib/domain/types";
+import type { ActivityRecord, Enrolment, LessonSession, TakeHomeAssignment } from "../lib/domain/types";
 import type { EduTrackDatabase, StorageAdapter } from "./storage";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -78,6 +78,25 @@ function isEnrolment(value: unknown): value is Enrolment {
     && typeof value.updatedAt === "string";
 }
 
+function isTakeHomeAssignment(value: unknown): value is TakeHomeAssignment {
+  return isRecord(value)
+    && typeof value.id === "string"
+    && typeof value.studentId === "string"
+    && typeof value.enrolmentId === "string"
+    && typeof value.lessonSessionId === "string"
+    && (value.title === null || typeof value.title === "string")
+    && typeof value.instructions === "string"
+    && (value.summary === null || typeof value.summary === "string")
+    && (value.attachmentRef === null || typeof value.attachmentRef === "string")
+    && (value.status === "assigned" || value.status === "completed")
+    && typeof value.assignedByStaffId === "string"
+    && typeof value.assignedAt === "string"
+    && (value.completedAt === null || typeof value.completedAt === "string")
+    && Number.isInteger(value.revision)
+    && typeof value.createdAt === "string"
+    && typeof value.updatedAt === "string";
+}
+
 function isPatchArray<T>(value: unknown, guard: (item: unknown) => item is T): value is T[] {
   return Array.isArray(value) && value.every(guard);
 }
@@ -96,6 +115,9 @@ function parseResourceCommandResponse(resource: Tuition360Resource, value: unkno
   }
   if (resource === "enrolments" && isPatchArray(patch.enrolments, isEnrolment)) {
     return { resource, revision, patch: { enrolments: patch.enrolments, activityRecords } };
+  }
+  if (resource === "assignments" && isPatchArray(patch.takeHomeAssignments, isTakeHomeAssignment)) {
+    return { resource, revision, patch: { takeHomeAssignments: patch.takeHomeAssignments, activityRecords } };
   }
   return null;
 }
@@ -121,6 +143,13 @@ function mergeResourcePatch(database: EduTrackDatabase, response: ResourceRespon
     return {
       ...database,
       enrolments: mergeById(database.enrolments, patch.enrolments ?? []),
+      activityRecords,
+    };
+  }
+  if (response.resource === "assignments") {
+    return {
+      ...database,
+      takeHomeAssignments: mergeById(database.takeHomeAssignments, patch.takeHomeAssignments ?? []),
       activityRecords,
     };
   }
@@ -242,6 +271,7 @@ export class RemoteStorageAdapter implements StorageAdapter {
     if (resource === "enrolments") return this.flushEnrolments(before, database, expectedRevision);
     if (resource === "screenings") return this.flushScreenings(before, database, expectedRevision);
     if (resource === "lessons") return this.flushLessons(before, database);
+    if (resource === "assignments") return this.flushAssignments(before, database, expectedRevision);
     throw new Error(`Production mutation for ${resource} requires a typed command`);
   }
 
@@ -376,7 +406,6 @@ export class RemoteStorageAdapter implements StorageAdapter {
           activitiesConducted: changedSession.activitiesConducted,
           teacherObservations: changedSession.teacherObservations,
           resultSummary: changedSession.resultSummary,
-          issueTakeHome: changedSession.takeHome !== null,
         },
         expectedRevisions,
       },
@@ -388,11 +417,51 @@ export class RemoteStorageAdapter implements StorageAdapter {
     return { primary, sideEffects: responses.slice(1), handledResources: ["lessons", "enrolments"] };
   }
 
+  private async flushAssignments(before: EduTrackDatabase, after: EduTrackDatabase, expectedRevision: number): Promise<FlushResult> {
+    const previous = new Map(before.takeHomeAssignments.map((assignment) => [assignment.id, assignment]));
+    const nextAssignment = after.takeHomeAssignments.find((assignment) => !previous.has(assignment.id));
+    if (nextAssignment) {
+      return {
+        primary: await this.flushCommand(
+          "/api/assignments",
+          "POST",
+          { assignment: { lessonSessionId: nextAssignment.lessonSessionId, title: nextAssignment.title, instructions: nextAssignment.instructions, summary: nextAssignment.summary, attachmentRef: nextAssignment.attachmentRef } },
+          "assignments",
+          expectedRevision,
+        ),
+      };
+    }
+    const changedAssignment = after.takeHomeAssignments.find((assignment) => JSON.stringify(previous.get(assignment.id)) !== JSON.stringify(assignment));
+    if (!changedAssignment) throw new Error("Assignment resource changed without a supported domain mutation");
+    const previousAssignment = previous.get(changedAssignment.id);
+    if (!previousAssignment) throw new Error("Assignment update has no previous record");
+    if (changedAssignment.status === "completed") {
+      return {
+        primary: await this.flushCommand(
+          `/api/assignments/${changedAssignment.id}/complete`,
+          "POST",
+          { revision: previousAssignment.revision },
+          "assignments",
+          expectedRevision,
+        ),
+      };
+    }
+    return {
+      primary: await this.flushCommand(
+        `/api/assignments/${changedAssignment.id}`,
+        "PATCH",
+        { revision: previousAssignment.revision, assignment: { title: changedAssignment.title, instructions: changedAssignment.instructions, summary: changedAssignment.summary, attachmentRef: changedAssignment.attachmentRef } },
+        "assignments",
+        expectedRevision,
+      ),
+    };
+  }
+
   private async flushCommand(path: string, method: "POST" | "PATCH" | "DELETE", json: unknown, resource: Tuition360Resource, expectedRevision: number): Promise<ResourceResponse> {
     const commandBody = isRecord(json) ? { ...json, expectedRevision } : { expectedRevision };
     const value: unknown = await ky(path, { method, json: commandBody }).json<unknown>();
-    const parsed = parseResourceResponse(resource, value);
-    if (!parsed || !parsed.envelope) throw new Error(`Invalid ${resource} command response`);
+    const parsed = parseResourceCommandResponse(resource, value);
+    if (!parsed || (!parsed.envelope && !parsed.patch)) throw new Error(`Invalid ${resource} command response`);
     this.revisions.set(resource, parsed.revision);
     this.lastError = null;
     return parsed;

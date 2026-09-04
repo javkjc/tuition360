@@ -21,6 +21,9 @@ manage permission plus the reusable same-origin check.
 | `/api/lessons` | `lessons.read` | `lessons.manage` |
 | `/api/lessons/:lessonSessionId` | `lessons.read` | `PATCH` progress: `lessons.manage`; `POST /complete`: `lessons.manage` |
 | `/api/lessons/start` | none | `lessons.manage` + `enrolments.manage` |
+| `/api/assignments` | `assignments.read` | `POST` `assignments.manage` |
+| `/api/assignments/:assignmentId` | `assignments.read` | `PATCH` `assignments.manage` |
+| `/api/assignments/:assignmentId/complete` | none | `POST` `assignments.manage` |
 | `/api/reviews` | `reviews.read` | `reviews.manage` |
 | `/api/reports` | `reports.read` | `reports.manage`; new `current` report versions additionally require `reports.publish` |
 | `/api/session/permissions` | active authenticated user | none |
@@ -38,8 +41,8 @@ resource envelope with its expected revision. They never accept actor identity,
 roles, permissions, or student ownership from the request body.
 
 `assignments.read`, `assignments.manage`, and `parent_reports.manage` are
-registered for the existing application capability surface. Assignments do not
-yet have a separate current API consumer. Parent-report links are public token
+registered for the existing application capability surface. Take-home assignment
+reads and commands use the typed routes above. Parent-report links are public token
 routes and are not authorized by `parent_reports.manage`; that permission
 protects internal share/decision administration.
 

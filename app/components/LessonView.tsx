@@ -8,6 +8,7 @@ import { useEduTrackDatabase, useEduTrackService, useTuition360Permission } from
 import { ContextualNavigation, PageHeader } from "./AppShell";
 import { NotFoundView } from "./not-found-view";
 import { Button, Icon, Panel, StatusPill } from "./ui";
+import { LessonTakeHomePanel } from "./TakeHomeSupport";
 
 export function LessonSessionView({ studentId, enrolmentId, lessonSessionId }: { studentId: string; enrolmentId: string; lessonSessionId: string }) {
   const db = useEduTrackDatabase();
@@ -42,6 +43,7 @@ export function LessonSessionView({ studentId, enrolmentId, lessonSessionId }: {
       totalLessons={db.lessonSessions.filter((item) => item.enrolmentId === enrolmentId).length}
       completedCount={completedCount}
       title={session.title}
+      lessonSessionId={session.id}
       lessonOrder={session.lessonOrder}
       status={session.status}
       objectives={template?.objectives ?? []}
@@ -94,6 +96,7 @@ function LessonSessionBody({
   versionNumber,
   totalLessons,
   title,
+  lessonSessionId,
   lessonOrder,
   status,
   completedCount,
@@ -117,6 +120,7 @@ function LessonSessionBody({
   versionNumber: number | null;
   totalLessons: number;
   title: string;
+  lessonSessionId: string;
   lessonOrder: number;
   status: LessonSessionStatus;
   completedCount: number;
@@ -217,6 +221,7 @@ function LessonSessionBody({
           {!isCompleted && !canEdit ? <Panel title="Lesson unavailable"><p className="table-secondary">This lesson can be viewed, but delivery edits are only available for the current lesson in an active enrolment.</p></Panel> : null}
         </div>
       </div>
+      <LessonTakeHomePanel lessonSessionId={lessonSessionId} />
       {error ? <p role="alert" className="form-error">{error}</p> : null}
       <div className="lesson-save-bar"><span role="status" aria-live="polite">{isCompleted ? `Lesson completed${saved ? " · Record saved" : ""}` : saved ? "Progress saved · Lesson remains in progress" : "Save progress as you work, then complete the lesson when delivery is finished."}</span><div>{isCompleted && nextLessonHref ? <Link href={nextLessonHref} className="button button-primary">Continue to next lesson <Icon glyph="→" /></Link> : editable ? <><Button variant="secondary" onClick={save} disabled={busy}>Save progress</Button><Button variant="primary" onClick={complete} disabled={busy}>Complete lesson</Button></> : <StatusPill tone={isCompleted ? "teal" : "neutral"}>{isCompleted ? "History preserved" : "View only"}</StatusPill>}</div></div>
     </div>

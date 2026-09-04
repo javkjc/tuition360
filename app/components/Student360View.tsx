@@ -24,6 +24,7 @@ import { ContextualNavigation, PageHeader } from "./AppShell";
 import { NotFoundView } from "./not-found-view";
 import { Button, Icon, Panel, ProgressBar, ScoreBar, StatusPill } from "./ui";
 import { StudentOperations } from "./T1Management";
+import { StudentTakeHomePanel } from "./TakeHomeSupport";
 
 type StudentTab = "Overview" | "Journey" | "Assessments" | "Curriculum" | "Reviews" | "Reports" | "Activity";
 
@@ -282,6 +283,7 @@ function OverviewTab({ student, studentId }: { student: Student; studentId: stri
         </Panel>
         <RecentActivityPanel studentId={studentId} limit={4} />
       </div>
+      <StudentTakeHomePanel studentId={studentId} />
       <OriginalScreeningPanel studentId={studentId} />
       <StudentOperations student={student} />
     </>

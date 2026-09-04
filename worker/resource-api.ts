@@ -45,6 +45,7 @@ function auditAction(resource: Tuition360Resource, before: unknown, after: unkno
     case "enrolments": return countRecords(after) > countRecords(before) ? "ENROLMENT_CREATED" : "ENROLMENT_UPDATED";
     case "screenings": return countStatus(after, "completed") > countStatus(before, "completed") ? "SCREENING_COMPLETED" : "SCREENING_UPDATED";
     case "lessons": return countStatus(after, "completed") > countStatus(before, "completed") ? "LESSON_COMPLETED" : "LESSON_UPDATED";
+    case "assignments": return countStatus(after, "completed") > countStatus(before, "completed") ? "TAKE_HOME_COMPLETED" : "TAKE_HOME_UPDATED";
     case "reviews": return countStatus(after, "completed") > countStatus(before, "completed") ? "REVIEW_COMPLETED" : "REVIEW_UPDATED";
     case "reports": return countStatus(after, "current") > countStatus(before, "current") ? "REPORT_PUBLISHED" : "REPORT_UPDATED";
   }

@@ -21,6 +21,7 @@ export const WORKSPACE_NAV: Array<NavLinkItem> = [
   { href: "/screenings", matchPrefix: "/screenings", label: "Screening", glyph: "◌" },
   { href: "/curriculum", matchPrefix: "/curriculum", label: "Curriculum", glyph: "▦" },
   { href: "/lessons", matchPrefix: "/lessons", label: "Lessons", glyph: "▤" },
+  { href: "/assignments", matchPrefix: "/assignments", label: "Take-home", glyph: "▧" },
   { href: "/reviews", matchPrefix: "/reviews", label: "Reviews", glyph: "◫" },
   { href: "/reports", matchPrefix: "/reports", label: "Reports", glyph: "▱" },
   { href: "/content", matchPrefix: "/content", label: "Communication", glyph: "▥" },
@@ -33,6 +34,7 @@ const SEGMENT_LABELS: Record<string, string> = {
   screenings: "Screening",
   curriculum: "Curriculum",
   lessons: "Lessons",
+  assignments: "Take-home",
   reviews: "Reviews",
   reports: "Reports",
   content: "Communication",
@@ -81,6 +83,10 @@ function globalBreadcrumbsForPath(pathname: string, db: ReturnType<typeof useEdu
   if (primary === "curriculum") {
     const definition = db.curriculumDefinitions.find((item) => item.id === segments[1]);
     return [workspace, { label: "Curriculum", href: "/curriculum" }, { label: definition?.name ?? "Curriculum" }];
+  }
+  if (primary === "assignments") {
+    const assignment = db.takeHomeAssignments.find((item) => item.id === segments[1]);
+    return [workspace, { label: "Take-home", href: "/assignments" }, { label: assignment?.title ?? "Assignment" }];
   }
 
   return [workspace, primaryItem, { label: segments[segments.length - 1] }];

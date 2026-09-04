@@ -209,6 +209,31 @@ so historical views resolving overview/objectives from the pinned template
 cannot drift under supported operations. Snapshotting those two fields remains
 safe deferred debt rather than a T3 model change.
 
+## T4 Take-home Support
+
+`TakeHomeAssignment` is a relational, teacher-issued record with exact
+`studentId`, `enrolmentId`, and `lessonSessionId` ownership. The source session
+and enrolment are the identity authority; the assignment stores only its own
+instructions, optional title/summary, actor, status, timestamps, and revision.
+There is at most one assignment for a source lesson. Its `assigned` to
+`completed` lifecycle is independent from lesson completion and never changes
+enrolment status.
+
+The assignment instructions are the historical snapshot. Curriculum and lesson
+template identity is resolved through the immutable source session and pinned
+enrolment version. Template overview/objectives remain safely referenced because
+their production mutation boundary is immutable; snapshotting those fields is
+deferred debt. No attachment storage exists in the current architecture, so
+T4 keeps a nullable reference-ready column but rejects non-null attachment input.
+
+`GET /api/assignments`, `GET /api/assignments/:id`, `POST /api/assignments`,
+`PATCH /api/assignments/:id`, and `POST /api/assignments/:id/complete` use
+`assignments.read` for reads and `assignments.manage` for mutations. Production
+commands stage the domain change locally, then return success only after one D1
+batch has committed the assignment, activity record, resource revision, and
+application audit event. A failure reconciles the remote snapshot. Demo uses
+the same service rules with synchronous in-memory persistence.
+
 Migration-owned expression indexes and some cross-row/domain checks remain in
 SQL migrations; Drizzle mirrors the relational columns, keys, indexes, and
 important status checks without claiming to replace those migration-owned

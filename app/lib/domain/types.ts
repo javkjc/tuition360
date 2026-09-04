@@ -249,12 +249,32 @@ export interface Enrolment {
 
 export type LessonSessionStatus = "upcoming" | "current" | "completed";
 
-export interface TakeHomeAssignment {
+export interface LessonTakeHomeSuggestion {
   templateTitle: string;
   objective: string;
   instructions: string[];
   suggestedDuration: string;
   issuedAt: string | null;
+}
+
+export type TakeHomeAssignmentStatus = "assigned" | "completed";
+
+export interface TakeHomeAssignment {
+  id: string;
+  studentId: string;
+  enrolmentId: string;
+  lessonSessionId: string;
+  title: string | null;
+  instructions: string;
+  summary: string | null;
+  attachmentRef: string | null;
+  status: TakeHomeAssignmentStatus;
+  assignedByStaffId: string;
+  assignedAt: string;
+  completedAt: string | null;
+  revision: number;
+  createdAt: string;
+  updatedAt: string;
 }
 
 /**
@@ -277,7 +297,7 @@ export interface LessonSession {
   teacherObservations: string;
   /** Free-form measurable result, e.g. "7 / 10". Null until recorded. */
   resultSummary: string | null;
-  takeHome: TakeHomeAssignment | null;
+  takeHome: LessonTakeHomeSuggestion | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -389,6 +409,9 @@ export type ActivityType =
   | "lesson_updated"
   | "lesson_completed"
   | "take_home_issued"
+  | "take_home_created"
+  | "take_home_updated"
+  | "take_home_completed"
   | "review_completed"
   | "curriculum_completed"
   | "next_curriculum_recommended";

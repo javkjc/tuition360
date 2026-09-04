@@ -18,6 +18,7 @@ import type {
   StaffUser,
   Student,
   StudentGuardian,
+  TakeHomeAssignment,
 } from "../lib/domain/types";
 import type { EduTrackDatabase, StorageAdapter } from "./storage";
 
@@ -143,6 +144,10 @@ export class EduTrackRepository {
     return this.getSnapshot().lessonSessions.find((session) => session.id === id) ?? null;
   }
 
+  takeHomeAssignmentById(id: string): TakeHomeAssignment | null {
+    return this.getSnapshot().takeHomeAssignments.find((assignment) => assignment.id === id) ?? null;
+  }
+
   reviewById(id: string): Review | null {
     return this.getSnapshot().reviews.find((review) => review.id === id) ?? null;
   }
@@ -177,6 +182,18 @@ export class EduTrackRepository {
     return this.getSnapshot()
       .lessonSessions.filter((session) => session.enrolmentId === enrolmentId)
       .sort((a, b) => a.lessonOrder - b.lessonOrder);
+  }
+
+  takeHomeAssignmentsForStudent(studentId: string): TakeHomeAssignment[] {
+    return this.getSnapshot().takeHomeAssignments.filter((assignment) => assignment.studentId === studentId);
+  }
+
+  takeHomeAssignmentsForEnrolment(enrolmentId: string): TakeHomeAssignment[] {
+    return this.getSnapshot().takeHomeAssignments.filter((assignment) => assignment.enrolmentId === enrolmentId);
+  }
+
+  takeHomeAssignmentForLessonSession(lessonSessionId: string): TakeHomeAssignment | null {
+    return this.getSnapshot().takeHomeAssignments.find((assignment) => assignment.lessonSessionId === lessonSessionId) ?? null;
   }
 
   assessmentSessionsForStudent(studentId: string): AssessmentSession[] {

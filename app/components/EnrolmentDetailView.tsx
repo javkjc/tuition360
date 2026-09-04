@@ -8,6 +8,7 @@ import { ContextualNavigation, PageHeader } from "./AppShell";
 import { NotFoundView } from "./not-found-view";
 import { Button, Icon, Panel, ProgressBar, StatusPill } from "./ui";
 import { EnrolmentStatusEditor } from "./T1Management";
+import { EnrolmentTakeHomePanel } from "./TakeHomeSupport";
 
 const STATUS_TONES = {
   recommended: "amber",
@@ -138,6 +139,7 @@ export function EnrolmentDetailView({ studentId, enrolmentId }: { studentId: str
         </div>
         {lessonError ? <p className="form-error" role="alert">{lessonError}</p> : null}
       </Panel>
+      <EnrolmentTakeHomePanel enrolmentId={enrolmentId} />
       <Panel title="Reviews" eyebrow="Review points">
         <div className="review-summary-grid">
           {detail.reviews.map((review) => {

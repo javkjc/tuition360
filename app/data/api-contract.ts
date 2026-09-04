@@ -19,6 +19,7 @@ import type {
   StaffUser,
   Student,
   StudentGuardian,
+  TakeHomeAssignment,
 } from "../lib/domain/types";
 import { emptyDatabase, isEduTrackDatabase, type EduTrackDatabase } from "./storage";
 
@@ -29,6 +30,7 @@ export const TUITION360_RESOURCES = [
   "enrolments",
   "screenings",
   "lessons",
+  "assignments",
   "reviews",
   "reports",
 ] as const;
@@ -59,6 +61,7 @@ export type CurriculaResource = Readonly<{
 export type EnrolmentsResource = Readonly<{ readonly enrolments: Enrolment[]; readonly activityRecords: ActivityRecord[] }>;
 export type ScreeningsResource = Readonly<{ readonly assessmentSessions: AssessmentSession[]; readonly activityRecords: ActivityRecord[] }>;
 export type LessonsResource = Readonly<{ readonly lessonSessions: LessonSession[]; readonly activityRecords: ActivityRecord[] }>;
+export type AssignmentsResource = Readonly<{ readonly takeHomeAssignments: TakeHomeAssignment[]; readonly activityRecords: ActivityRecord[] }>;
 export type ReviewsResource = Readonly<{
   readonly reviews: Review[];
   readonly assessmentSessions: AssessmentSession[];
@@ -79,6 +82,7 @@ export type Tuition360ResourcePayload =
   | EnrolmentsResource
   | ScreeningsResource
   | LessonsResource
+  | AssignmentsResource
   | ReviewsResource
   | ReportsResource;
 
@@ -95,7 +99,8 @@ type ExtractResourcePayload<Resource extends Tuition360Resource> =
       Resource extends "curricula" ? CurriculaResource :
         Resource extends "enrolments" ? EnrolmentsResource :
           Resource extends "screenings" ? ScreeningsResource :
-            Resource extends "lessons" ? LessonsResource :
+              Resource extends "lessons" ? LessonsResource :
+                Resource extends "assignments" ? AssignmentsResource :
               Resource extends "reviews" ? ReviewsResource : ReportsResource;
 
 export type Tuition360ResourceResponse = Readonly<{
@@ -105,11 +110,12 @@ export type Tuition360ResourceResponse = Readonly<{
 }>;
 
 export type Tuition360ResourcePatchResponse = Readonly<{
-  readonly resource: "lessons" | "enrolments";
+  readonly resource: "lessons" | "enrolments" | "assignments";
   readonly revision: number;
   readonly patch: Readonly<{
     readonly lessonSessions?: LessonSession[];
     readonly enrolments?: Enrolment[];
+    readonly takeHomeAssignments?: TakeHomeAssignment[];
     readonly activityRecords: ActivityRecord[];
   }>;
 }>;
@@ -126,6 +132,7 @@ export const TUITION360_RESOURCE_CONFIG = {
   enrolments: { readPermission: "enrolments.read", managePermission: "enrolments.manage" },
   screenings: { readPermission: "screenings.read", managePermission: "screenings.manage" },
   lessons: { readPermission: "lessons.read", managePermission: "lessons.manage" },
+  assignments: { readPermission: "assignments.read", managePermission: "assignments.manage" },
   reviews: { readPermission: "reviews.read", managePermission: "reviews.manage" },
   reports: { readPermission: "reports.read", managePermission: "reports.manage" },
 } as const satisfies Readonly<Record<Tuition360Resource, Readonly<{
@@ -151,6 +158,7 @@ function requiredCollections(resource: Tuition360Resource): readonly DatabaseCol
     case "enrolments": return ["enrolments"];
     case "screenings": return ["assessmentSessions"];
     case "lessons": return ["lessonSessions"];
+    case "assignments": return ["takeHomeAssignments"];
     case "reviews": return ["reviews", "assessmentSessions"];
     case "reports": return ["reportVersions", "reportShares", "parentDecisions"];
   }
@@ -182,6 +190,8 @@ export function extractTuition360Resource(
       return { resource, payload: { assessmentSessions: database.assessmentSessions.filter((session) => session.kind === "screening"), activityRecords: database.activityRecords } };
     case "lessons":
       return { resource, payload: { lessonSessions: database.lessonSessions, activityRecords: database.activityRecords } };
+    case "assignments":
+      return { resource, payload: { takeHomeAssignments: database.takeHomeAssignments, activityRecords: database.activityRecords } };
     case "reviews":
       return { resource, payload: {
         reviews: database.reviews,
@@ -222,6 +232,8 @@ export function mergeTuition360Resource(
       };
     case "lessons":
       return { ...database, lessonSessions: envelope.payload.lessonSessions, activityRecords: envelope.payload.activityRecords };
+    case "assignments":
+      return { ...database, takeHomeAssignments: envelope.payload.takeHomeAssignments, activityRecords: envelope.payload.activityRecords };
     case "reviews":
       return {
         ...database,

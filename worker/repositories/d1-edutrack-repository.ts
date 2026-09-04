@@ -16,6 +16,7 @@ import type {
   TakeHomeAssignment,
 } from "../../app/lib/domain/types";
 import { lessonSessionTransitionError } from "../../app/lib/domain/lesson-validation";
+import { takeHomeAssignmentTransitionError, takeHomeSourceReferenceError } from "../../app/lib/domain/take-home-validation";
 import { InvalidDomainTransitionError, validateResourceTransition } from "../domain-validation";
 
 type DomainEntity = Readonly<{ readonly id: string }>;
@@ -45,6 +46,7 @@ const COLLECTION_TABLES = {
   lessonTemplates: "tuition360_lesson_templates",
   enrolments: "tuition360_enrolments",
   lessonSessions: "tuition360_lesson_sessions",
+  takeHomeAssignments: "tuition360_take_home_assignments",
   assessmentSessions: "tuition360_assessment_sessions",
   reviews: "tuition360_reviews",
   reportVersions: "tuition360_report_versions",
@@ -56,7 +58,7 @@ const COLLECTION_TABLES = {
 const PERSISTENCE_ORDER: readonly CollectionKey[] = [
   "schools", "staffUsers", "students", "guardians", "assessmentDefinitions", "assessmentVersions",
   "rubricDefinitions", "rubricVersions", "curriculumDefinitions", "curriculumVersions",
-  "lessonTemplates", "enrolments", "lessonSessions", "assessmentSessions", "reviews",
+  "lessonTemplates", "enrolments", "lessonSessions", "takeHomeAssignments", "assessmentSessions", "reviews",
   "reportVersions", "reportShares", "parentDecisions",
   "studentGuardians", "activityRecords",
 ];
@@ -88,8 +90,18 @@ export type Tuition360LessonMutation = Readonly<{
   readonly expectedEnrolmentRevision: number;
 }>;
 
+export type Tuition360TakeHomeMutation = Readonly<{
+  readonly assignment: TakeHomeAssignment;
+  readonly activityRecords: readonly ActivityRecord[];
+  readonly expectedAssignmentRevision: number;
+}>;
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isMissingTableError(value: unknown): boolean {
+  return value instanceof Error && /no such table/i.test(value.message);
 }
 
 function stringField(entity: Readonly<Record<string, unknown>>, key: string): string | null {
@@ -118,6 +130,7 @@ function collectionEntries(database: EduTrackDatabase, key: CollectionKey): read
     case "lessonTemplates": return database.lessonTemplates;
     case "enrolments": return database.enrolments;
     case "lessonSessions": return database.lessonSessions;
+    case "takeHomeAssignments": return database.takeHomeAssignments;
     case "assessmentSessions": return database.assessmentSessions;
     case "reviews": return database.reviews;
     case "reportVersions": return database.reportVersions;
@@ -135,6 +148,7 @@ function resourceCollections(resource: Tuition360Resource): readonly CollectionK
     case "enrolments": return ["enrolments", "activityRecords"];
     case "screenings": return ["assessmentSessions", "activityRecords"];
     case "lessons": return ["lessonSessions", "activityRecords"];
+    case "assignments": return ["takeHomeAssignments", "activityRecords"];
     case "reviews": return ["reviews", "assessmentSessions", "activityRecords"];
     case "reports": return ["reportVersions", "reportShares", "parentDecisions", "activityRecords"];
   }
@@ -185,6 +199,10 @@ function insertEntityStatement(
   tokenHash: string | null,
   studentIdOverride: string | null = null,
 ): D1Statement {
+  if (collection === "takeHomeAssignments") {
+    if (!isTakeHomeAssignment(entity)) throw new InvalidDomainTransitionError("take_home_payload_invalid");
+    return insertTakeHomeAssignmentStatement(database, entity);
+  }
   const table = COLLECTION_TABLES[collection];
   const payload = payloadForEntity(collection, entity);
   const extraColumns = collection === "assessmentSessions"
@@ -225,6 +243,38 @@ function insertEntityStatement(
        token_hash = COALESCE(excluded.token_hash, token_hash), expires_at = excluded.expires_at,
        payload = excluded.payload, updated_at = excluded.updated_at`,
   ).bind(...values);
+}
+
+function insertTakeHomeAssignmentStatement(database: D1Database, assignment: TakeHomeAssignment): D1Statement {
+  return database.prepare(
+    `INSERT INTO tuition360_take_home_assignments
+      (id, student_id, enrolment_id, lesson_session_id, title, instructions, summary,
+       attachment_ref, status, assigned_by_staff_id, assigned_at, completed_at,
+       revision, created_at, updated_at, payload)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET
+       title = excluded.title, instructions = excluded.instructions, summary = excluded.summary,
+       attachment_ref = excluded.attachment_ref, status = excluded.status,
+       completed_at = excluded.completed_at, revision = excluded.revision,
+       updated_at = excluded.updated_at, payload = excluded.payload`,
+  ).bind(
+    assignment.id,
+    assignment.studentId,
+    assignment.enrolmentId,
+    assignment.lessonSessionId,
+    assignment.title,
+    assignment.instructions,
+    assignment.summary,
+    assignment.attachmentRef,
+    assignment.status,
+    assignment.assignedByStaffId,
+    assignment.assignedAt,
+    assignment.completedAt,
+    assignment.revision,
+    assignment.createdAt,
+    assignment.updatedAt,
+    payloadForEntity("takeHomeAssignments", assignment),
+  );
 }
 
 export class D1PayloadIntegrityError extends Error {
@@ -353,6 +403,7 @@ const ACTIVITY_TYPES: readonly ActivityType[] = [
   "screening_updated", "screening_completed", "report_published", "report_shared",
   "parent_viewed", "parent_decision", "screening_decision", "curriculum_recommended",
   "enrolment_created", "enrolment_updated", "lesson_completed", "take_home_issued",
+  "take_home_created", "take_home_updated", "take_home_completed",
   "review_completed", "curriculum_completed", "next_curriculum_recommended", "lesson_updated",
 ];
 
@@ -383,13 +434,32 @@ function parseActivityRecord(row: StoredRow): ActivityRecord {
   };
 }
 
-function isTakeHomeAssignment(value: unknown): value is TakeHomeAssignment {
+function isLessonTakeHomeSuggestion(value: unknown): boolean {
   return isRecord(value)
     && typeof value.templateTitle === "string"
     && typeof value.objective === "string"
     && isStringArray(value.instructions)
     && typeof value.suggestedDuration === "string"
     && (value.issuedAt === null || typeof value.issuedAt === "string");
+}
+
+function isTakeHomeAssignment(value: unknown): value is TakeHomeAssignment {
+  return isRecord(value)
+    && typeof value.id === "string"
+    && typeof value.studentId === "string"
+    && typeof value.enrolmentId === "string"
+    && typeof value.lessonSessionId === "string"
+    && (value.title === null || typeof value.title === "string")
+    && typeof value.instructions === "string"
+    && (value.summary === null || typeof value.summary === "string")
+    && (value.attachmentRef === null || typeof value.attachmentRef === "string")
+    && (value.status === "assigned" || value.status === "completed")
+    && typeof value.assignedByStaffId === "string"
+    && typeof value.assignedAt === "string"
+    && (value.completedAt === null || typeof value.completedAt === "string")
+    && Number.isInteger(value.revision)
+    && typeof value.createdAt === "string"
+    && typeof value.updatedAt === "string";
 }
 
 function isLessonSession(value: unknown): value is LessonSession {
@@ -406,12 +476,18 @@ function isLessonSession(value: unknown): value is LessonSession {
     && isStringArray(value.activitiesConducted)
     && typeof value.teacherObservations === "string"
     && (value.resultSummary === null || typeof value.resultSummary === "string")
-    && (value.takeHome === null || isTakeHomeAssignment(value.takeHome));
+    && (value.takeHome === null || isLessonTakeHomeSuggestion(value.takeHome));
 }
 
 function parseLessonSession(row: StoredRow): LessonSession {
   const value = parseRows([row], "lessonSessions")[0];
   if (!isLessonSession(value)) throw new D1PayloadIntegrityError("lessonSessions", row.id ?? "unknown");
+  return value;
+}
+
+function parseTakeHomeAssignment(row: StoredRow): TakeHomeAssignment {
+  const value: unknown = parseRows([row], "takeHomeAssignments")[0];
+  if (!isTakeHomeAssignment(value)) throw new D1PayloadIntegrityError("takeHomeAssignments", row.id ?? "unknown");
   return value;
 }
 
@@ -579,6 +655,137 @@ export class D1EduTrackRepository {
     };
   }
 
+  async loadTakeHomeCommandSnapshot(lessonSessionId: string): Promise<EduTrackDatabase> {
+    const lessonRow = await this.database
+      .prepare("SELECT id, payload FROM tuition360_lesson_sessions WHERE id = ? LIMIT 1")
+      .bind(lessonSessionId)
+      .first<StoredRow>();
+    if (!lessonRow) return emptyDatabase();
+    const lesson = parseLessonSession(lessonRow);
+    const [enrolmentRow, templateRow, assignmentRows, activityRows] = await Promise.all([
+      this.database
+        .prepare("SELECT id, payload FROM tuition360_enrolments WHERE id = ? LIMIT 1")
+        .bind(lesson.enrolmentId)
+        .first<StoredRow>(),
+      this.database
+        .prepare("SELECT id, payload FROM tuition360_lesson_templates WHERE id = ? LIMIT 1")
+        .bind(lesson.lessonTemplateId)
+        .first<StoredRow>(),
+      this.database
+        .prepare("SELECT id, payload FROM tuition360_take_home_assignments WHERE lesson_session_id = ?")
+        .bind(lessonSessionId)
+        .all<StoredRow>(),
+      this.database
+        .prepare("SELECT id, payload FROM tuition360_activity_records WHERE entity_id = ?")
+        .bind(lessonSessionId)
+        .all<StoredRow>(),
+    ]);
+    if (!enrolmentRow) return emptyDatabase();
+    return {
+      ...emptyDatabase(),
+      enrolments: [parseEnrolment(enrolmentRow)],
+      lessonTemplates: templateRow ? [parseLessonTemplate(templateRow)] : [],
+      lessonSessions: [lesson],
+      takeHomeAssignments: assignmentRows.results.map(parseTakeHomeAssignment),
+      activityRecords: activityRows.results.map(parseActivityRecord),
+    };
+  }
+
+  async getTakeHomeAssignment(id: string): Promise<TakeHomeAssignment | null> {
+    const row = await this.database
+      .prepare("SELECT id, payload FROM tuition360_take_home_assignments WHERE id = ? LIMIT 1")
+      .bind(id)
+      .first<StoredRow>();
+    return row ? parseTakeHomeAssignment(row) : null;
+  }
+
+  async listTakeHomeAssignments(): Promise<readonly TakeHomeAssignment[]> {
+    const rows = await this.database
+      .prepare("SELECT id, payload FROM tuition360_take_home_assignments ORDER BY assigned_at DESC, id")
+      .all<StoredRow>();
+    return rows.results.map(parseTakeHomeAssignment);
+  }
+
+  async persistTakeHomeMutation(
+    mutation: Tuition360TakeHomeMutation,
+    auditStatements: readonly Tuition360D1Statement[],
+  ): Promise<ReadonlyMap<Tuition360Resource, number> | null> {
+    if (auditStatements.length === 0) throw new Error("Take-home mutation requires an audit statement");
+    const assignmentRevision = await this.readRevision("assignments");
+    if (assignmentRevision !== mutation.expectedAssignmentRevision) return null;
+    const sourceLessonRow = await this.database
+      .prepare("SELECT id, payload FROM tuition360_lesson_sessions WHERE id = ? LIMIT 1")
+      .bind(mutation.assignment.lessonSessionId)
+      .first<StoredRow>();
+    if (!sourceLessonRow) throw new InvalidDomainTransitionError("take_home_lesson_missing");
+    const sourceLesson = parseLessonSession(sourceLessonRow);
+    const sourceEnrolmentRow = await this.database
+      .prepare("SELECT id, payload FROM tuition360_enrolments WHERE id = ? LIMIT 1")
+      .bind(sourceLesson.enrolmentId)
+      .first<StoredRow>();
+    if (!sourceEnrolmentRow) throw new InvalidDomainTransitionError("take_home_enrolment_missing");
+    const sourceEnrolment = parseEnrolment(sourceEnrolmentRow);
+    const sourceTemplateRow = await this.database
+      .prepare("SELECT id, payload FROM tuition360_lesson_templates WHERE id = ? LIMIT 1")
+      .bind(sourceLesson.lessonTemplateId)
+      .first<StoredRow>();
+    const sourceError = takeHomeSourceReferenceError(sourceEnrolment, sourceLesson, sourceTemplateRow ? parseLessonTemplate(sourceTemplateRow) : null);
+    if (sourceError
+      || mutation.assignment.studentId !== sourceLesson.studentId
+      || mutation.assignment.enrolmentId !== sourceLesson.enrolmentId) {
+      throw new InvalidDomainTransitionError("take_home_reference");
+    }
+    const staff = await this.database
+      .prepare("SELECT id FROM tuition360_staff_users WHERE id = ? LIMIT 1")
+      .bind(mutation.assignment.assignedByStaffId)
+      .first<{ readonly id: string }>();
+    if (!staff) throw new InvalidDomainTransitionError("take_home_actor_missing");
+    const existingRow = await this.database
+      .prepare("SELECT id, payload FROM tuition360_take_home_assignments WHERE id = ? LIMIT 1")
+      .bind(mutation.assignment.id)
+      .first<StoredRow>();
+    const existing = existingRow ? parseTakeHomeAssignment(existingRow) : null;
+    if (existing === null) {
+      const duplicate = await this.database
+        .prepare("SELECT id FROM tuition360_take_home_assignments WHERE lesson_session_id = ? LIMIT 1")
+        .bind(mutation.assignment.lessonSessionId)
+        .first<{ readonly id: string }>();
+      if (duplicate) throw new InvalidDomainTransitionError("take_home_duplicate_lesson");
+    }
+    const transitionError = takeHomeAssignmentTransitionError(existing, mutation.assignment);
+    if (transitionError) throw new InvalidDomainTransitionError("take_home_transition_invalid");
+    if (existing && existing.revision !== mutation.assignment.revision - 1) {
+      throw new InvalidDomainTransitionError("take_home_revision_invalid");
+    }
+
+    const activityIds = [...new Set(mutation.activityRecords.map((record) => record.id))];
+    const currentActivityRows = activityIds.length === 0
+      ? { results: [] as StoredRow[] }
+      : await this.database
+        .prepare(`SELECT id, payload FROM tuition360_activity_records WHERE id IN (${activityIds.map(() => "?").join(", ")})`)
+        .bind(...activityIds)
+        .all<StoredRow>();
+    const currentActivities = new Map(currentActivityRows.results.map((row) => {
+      const activityRecord = parseActivityRecord(row);
+      return [activityRecord.id, activityRecord] as const;
+    }));
+    const newActivities = mutation.activityRecords.filter((record) => {
+      const current = currentActivities.get(record.id);
+      if (current && JSON.stringify(current) !== JSON.stringify(record)) throw new InvalidDomainTransitionError("activity_history_changed");
+      return !current;
+    });
+    const now = new Date().toISOString();
+    const statements: D1Statement[] = [
+      ...this.revisionStatements("assignments", mutation.expectedAssignmentRevision, assignmentRevision + 1, now),
+      insertTakeHomeAssignmentStatement(this.database, mutation.assignment),
+      ...newActivities.map((record) => insertEntityStatement(this.database, "activityRecords", record, now, null)),
+      ...auditStatements,
+    ];
+    const results = await this.database.batch(statements);
+    if (results.some((result) => !result.success)) throw new Error("Tuition360 take-home persistence failed");
+    return new Map([["assignments", assignmentRevision + 1]]);
+  }
+
   async persistLessonMutation(
     mutation: Tuition360LessonMutation,
     auditStatements: readonly Tuition360D1Statement[],
@@ -720,12 +927,26 @@ export class D1EduTrackRepository {
   private async loadCollections(collections: readonly CollectionKey[]): Promise<EduTrackDatabase> {
     const values = await Promise.all(collections.filter((collection) => collection !== "studentGuardians").map(async (collection) => {
       const table = COLLECTION_TABLES[collection];
-      const rows = await this.database.prepare(`SELECT id, payload FROM ${table}`).all<StoredRow>();
-      return [collection, parseRows(rows.results, collection)] as const;
+      let rows: { readonly results: StoredRow[] };
+      try {
+        rows = await this.database.prepare(`SELECT id, payload FROM ${table}`).all<StoredRow>();
+      } catch (error: unknown) {
+        if (isMissingTableError(error)) return [collection, []] as const;
+        throw error;
+      }
+      const parsed = collection === "takeHomeAssignments"
+        ? rows.results.map(parseTakeHomeAssignment)
+        : parseRows(rows.results, collection);
+      return [collection, parsed] as const;
     }));
-    const links = collections.includes("studentGuardians")
-      ? await this.database.prepare("SELECT student_id, guardian_id, is_primary, created_at FROM tuition360_student_guardians").all<StudentGuardianRow>()
-      : { results: [] as StudentGuardianRow[] };
+    let links: { readonly results: StudentGuardianRow[] } = { results: [] };
+    if (collections.includes("studentGuardians")) {
+      try {
+        links = await this.database.prepare("SELECT student_id, guardian_id, is_primary, created_at FROM tuition360_student_guardians").all<StudentGuardianRow>();
+      } catch (error: unknown) {
+        if (!isMissingTableError(error)) throw error;
+      }
+    }
     const candidate = {
       ...emptyDatabase(),
       ...Object.fromEntries(values),

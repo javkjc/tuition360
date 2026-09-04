@@ -1,6 +1,7 @@
 import type { Tuition360Resource } from "../app/data/api-contract";
 import type { EduTrackDatabase } from "../app/data/storage";
 import { lessonMutationValidationError, lessonSessionTransitionError } from "../app/lib/domain/lesson-validation";
+import { takeHomeAssignmentTransitionError, takeHomeMutationValidationError } from "../app/lib/domain/take-home-validation";
 import { computeOverallScore, isValidRubricThresholds, resolveTier } from "../app/lib/domain/scoring";
 
 export class InvalidDomainTransitionError extends Error {
@@ -27,7 +28,7 @@ function assertUniqueIds(database: EduTrackDatabase): void {
     database.assessmentDefinitions, database.assessmentVersions, database.rubricDefinitions,
     database.rubricVersions, database.curriculumDefinitions, database.curriculumVersions,
     database.lessonTemplates, database.enrolments, database.lessonSessions, database.assessmentSessions,
-    database.reviews, database.reportVersions,
+    database.reviews, database.reportVersions, database.takeHomeAssignments,
   ];
   for (const collection of collections) {
     if (new Set(collection.map((item) => item.id)).size !== collection.length) {
@@ -137,6 +138,8 @@ function validateReferences(database: EduTrackDatabase): void {
   const assessmentSessions = new Map(database.assessmentSessions.map((session) => [session.id, session]));
   const curriculumVersions = new Map(database.curriculumVersions.map((version) => [version.id, version]));
   const reports = new Map(database.reportVersions.map((report) => [report.id, report]));
+  const staffIds = new Set(database.staffUsers.map((staff) => staff.id));
+  const lessonSessions = new Map(database.lessonSessions.map((lesson) => [lesson.id, lesson]));
 
   const guardianIds = new Set(database.guardians.map((guardian) => guardian.id));
   const guardianLinks = new Set<string>();
@@ -174,6 +177,35 @@ function validateReferences(database: EduTrackDatabase): void {
     if (payloadError) throw new InvalidDomainTransitionError("lesson_payload_invalid");
     if (lesson.status === "completed" && lesson.conductedAt === null) throw new InvalidDomainTransitionError("lesson_final_state_invalid");
     if (lesson.status !== "completed" && lesson.conductedAt !== null) throw new InvalidDomainTransitionError("lesson_open_state_invalid");
+  }
+  for (const assignment of database.takeHomeAssignments) {
+    const enrolment = enrolments.get(assignment.enrolmentId);
+    const lesson = lessonSessions.get(assignment.lessonSessionId);
+    if (!studentIds.has(assignment.studentId)
+      || !enrolment
+      || enrolment.studentId !== assignment.studentId
+      || !lesson
+      || lesson.studentId !== assignment.studentId
+      || lesson.enrolmentId !== assignment.enrolmentId
+      || !staffIds.has(assignment.assignedByStaffId)) {
+      throw new InvalidDomainTransitionError("take_home_reference");
+    }
+    const payloadError = takeHomeMutationValidationError({
+      title: assignment.title,
+      instructions: assignment.instructions,
+      summary: assignment.summary,
+      attachmentRef: assignment.attachmentRef,
+    });
+    if (payloadError) throw new InvalidDomainTransitionError("take_home_payload_invalid");
+    if (!Number.isInteger(assignment.revision)
+      || assignment.revision < 1
+      || assignment.status === "assigned" && assignment.completedAt !== null
+      || assignment.status === "completed" && (assignment.completedAt === null || !Number.isFinite(Date.parse(assignment.completedAt)))) {
+      throw new InvalidDomainTransitionError("take_home_state_invalid");
+    }
+  }
+  if (new Set(database.takeHomeAssignments.map((assignment) => assignment.lessonSessionId)).size !== database.takeHomeAssignments.length) {
+    throw new InvalidDomainTransitionError("duplicate_take_home_lesson");
   }
   for (const session of database.assessmentSessions) {
     if (!studentIds.has(session.studentId) || !assessmentVersionIds.has(session.assessmentVersionId) || !rubricVersionIds.has(session.rubricVersionId)) {
@@ -240,6 +272,11 @@ function validateImmutableCollections(before: EduTrackDatabase, after: EduTrackD
     const next = existingById(after.lessonSessions, lesson.id);
     if (!next) throw new InvalidDomainTransitionError("lesson_history_removed");
     if (lessonSessionTransitionError(lesson, next)) throw new InvalidDomainTransitionError("lesson_transition_invalid");
+  }
+  for (const assignment of before.takeHomeAssignments) {
+    const next = existingById(after.takeHomeAssignments, assignment.id);
+    if (!next) throw new InvalidDomainTransitionError("take_home_history_removed");
+    if (takeHomeAssignmentTransitionError(assignment, next)) throw new InvalidDomainTransitionError("take_home_transition_invalid");
   }
   for (const session of before.assessmentSessions) {
     const next = existingById(after.assessmentSessions, session.id);

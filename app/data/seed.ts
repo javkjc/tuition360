@@ -414,6 +414,7 @@ export function buildSeedDatabase(): EduTrackDatabase {
     lessonTemplates,
     enrolments,
     lessonSessions,
+    takeHomeAssignments: [],
     assessmentSessions,
     reviews,
     reportVersions,
