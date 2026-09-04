@@ -197,6 +197,13 @@ All spacing derives from a base of 4px.
 - Variants: all lessons, completed, in progress, and upcoming filters.
 - Responsive behavior: full table on desktop/tablet and labelled stacked records on small screens.
 
+### Progress Summary
+- Structure: current-enrolment summary, measured lesson progress, take-home counts, screening baseline, journey steps, and recent activity.
+- Variants: current operational progress and read-only historical enrolment progress.
+- States: no screening, no enrolment, not started, in progress, ready for review, completed, and cancelled.
+- Accessibility: every measured value has text counts; progress bars expose `aria-valuenow`, `aria-valuemin`, and `aria-valuemax`; journey status is written text and never colour-only.
+- Layout: three-column evidence summary on desktop, two columns at tablet, one readable column on narrow screens; historical records remain separate from current progress.
+
 ## 6. Motion & Interaction
 
 | Type | Duration | Easing | Usage |

@@ -35,7 +35,7 @@ export function DashboardView({ staffName }: { staffName: string }) {
         <Metric label="Total students" value={String(stats.totalStudents)} detail="Across all stages" tone="blue" href="/students" />
         <Metric label="Screenings" value={String(stats.totalStudents - stats.awaitingScreeningCount)} detail={`${stats.awaitingScreeningCount} awaiting screening`} tone="teal" href="/screenings" />
         <Metric label="Lessons completed" value={String(stats.lessonsCompletedCount)} detail={`${inProgressLessons.length} ready to continue`} tone="teal" href="/lessons" />
-        <Metric label="Reviews due" value={String(stats.dueReviews.length)} detail={`${stats.awaitingParentDecisionCount} parent decisions pending`} tone="amber" href="/reviews" />
+        <Metric label="Reviews due" value={String(stats.dueReviews.length)} detail={`${stats.readyForReviewCount} ready for curriculum review`} tone="amber" href="/reviews" />
       </div>
       <div className="dashboard-grid dashboard-grid-top">
         <Panel title="Ready to continue" action={<Link href="/lessons" className="button button-ghost button-compact">All lessons <Icon glyph="→" /></Link>}>
@@ -69,6 +69,7 @@ export function DashboardView({ staffName }: { staffName: string }) {
           <div className="attention-list">
             <AttentionRow label="Awaiting screening" count={stats.awaitingScreeningCount} href="/screenings" />
             <AttentionRow label="Awaiting parent decision" count={stats.awaitingParentDecisionCount} tone="teal" href="/reports" />
+            <AttentionRow label="Ready for curriculum review" count={stats.readyForReviewCount} tone="teal" href="/reviews" />
           </div>
         </Panel>
       </div>
@@ -94,7 +95,7 @@ export function DashboardView({ staffName }: { staffName: string }) {
         </Panel>
       </div>
       <Panel className="dashboard-callout">
-        <div className="callout-copy"><div className="overline">Attention queue</div><h2>{stats.attentionTotal} records need a next step.</h2><p>Review parent decisions and start the next screening.</p></div>
+        <div className="callout-copy"><div className="overline">Attention queue</div><h2>{stats.attentionTotal} records need a next step.</h2><p>Review parent decisions, curriculum readiness, and the next screening.</p></div>
         <Link href="/students" className="button button-primary">Open attention queue <Icon glyph="→" /></Link>
       </Panel>
     </div>

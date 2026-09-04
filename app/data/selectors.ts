@@ -2,9 +2,7 @@ import type {
   ActivityRecord,
   AssessmentSession,
   CurriculumDefinition,
-  CurriculumVersion,
   Enrolment,
-  LessonSession,
   ReportVersion,
   Review,
   Guardian,
@@ -12,17 +10,11 @@ import type {
   Student,
 } from "../lib/domain/types";
 import type { EduTrackDatabase } from "./storage";
+import { getEnrolmentProgress, getStudentProgress, type EnrolmentProgress } from "./progress";
 
 /** Read-model helpers: pure functions over the database snapshot. */
 
-export interface EnrolmentDetail {
-  enrolment: Enrolment;
-  curriculumDefinition: CurriculumDefinition | null;
-  curriculumVersion: CurriculumVersion;
-  lessons: LessonSession[];
-  reviews: Review[];
-  progressPercent: number;
-}
+export type EnrolmentDetail = EnrolmentProgress;
 
 export function findStudent(db: EduTrackDatabase, studentId: string): Student | null {
   return db.students.find((student) => student.id === studentId) ?? null;
@@ -42,9 +34,7 @@ export function staffName(db: EduTrackDatabase, staffId: string | null): string 
 }
 
 export function completedScreening(db: EduTrackDatabase, studentId: string): AssessmentSession | null {
-  return db.assessmentSessions
-    .filter((session) => session.studentId === studentId && session.kind === "screening" && session.status === "completed")
-    .sort((left, right) => (right.completedAt ?? right.updatedAt ?? "").localeCompare(left.completedAt ?? left.updatedAt ?? ""))[0] ?? null;
+  return getStudentProgress(db, studentId).screening?.session ?? null;
 }
 
 export function draftScreening(db: EduTrackDatabase, studentId: string): AssessmentSession | null {
@@ -61,27 +51,7 @@ export function enrolmentsForStudent(db: EduTrackDatabase, studentId: string): E
 }
 
 export function enrolmentDetail(db: EduTrackDatabase, enrolment: Enrolment): EnrolmentDetail {
-  const curriculumVersion = db.curriculumVersions.find(
-    (version) => version.id === enrolment.curriculumVersionId,
-  );
-  if (!curriculumVersion) {
-    throw new Error(`Curriculum version ${enrolment.curriculumVersionId} missing for enrolment ${enrolment.id}`);
-  }
-  const curriculumDefinition =
-    db.curriculumDefinitions.find((definition) => definition.id === curriculumVersion.definitionId) ?? null;
-  const lessons = db.lessonSessions
-    .filter((session) => session.enrolmentId === enrolment.id)
-    .sort((a, b) => a.lessonOrder - b.lessonOrder);
-  const reviews = db.reviews.filter((review) => review.enrolmentId === enrolment.id);
-  const completed = lessons.filter((lesson) => lesson.status === "completed").length;
-  return {
-    enrolment,
-    curriculumDefinition,
-    curriculumVersion,
-    lessons,
-    reviews,
-    progressPercent: lessons.length > 0 ? Math.round((completed / lessons.length) * 100) : 0,
-  };
+  return getEnrolmentProgress(db, enrolment);
 }
 
 export function curriculumDefinitions(db: EduTrackDatabase): CurriculumDefinition[] {
@@ -179,17 +149,8 @@ export function buildJourneyTimeline(db: EduTrackDatabase, studentId: string): A
   return entries;
 }
 
-/** In-progress first, then pending parent action, else most recent; null when none. */
 export function activeEnrolment(db: EduTrackDatabase, studentId: string): EnrolmentDetail | null {
-  const details = enrolmentsForStudent(db, studentId);
-  return (
-    details.find((detail) => detail.enrolment.status === "in_progress") ??
-    details.find((detail) =>
-      ["parent_accepted", "recommended"].includes(detail.enrolment.status),
-    ) ??
-    details[details.length - 1] ??
-    null
-  );
+  return getStudentProgress(db, studentId).currentEnrolment;
 }
 
 export function reportsForStudent(db: EduTrackDatabase, studentId: string): ReportVersion[] {
@@ -222,6 +183,7 @@ export interface DashboardStats {
   awaitingScreeningCount: number;
   awaitingParentDecisionCount: number;
   lessonsCompletedCount: number;
+  readyForReviewCount: number;
   dueReviews: Array<Review & { studentInitial: string }>;
   attentionTotal: number;
 }
@@ -241,6 +203,7 @@ export function getDashboardStats(db: EduTrackDatabase): DashboardStats {
       !decidedReportIds.has(report.id),
   ).length;
   const lessonsCompletedCount = db.lessonSessions.filter((session) => session.status === "completed").length;
+  const readyForReviewCount = db.students.filter((student) => getStudentProgress(db, student.id).currentEnrolment?.readyForReview ?? false).length;
   const dueReviews = db.reviews
     .filter((review) => review.status !== "completed")
     .map((review) => ({
@@ -252,8 +215,9 @@ export function getDashboardStats(db: EduTrackDatabase): DashboardStats {
     awaitingScreeningCount,
     awaitingParentDecisionCount,
     lessonsCompletedCount,
+    readyForReviewCount,
     dueReviews,
-    attentionTotal: awaitingScreeningCount + awaitingParentDecisionCount + recommendedEnrolmentIds.size,
+    attentionTotal: awaitingScreeningCount + awaitingParentDecisionCount + recommendedEnrolmentIds.size + readyForReviewCount,
   };
 }
 
@@ -292,34 +256,38 @@ export function activityDisplayDate(record: ActivityRecord): string {
 
 export function buildStudentRows(db: EduTrackDatabase): StudentRowModel[] {
   return db.students.map((student) => {
-    const detail = activeEnrolment(db, student.id);
-    const screening = completedScreening(db, student.id);
+    const progress = getStudentProgress(db, student.id);
+    const detail = progress.currentEnrolment;
+    const pending = progress.pendingEnrolments[0] ?? null;
+    const screening = progress.screening?.session ?? null;
     const lastActivity = studentActivities(db, student.id, 1)[0] ?? null;
-    const definition = detail?.curriculumDefinition ?? null;
+    const definition = detail?.curriculumDefinition ?? pending?.curriculumDefinition ?? null;
 
-    let stageLabel = "Awaiting screening";
+    let stageLabel = screening ? "No active curriculum" : "Awaiting screening";
     let stageTone: StudentRowModel["stageTone"] = "neutral";
     if (detail?.enrolment.status === "in_progress") {
-      const currentLesson = detail.lessons.find((lesson) => lesson.status === "current");
-      stageLabel = `Curriculum ${definition?.code ?? ""} · Lesson ${currentLesson?.lessonOrder ?? 1}`;
+      stageLabel = `Curriculum ${definition?.code ?? ""} · Lesson ${detail.currentLesson?.lessonOrder ?? 1}`;
       stageTone = "blue";
     } else if (detail?.enrolment.status === "parent_accepted") {
       stageLabel = "Parent accepted · ready to start";
       stageTone = "teal";
-    } else if (detail?.enrolment.status === "recommended") {
+    } else if (pending?.enrolment.status === "recommended") {
       stageLabel = "Awaiting parent decision";
       stageTone = "amber";
-    } else if (detail?.enrolment.status === "completed" && !screeningHasPendingWork(db, student.id)) {
+    } else if (pending?.enrolment.status === "parent_accepted") {
+      stageLabel = "Parent accepted · ready to start";
+      stageTone = "amber";
+    } else if (progress.journeyStage === "COMPLETED") {
       stageLabel = "Curriculum completed";
       stageTone = "teal";
     }
 
     const statusBucket: StudentRowModel["statusBucket"] =
-      stageTone === "neutral" || stageTone === "amber"
+      progress.journeyStage === "COMPLETED"
+        ? "Completed"
+        : stageTone === "neutral" || stageTone === "amber"
         ? "Awaiting action"
-        : detail?.enrolment.status === "completed"
-          ? "Completed"
-          : "Active";
+        : "Active";
 
     return {
       student,
@@ -327,11 +295,12 @@ export function buildStudentRows(db: EduTrackDatabase): StudentRowModel[] {
       ageLabel: formatAge(student.dateOfBirth),
       programmeLabel:
         detail?.curriculumDefinition?.name ??
+        pending?.curriculumDefinition?.name ??
         (screening ? "Recommendation ready" : "Not assigned"),
       programmeCode: definition?.code ?? null,
       stageLabel,
       stageTone,
-      progressPercent: detail?.progressPercent ?? 0,
+      progressPercent: detail?.lessonsProgress.percent ?? 0,
       latestActivitySummary: lastActivity
         ? lastActivity.summary
         : screening
@@ -340,10 +309,4 @@ export function buildStudentRows(db: EduTrackDatabase): StudentRowModel[] {
       statusBucket,
     };
   });
-}
-
-function screeningHasPendingWork(db: EduTrackDatabase, studentId: string): boolean {
-  return db.enrolments.some(
-    (enrolment) => enrolment.studentId === studentId && ["parent_accepted", "recommended"].includes(enrolment.status),
-  );
 }

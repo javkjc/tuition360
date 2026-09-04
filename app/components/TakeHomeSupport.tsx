@@ -139,9 +139,9 @@ export function StudentTakeHomePanel({ studentId }: { studentId: string }) {
   );
 }
 
-export function EnrolmentTakeHomePanel({ enrolmentId }: { enrolmentId: string }) {
+export function EnrolmentTakeHomePanel({ enrolmentId, studentId }: { enrolmentId: string; studentId?: string }) {
   const database = useEduTrackDatabase();
-  const assignments = database.takeHomeAssignments.filter((assignment) => assignment.enrolmentId === enrolmentId).sort((left, right) => right.assignedAt.localeCompare(left.assignedAt));
+  const assignments = database.takeHomeAssignments.filter((assignment) => assignment.enrolmentId === enrolmentId && (!studentId || assignment.studentId === studentId)).sort((left, right) => right.assignedAt.localeCompare(left.assignedAt));
   return (
     <Panel title="Take-home history" eyebrow={`${assignments.length} assignment${assignments.length === 1 ? "" : "s"}`}>
       {assignments.length === 0 ? <div className="empty-inline"><strong>No take-home work recorded</strong><p>Optional teacher-issued work for this curriculum will appear here.</p></div> : <div className="takehome-history">{assignments.map((assignment) => <TakeHomeHistoryRow key={assignment.id} assignment={assignment} />)}</div>}

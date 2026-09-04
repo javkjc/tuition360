@@ -691,6 +691,86 @@ export class D1EduTrackRepository {
     };
   }
 
+  async loadStudentProgressSnapshot(studentId: string): Promise<EduTrackDatabase> {
+    const [studentRows, enrolmentRows] = await Promise.all([
+      this.database
+        .prepare("SELECT id, payload FROM tuition360_students WHERE id = ? LIMIT 1")
+        .bind(studentId)
+        .all<StoredRow>(),
+      this.database
+        .prepare("SELECT id, payload FROM tuition360_enrolments WHERE student_id = ? ORDER BY json_extract(payload, '$.createdAt'), id")
+        .bind(studentId)
+        .all<StoredRow>(),
+    ]);
+    const enrolments = enrolmentRows.results.map(parseEnrolment);
+    return this.loadProgressSnapshot(studentId, studentRows.results, enrolments);
+  }
+
+  async loadEnrolmentProgressSnapshot(enrolmentId: string): Promise<EduTrackDatabase> {
+    const enrolmentRow = await this.database
+      .prepare("SELECT id, payload FROM tuition360_enrolments WHERE id = ? LIMIT 1")
+      .bind(enrolmentId)
+      .first<StoredRow>();
+    if (!enrolmentRow) return emptyDatabase();
+    const enrolment = parseEnrolment(enrolmentRow);
+    const studentRow = await this.database
+      .prepare("SELECT id, payload FROM tuition360_students WHERE id = ? LIMIT 1")
+      .bind(enrolment.studentId)
+      .first<StoredRow>();
+    return this.loadProgressSnapshot(enrolment.studentId, studentRow ? [studentRow] : [], [enrolment]);
+  }
+
+  private async loadProgressSnapshot(
+    studentId: string,
+    studentRows: readonly StoredRow[],
+    enrolments: readonly Enrolment[],
+  ): Promise<EduTrackDatabase> {
+    const enrolmentIds = enrolments.map((enrolment) => enrolment.id);
+    const curriculumVersionIds = enrolments.map((enrolment) => enrolment.curriculumVersionId);
+    const [versionRows, lessonRows, assignmentRows, screeningRows, reviewRows, activityRows] = await Promise.all([
+      this.rowsForValues("tuition360_curriculum_versions", "id", curriculumVersionIds),
+      this.rowsForValues("tuition360_lesson_sessions", "enrolment_id", enrolmentIds, "json_extract(payload, '$.lessonOrder'), id"),
+      this.rowsForValues("tuition360_take_home_assignments", "enrolment_id", enrolmentIds, "json_extract(payload, '$.assignedAt') DESC, id"),
+      this.rowsForValues("tuition360_assessment_sessions", "student_id", [studentId]),
+      this.rowsForValues("tuition360_reviews", "enrolment_id", enrolmentIds),
+      this.rowsForValues("tuition360_activity_records", "student_id", [studentId], "json_extract(payload, '$.occurredAt') DESC, id"),
+    ]);
+    const versions = versionRows.map(parseCurriculumVersion);
+    const definitionIds = versions.map((version) => version.definitionId);
+    const lessonTemplateRows = await this.rowsForValues("tuition360_lesson_templates", "curriculum_version_id", curriculumVersionIds, "json_extract(payload, '$.order'), id");
+    const definitionRows = await this.rowsForValues("tuition360_curriculum_definitions", "id", definitionIds);
+    const candidate = {
+      ...emptyDatabase(),
+      students: parseRows(studentRows, "students"),
+      curriculumDefinitions: parseRows(definitionRows, "curriculumDefinitions"),
+      curriculumVersions: versions,
+      lessonTemplates: lessonTemplateRows.map(parseLessonTemplate),
+      enrolments,
+      lessonSessions: lessonRows.map(parseLessonSession),
+      takeHomeAssignments: assignmentRows.map(parseTakeHomeAssignment),
+      assessmentSessions: parseRows(screeningRows, "assessmentSessions"),
+      reviews: parseRows(reviewRows, "reviews"),
+      activityRecords: parseRows(activityRows, "activityRecords"),
+    };
+    return isEduTrackDatabase(candidate) ? candidate : emptyDatabase();
+  }
+
+  private async rowsForValues(
+    table: string,
+    column: string,
+    values: readonly string[],
+    orderBy?: string,
+  ): Promise<readonly StoredRow[]> {
+    if (values.length === 0) return [];
+    const placeholders = values.map(() => "?").join(", ");
+    const ordering = orderBy ? ` ORDER BY ${orderBy}` : "";
+    const rows = await this.database
+      .prepare(`SELECT id, payload FROM ${table} WHERE ${column} IN (${placeholders})${ordering}`)
+      .bind(...values)
+      .all<StoredRow>();
+    return rows.results;
+  }
+
   async getTakeHomeAssignment(id: string): Promise<TakeHomeAssignment | null> {
     const row = await this.database
       .prepare("SELECT id, payload FROM tuition360_take_home_assignments WHERE id = ? LIMIT 1")

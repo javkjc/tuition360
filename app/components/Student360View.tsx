@@ -19,14 +19,16 @@ import {
   staffName,
   studentActivities,
 } from "../data/selectors";
+import { getStudentProgress } from "../data/progress";
 import { useEduTrackDatabase, useEduTrackService, useTuition360Permission } from "../hooks/edu-track";
 import { ContextualNavigation, PageHeader } from "./AppShell";
 import { NotFoundView } from "./not-found-view";
 import { Button, Icon, Panel, ProgressBar, ScoreBar, StatusPill } from "./ui";
 import { StudentOperations } from "./T1Management";
 import { StudentTakeHomePanel } from "./TakeHomeSupport";
+import { ProgressView } from "./ProgressView";
 
-type StudentTab = "Overview" | "Journey" | "Assessments" | "Curriculum" | "Reviews" | "Reports" | "Activity";
+type StudentTab = "Progress" | "Overview" | "Journey" | "Assessments" | "Curriculum" | "Reviews" | "Reports" | "Activity";
 
 function tierLabel(tier: PlacementTier | null): string {
   return tier ? tier.replace("tier_", "Tier ") : "—";
@@ -39,7 +41,7 @@ export function Student360View({ studentId }: { studentId: string }) {
   const canManageEnrolments = useTuition360Permission("enrolments.manage");
   const canManageLessons = useTuition360Permission("lessons.manage");
   const router = useRouter();
-  const [tab, setTab] = useState<StudentTab>("Overview");
+  const [tab, setTab] = useState<StudentTab>("Progress");
   const [lessonError, setLessonError] = useState<string | null>(null);
   const [startingDelivery, setStartingDelivery] = useState(false);
 
@@ -48,8 +50,11 @@ export function Student360View({ studentId }: { studentId: string }) {
     return <NotFoundView title="Student not found" description={`No student exists with id ${studentId}.`} backHref="/students" backLabel="Back to students" />;
   }
 
-  const detail = activeEnrolment(db, studentId);
-  const screening = completedScreening(db, studentId);
+  const progress = getStudentProgress(db, studentId);
+  const detail = progress.currentEnrolment;
+  const pendingEnrolment = progress.pendingEnrolments[0] ?? null;
+  const programme = detail ?? pendingEnrolment;
+  const screening = progress.screening?.session ?? null;
   const draft = draftScreening(db, studentId);
   const guardian = guardiansForStudent(db, studentId)[0] ?? null;
   const share = guardian
@@ -120,16 +125,17 @@ export function Student360View({ studentId }: { studentId: string }) {
       />
       {lessonError ? <p className="form-error" role="alert">{lessonError}</p> : null}
       <div className="student-summary-strip">
-        <SummaryItem label="Current programme" value={detail?.curriculumDefinition?.name ?? (screening ? "Recommendation ready" : "Not assigned")} detail={detail ? `${detail.curriculumDefinition?.code ?? ""} · v${detail.curriculumVersion.versionNumber}` : "—"} />
+        <SummaryItem label="Current programme" value={programme?.curriculumDefinition?.name ?? (screening ? "Recommendation ready" : "Not assigned")} detail={programme ? `${programme.curriculumDefinition?.code ?? ""} · v${programme.curriculumVersion.versionNumber} · ${detail ? "Current enrolment" : "Pending enrolment"}` : "—"} />
         <SummaryItem label="Assigned teacher" value={staffName(db, student.assignedTeacherId)} detail="Lead teacher" />
-        <SummaryItem label="Current status" value={<StatusPill tone={stageTone(detail)}>{stageLabelOf(detail, Boolean(screening), Boolean(draft))}</StatusPill>} detail={detail ? "Current enrolment" : student.status.replace("_", " ")} />
+        <SummaryItem label="Current status" value={<StatusPill tone={stageTone(detail, pendingEnrolment)}>{stageLabelOf(detail, pendingEnrolment, Boolean(screening), Boolean(draft))}</StatusPill>} detail={detail ? "Current enrolment" : pendingEnrolment ? "Pending enrolment" : student.status.replace("_", " ")} />
         <SummaryItem label="Guardian" value={guardian ? guardian.relationship : "None on file"} detail={guardian ? "Contact details protected" : "Add a guardian to share reports"} />
       </div>
       <div className="tab-bar" role="tablist" aria-label="Student 360 sections">
-        {(["Overview", "Journey", "Assessments", "Curriculum", "Reviews", "Reports", "Activity"] as StudentTab[]).map((item) => (
+        {(["Progress", "Overview", "Journey", "Assessments", "Curriculum", "Reviews", "Reports", "Activity"] as StudentTab[]).map((item) => (
           <button type="button" role="tab" aria-selected={tab === item} className={tab === item ? "is-active" : ""} key={item} onClick={() => setTab(item)}>{item}</button>
         ))}
       </div>
+      {tab === "Progress" ? <ProgressView studentId={studentId} /> : null}
       {tab === "Overview" ? <OverviewTab student={student} studentId={studentId} /> : null}
       {tab === "Journey" ? (
         <Panel title="Chronological journey" eyebrow="History">
@@ -145,10 +151,10 @@ export function Student360View({ studentId }: { studentId: string }) {
   );
 }
 
-function stageLabelOf(detail: ReturnType<typeof activeEnrolment>, screened: boolean, hasDraft: boolean): string {
+function stageLabelOf(detail: ReturnType<typeof activeEnrolment>, pending: ReturnType<typeof activeEnrolment>, screened: boolean, hasDraft: boolean): string {
   if (hasDraft && !screened) return "Screening in progress";
-  if (!screened) return "Awaiting screening";
-  switch (detail?.enrolment.status) {
+  if (!screened && !pending) return "Awaiting screening";
+  switch (detail?.enrolment.status ?? pending?.enrolment.status) {
     case "in_progress": return "In progress";
     case "completed": return "Curriculum completed";
     case "parent_accepted": return "Ready to start";
@@ -157,8 +163,8 @@ function stageLabelOf(detail: ReturnType<typeof activeEnrolment>, screened: bool
   }
 }
 
-function stageTone(detail: ReturnType<typeof activeEnrolment>): "teal" | "blue" | "amber" | "neutral" {
-  switch (detail?.enrolment.status) {
+function stageTone(detail: ReturnType<typeof activeEnrolment>, pending: ReturnType<typeof activeEnrolment>): "teal" | "blue" | "amber" | "neutral" {
+  switch (detail?.enrolment.status ?? pending?.enrolment.status) {
     case "in_progress": return "blue";
     case "completed": return "teal";
     case "recommended":
@@ -181,8 +187,9 @@ function SummaryItem({ label, value, detail }: { label: string; value: ReactNode
 
 function OverviewTab({ student, studentId }: { student: Student; studentId: string }) {
   const db = useEduTrackDatabase();
-  const detail = activeEnrolment(db, studentId);
-  const screening = completedScreening(db, studentId);
+  const progress = getStudentProgress(db, studentId);
+  const detail = progress.currentEnrolment;
+  const screening = progress.screening?.session ?? null;
 
   const latestReviewSession =
     db.assessmentSessions
@@ -198,8 +205,8 @@ function OverviewTab({ student, studentId }: { student: Student; studentId: stri
     return formatDelta(after - before);
   };
 
-  const nextLesson = detail?.lessons.find((lesson) => lesson.status === "current") ?? null;
-  const lessonsComplete = detail !== null && detail.lessons.length > 0 && detail.progressPercent === 100;
+  const nextLesson = detail?.currentLesson ?? null;
+  const lessonsComplete = detail?.readyForReview === true || detail?.journeyStage === "COMPLETED";
   const nextReview = detail?.reviews.find((review) => review.status !== "completed") ?? null;
   const reviewLink = latestReviewSession
     ? db.reviews.find((review) => review.sessionId === latestReviewSession.id)
@@ -234,8 +241,8 @@ function OverviewTab({ student, studentId }: { student: Student; studentId: stri
                 </StatusPill>
               </div>
               <div className="programme-progress">
-                <ProgressBar value={detail.progressPercent} label={`${detail.lessons.filter((lesson) => lesson.status === "completed").length} of ${detail.lessons.length} lessons`} />
-                <strong>{detail.progressPercent}%</strong>
+                <ProgressBar value={detail.lessonsProgress.percent} label={`${detail.lessonsProgress.completed} of ${detail.lessonsProgress.total} lessons completed — ${detail.lessonsProgress.percent}%`} />
+                <strong>{detail.lessonsProgress.percent}%</strong>
               </div>
               <div className="programme-meta">
                 <div><span>Started</span><strong>{detail.enrolment.startDate ?? "Not started"}</strong></div>
@@ -462,7 +469,7 @@ function CurriculumTab({ studentId, canStartDelivery }: { studentId: string; can
                   <strong>{detail.curriculumDefinition?.name}</strong>
                   <span>{detail.curriculumDefinition?.code} · v{detail.curriculumVersion.versionNumber}</span>
                   <small>
-                    {detail.lessons.filter((lesson) => lesson.status === "completed").length} of {detail.lessons.length} lessons
+                    {detail.lessonsProgress.completed} of {detail.lessonsProgress.total} lessons
                     {detail.enrolment.startDate ? ` · ${detail.enrolment.startDate}` : ""}
                     {detail.enrolment.completedAt ? ` – ${detail.enrolment.completedAt.slice(0, 10)}` : ""}
                   </small>

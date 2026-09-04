@@ -27,6 +27,7 @@ import { handleLessonRequest } from "./lesson-api";
 import { handleAssignmentRequest } from "./assignment-api";
 import { handleSessionPermissions } from "./session-api";
 import { handleParentReport } from "./parent-report";
+import { handleProgressRequest, type ProgressResource } from "./progress-api";
 import { authenticationFailure, createTuition360AuthModule } from "./integration/access-control/route-guard";
 import { TUITION360_RESOURCES, type Tuition360Resource } from "../app/data/api-contract";
 import { TUITION360_ACCESS_CONTROL } from "./integration/access-control/application-manifest";
@@ -34,6 +35,15 @@ import { TUITION360_ACCESS_CONTROL } from "./integration/access-control/applicat
 function resourceFromPath(pathname: string): Tuition360Resource | null {
   const segment = pathname.startsWith("/api/") ? pathname.slice(5) : "";
   return TUITION360_RESOURCES.find((resource) => resource === segment) ?? null;
+}
+
+function progressTarget(pathname: string): { readonly resource: ProgressResource; readonly recordId: string } | null {
+  const segments = pathname.split("/").filter(Boolean);
+  if (segments.length !== 4 || segments[0] !== "api" || segments[3] !== "progress" || !segments[2]) return null;
+  if (segments[1] === "students" || segments[1] === "enrolments") {
+    return { resource: segments[1] === "students" ? "student" : "enrolment", recordId: segments[2] };
+  }
+  return null;
 }
 
 function imageFormat(value: string): "image/jpeg" | "image/png" | "image/gif" | "image/webp" | "image/avif" | "rgb" | "rgba" {
@@ -88,6 +98,8 @@ async function handleAccessControlSync(request: Request, env: Env): Promise<Resp
 
 async function handleApi(request: Request, env: Env): Promise<Response | null> {
   const url = new URL(request.url);
+  const progress = progressTarget(url.pathname);
+  if (progress) return handleProgressRequest(request, env, progress.resource, progress.recordId);
   if (url.pathname === "/api/admin/access-control/sync") return handleAccessControlSync(request, env);
   if (url.pathname === "/api/session/permissions") return handleSessionPermissions(request, env);
   if (url.pathname === "/api/admin" || url.pathname.startsWith("/api/admin/")) {

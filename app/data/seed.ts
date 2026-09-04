@@ -38,6 +38,7 @@ import type { EduTrackDatabase } from "./storage";
  *  - A: profile created, awaiting screening.
  *  - K: screened 54/Tier C → FCP-A completed, final review 82/Tier A,
  *    completion report accepted → advanced programme accepted, ready to start.
+ *  - R: screened 65/Tier B → FDP-B lessons complete, curriculum review pending.
  */
 
 const SCHOOL_ID = "SCH-001";
@@ -165,6 +166,7 @@ export function buildSeedDatabase(): EduTrackDatabase {
     { id: "STU-0002", schoolId: SCHOOL_ID, initial: "M", name: "Mira Sol", dateOfBirth: "2019-11-22", schoolLevel: "Kindergarten 2", assignedTeacherId: TAN, status: "awaiting_action", notes: "", createdAt: "2026-08-19T08:00:00.000Z", updatedAt: "2026-08-19T12:05:00.000Z" },
     { id: "STU-0003", schoolId: SCHOOL_ID, initial: "A", name: "Ari Rowan", dateOfBirth: "2019-06-03", schoolLevel: "Primary 1", assignedTeacherId: TAN, status: "awaiting_action", notes: "Profile created; screening not started.", createdAt: "2026-08-20T09:12:00.000Z", updatedAt: "2026-08-20T09:12:00.000Z" },
     { id: "STU-0004", schoolId: SCHOOL_ID, initial: "K", name: "Kai Mercer", dateOfBirth: "2018-07-19", schoolLevel: "Primary 2", assignedTeacherId: LIM, status: "completed", notes: "", createdAt: "2026-04-20T10:00:00.000Z", updatedAt: "2026-08-16T11:00:00.000Z" },
+    { id: "STU-0005", schoolId: SCHOOL_ID, initial: "R", name: "Rhea Tan", dateOfBirth: "2019-02-11", schoolLevel: "Primary 1", assignedTeacherId: TAN, status: "active", notes: "Lessons complete; curriculum review pending.", createdAt: "2026-07-29T08:00:00.000Z", updatedAt: "2026-08-28T11:00:00.000Z" },
   ];
   const guardians: Guardian[] = [
     { id: "GRD-j", name: "Sera Arden", studentId: "STU-0001", relationship: "Mother", email: "sera.arden@example.invalid", phone: "+65 0000 0001", status: "active" },
@@ -240,9 +242,11 @@ export function buildSeedDatabase(): EduTrackDatabase {
   const enrolments: Enrolment[] = [
     { id: "ENR-j-1", studentId: "STU-0001", curriculumVersionId: "CV-fcp-a-v3", teacherId: TAN, startDate: "2026-05-04", expectedCompletionDate: "2026-07-24", completedAt: "2026-07-24", status: "completed", createdAt: "2026-05-01T09:00:00.000Z", updatedAt: "2026-07-24T09:00:00.000Z" },
     { id: "ENR-j-2", studentId: "STU-0001", curriculumVersionId: "CV-fdp-b-v2", teacherId: TAN, startDate: "2026-08-03", expectedCompletionDate: "2026-10-23", completedAt: null, status: "in_progress", createdAt: "2026-07-31T14:00:00.000Z", updatedAt: "2026-08-18T02:15:00.000Z" },
+    { id: "ENR-j-3", studentId: "STU-0001", curriculumVersionId: "CV-acp-c-v1", teacherId: TAN, startDate: null, expectedCompletionDate: null, completedAt: null, status: "recommended", createdAt: "2026-08-20T10:00:00.000Z", updatedAt: "2026-08-20T10:00:00.000Z", sourceScreeningId: null },
     { id: "ENR-m-1", studentId: "STU-0002", curriculumVersionId: "CV-fdp-b-v2", teacherId: TAN, startDate: null, expectedCompletionDate: null, completedAt: null, status: "recommended", createdAt: "2026-08-19T10:00:00.000Z", updatedAt: "2026-08-19T10:00:00.000Z", sourceScreeningId: "SES-m-screening" },
     { id: "ENR-k-1", studentId: "STU-0004", curriculumVersionId: "CV-fcp-a-v3", teacherId: LIM, startDate: "2026-05-06", expectedCompletionDate: "2026-07-29", completedAt: "2026-07-29", status: "completed", createdAt: "2026-05-02T09:00:00.000Z", updatedAt: "2026-07-29T09:00:00.000Z" },
     { id: "ENR-k-2", studentId: "STU-0004", curriculumVersionId: "CV-acp-c-v1", teacherId: LIM, startDate: null, expectedCompletionDate: null, completedAt: null, status: "parent_accepted", createdAt: "2026-08-16T11:00:00.000Z", updatedAt: "2026-08-16T11:00:00.000Z" },
+    { id: "ENR-r-1", studentId: "STU-0005", curriculumVersionId: "CV-fdp-b-v2", teacherId: TAN, startDate: "2026-08-01", expectedCompletionDate: "2026-10-23", completedAt: null, status: "in_progress", createdAt: "2026-07-29T09:00:00.000Z", updatedAt: "2026-08-28T11:00:00.000Z", sourceScreeningId: "SES-r-screening" },
   ];
 
   // -- assessment sessions --------------------------------------------------
@@ -289,6 +293,13 @@ export function buildSeedDatabase(): EduTrackDatabase {
       criterionResults: criterionResults([80, 84, 82, 82]), overallScore: overallOf([80, 84, 82, 82]),
       tierResult: tierOf(overallOf([80, 84, 82, 82])), completedAt: "2026-07-27T10:00:00.000Z",
     },
+    {
+      id: "SES-r-screening", studentId: "STU-0005", enrolmentId: null, kind: "screening",
+      assessmentVersionId: assessmentV1.id, rubricVersionId: rubricV1.id, teacherId: TAN,
+      status: "completed", observations: "Good foundation with clear readiness for structured development work.",
+      criterionResults: criterionResults([64, 66, 63, 67]), overallScore: overallOf([64, 66, 63, 67]),
+      tierResult: tierOf(overallOf([64, 66, 63, 67])), completedAt: "2026-07-29T09:30:00.000Z", recommendationCurriculumVersionId: "CV-fdp-b-v2",
+    },
   ];
 
   // -- lesson sessions ------------------------------------------------------
@@ -297,6 +308,7 @@ export function buildSeedDatabase(): EduTrackDatabase {
     ...buildLessonSessions("ENR-j-2", "STU-0001", "CV-fdp-b-v2", 12, { completedCount: 6, currentOrder: 7 }),
     ...buildLessonSessions("ENR-k-1", "STU-0004", "CV-fcp-a-v3", 12, { completedCount: 12, currentOrder: null }),
     ...buildLessonSessions("ENR-k-2", "STU-0004", "CV-acp-c-v1", 16, { completedCount: 0, currentOrder: 1 }),
+    ...buildLessonSessions("ENR-r-1", "STU-0005", "CV-fdp-b-v2", 12, { completedCount: 12, currentOrder: null }),
   ];
 
   // -- reviews ----------------------------------------------------------------
@@ -305,6 +317,7 @@ export function buildSeedDatabase(): EduTrackDatabase {
     { id: "REV-j-e1-final", enrolmentId: "ENR-j-1", studentId: "STU-0001", kind: "final_review", status: "completed", sessionId: "SES-j-e1-final", dueAfterLessonOrder: 12 },
     { id: "REV-j-e2-mid", enrolmentId: "ENR-j-2", studentId: "STU-0001", kind: "mid_review", status: "due", sessionId: null, dueAfterLessonOrder: 6 },
     { id: "REV-k-e1-final", enrolmentId: "ENR-k-1", studentId: "STU-0004", kind: "final_review", status: "completed", sessionId: "SES-k-e1-final", dueAfterLessonOrder: 12 },
+    { id: "REV-r-e1-final", enrolmentId: "ENR-r-1", studentId: "STU-0005", kind: "final_review", status: "due", sessionId: null, dueAfterLessonOrder: 12 },
   ];
 
   // -- reports (immutable frozen snapshots) ------------------------------------

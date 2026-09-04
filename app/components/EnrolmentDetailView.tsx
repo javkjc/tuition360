@@ -41,8 +41,8 @@ export function EnrolmentDetailView({ studentId, enrolmentId }: { studentId: str
   const detail = enrolmentDetail(db, enrolment);
   const statusTone =
     STATUS_TONES[detail.enrolment.status as keyof typeof STATUS_TONES] ?? "neutral";
-  const completedLessons = detail.lessons.filter((lesson) => lesson.status === "completed");
-  const currentLesson = detail.lessons.find((lesson) => lesson.status === "current") ?? null;
+  const isHistorical = detail.enrolment.status === "completed" || detail.enrolment.status === "cancelled";
+  const currentLesson = detail.currentLesson;
   const startDelivery = async () => {
     if (startingDelivery) return;
     setLessonError(null);
@@ -85,7 +85,7 @@ export function EnrolmentDetailView({ studentId, enrolmentId }: { studentId: str
         <div className="summary-item">
           <span>Progress</span>
           <strong>{detail.progressPercent}%</strong>
-          <small>{completedLessons.length} of {detail.lessons.length} lessons completed{detail.enrolment.status === "in_progress" && detail.lessons.length > 0 && completedLessons.length === detail.lessons.length ? " · curriculum review pending" : ""}</small>
+          <small>{detail.lessonsProgress.completed} of {detail.lessonsProgress.total} lessons completed{detail.readyForReview ? " · curriculum review pending" : ""}</small>
         </div>
         <div className="summary-item">
           <span>Start date</span>
@@ -100,14 +100,21 @@ export function EnrolmentDetailView({ studentId, enrolmentId }: { studentId: str
           </div>
         ) : null}
       </div>
-      <Panel title="Operational details" eyebrow="Manage enrolment">
-        <EnrolmentStatusEditor enrolmentId={detail.enrolment.id} initialStatus={detail.enrolment.status} startDate={detail.enrolment.startDate} expectedCompletionDate={detail.enrolment.expectedCompletionDate} />
-      </Panel>
-      <Panel title="Lessons" eyebrow={`${detail.lessons.length} sessions`} action={canManageEnrolments && canManageLessons && detail.enrolment.status === "parent_accepted" ? <Button variant="primary" size="compact" onClick={startDelivery} disabled={startingDelivery}>Start delivery <Icon glyph="→" /></Button> : detail.enrolment.status === "in_progress" && currentLesson ? <Link href={`/students/${studentId}/enrolments/${enrolmentId}/lessons/${currentLesson.id}`} className="button button-ghost button-compact">Continue lesson <Icon glyph="→" /></Link> : undefined}>
+      {isHistorical ? (
+        <Panel title="Historical record" eyebrow="Read-only progress">
+          <div className="empty-inline"><StatusPill tone={statusTone}>{detail.enrolment.status.replace("_", " ")}</StatusPill><strong>Historical outcome preserved</strong><p>This view uses the enrolment&apos;s pinned curriculum version and its own lesson, assignment, and review records.</p></div>
+        </Panel>
+      ) : (
+        <Panel title="Operational details" eyebrow="Manage enrolment">
+          <EnrolmentStatusEditor enrolmentId={detail.enrolment.id} initialStatus={detail.enrolment.status} startDate={detail.enrolment.startDate} expectedCompletionDate={detail.enrolment.expectedCompletionDate} />
+        </Panel>
+      )}
+      <Panel title="Lessons" eyebrow={`${detail.lessonsProgress.total} lessons`} action={canManageEnrolments && canManageLessons && detail.enrolment.status === "parent_accepted" ? <Button variant="primary" size="compact" onClick={startDelivery} disabled={startingDelivery}>Start delivery <Icon glyph="→" /></Button> : detail.enrolment.status === "in_progress" && currentLesson ? <Link href={`/students/${studentId}/enrolments/${enrolmentId}/lessons/${currentLesson.id}`} className="button button-ghost button-compact">Continue lesson <Icon glyph="→" /></Link> : undefined}>
         <ProgressBar
-          value={detail.progressPercent}
-          label={`${completedLessons.length} of ${detail.lessons.length} lessons`}
+          value={detail.lessonsProgress.percent}
+          label={`${detail.lessonsProgress.completed} of ${detail.lessonsProgress.total} lessons completed — ${detail.lessonsProgress.percent}%`}
         />
+        {detail.readyForReview ? <div className="progress-callout" role="status"><div><strong>Ready for Curriculum Review</strong><span>All lesson sessions are complete. Enrolment remains in progress until Curriculum Review.</span></div></div> : null}
         <div className="curriculum-history">
           {detail.lessons.map((lesson) => (
             <Link
@@ -134,18 +141,16 @@ export function EnrolmentDetailView({ studentId, enrolmentId }: { studentId: str
             </Link>
           ))}
           {detail.lessons.length === 0 ? (
-            <p className="table-secondary">No lesson sessions recorded yet.</p>
+            <p className="table-secondary">No lesson sessions recorded yet{detail.lessonsProgress.total > 0 ? ` for ${detail.lessonsProgress.total} planned lessons` : ""}.</p>
           ) : null}
         </div>
         {lessonError ? <p className="form-error" role="alert">{lessonError}</p> : null}
       </Panel>
-      <EnrolmentTakeHomePanel enrolmentId={enrolmentId} />
+      <EnrolmentTakeHomePanel enrolmentId={enrolmentId} studentId={studentId} />
       <Panel title="Reviews" eyebrow="Review points">
         <div className="review-summary-grid">
           {detail.reviews.map((review) => {
-            const session = review.sessionId
-              ? db.assessmentSessions.find((item) => item.id === review.sessionId)
-              : null;
+            const session = detail.reviewProgress.find((item) => item.review.id === review.id)?.session ?? null;
             return (
               <Link
                 key={review.id}
