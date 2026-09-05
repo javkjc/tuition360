@@ -19,7 +19,7 @@ import {
   staffName,
   studentActivities,
 } from "../data/selectors";
-import { getStudentProgress } from "../data/progress";
+import { enrolmentStatusLabel, enrolmentStatusTone, getStudentProgress, isCurrentEnrolmentStatus } from "../data/progress";
 import { useEduTrackDatabase, useEduTrackService, useTuition360Permission } from "../hooks/edu-track";
 import { ContextualNavigation, PageHeader } from "./AppShell";
 import { NotFoundView } from "./not-found-view";
@@ -152,25 +152,16 @@ export function Student360View({ studentId }: { studentId: string }) {
 }
 
 function stageLabelOf(detail: ReturnType<typeof activeEnrolment>, pending: ReturnType<typeof activeEnrolment>, screened: boolean, hasDraft: boolean): string {
+  const status = detail?.enrolment.status ?? pending?.enrolment.status;
+  if (status) return enrolmentStatusLabel(status);
   if (hasDraft && !screened) return "Screening in progress";
   if (!screened && !pending) return "Awaiting screening";
-  switch (detail?.enrolment.status ?? pending?.enrolment.status) {
-    case "in_progress": return "In progress";
-    case "completed": return "Curriculum completed";
-    case "parent_accepted": return "Ready to start";
-    case "recommended": return "Awaiting parent decision";
-    default: return "Active journey";
-  }
+  return "Active journey";
 }
 
 function stageTone(detail: ReturnType<typeof activeEnrolment>, pending: ReturnType<typeof activeEnrolment>): "teal" | "blue" | "amber" | "neutral" {
-  switch (detail?.enrolment.status ?? pending?.enrolment.status) {
-    case "in_progress": return "blue";
-    case "completed": return "teal";
-    case "recommended":
-    case "parent_accepted": return "amber";
-    default: return "neutral";
-  }
+  const status = detail?.enrolment.status ?? pending?.enrolment.status;
+  return status ? enrolmentStatusTone(status) : "neutral";
 }
 
 function continueLessonHref(db: ReturnType<typeof useEduTrackDatabase>, studentId: string): string | null {
@@ -464,8 +455,8 @@ function CurriculumTab({ studentId, canStartDelivery }: { studentId: string; can
           {details.map((detail) => {
             const status = detail.enrolment.status;
             return (
-              <div className={`history-card ${status === "in_progress" ? "is-current" : ""}`} key={detail.enrolment.id}>
-                <div className="history-index">{status === "completed" ? "✓" : status === "in_progress" ? "●" : "○"}</div>
+              <div className={`history-card ${isCurrentEnrolmentStatus(status) ? "is-current" : ""}`} key={detail.enrolment.id}>
+                <div className="history-index">{status === "completed" ? "✓" : isCurrentEnrolmentStatus(status) ? "●" : "○"}</div>
                 <div>
                   <strong>{detail.curriculumDefinition?.name}</strong>
                   <span>{detail.curriculumDefinition?.code} · v{detail.curriculumVersion.versionNumber}</span>
@@ -485,8 +476,8 @@ function CurriculumTab({ studentId, canStartDelivery }: { studentId: string; can
                     Start delivery
                   </Button>
                 ) : (
-                  <StatusPill tone={status === "completed" ? "teal" : status === "in_progress" ? "blue" : "amber"}>
-                    {status.replace("_", " ")}
+                  <StatusPill tone={enrolmentStatusTone(status)}>
+                    {enrolmentStatusLabel(status)}
                   </StatusPill>
                 )}
               </div>

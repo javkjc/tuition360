@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import type { ActivityRecord, EnrolmentStatus, PlacementTier } from "../lib/domain/types";
+import type { ActivityRecord, PlacementTier } from "../lib/domain/types";
 import { activityDisplayDate } from "../data/selectors";
-import { getStudentProgress, type EnrolmentProgress, type ProgressJourneyStep, type ProgressStepStatus } from "../data/progress";
+import { enrolmentStatusLabel, enrolmentStatusTone, getStudentProgress, type EnrolmentProgress, type ProgressJourneyStep, type ProgressStepStatus } from "../data/progress";
 import { useEduTrackDatabase } from "../hooks/edu-track";
 import { Icon, Panel, ProgressBar, StatusPill } from "./ui";
 
@@ -13,17 +13,6 @@ function tierLabel(tier: PlacementTier | null): string {
 
 function stepTone(status: ProgressStepStatus): "teal" | "blue" | "neutral" {
   return status === "completed" ? "teal" : status === "current" ? "blue" : "neutral";
-}
-
-function enrolmentTone(status: EnrolmentStatus): "teal" | "blue" | "amber" | "neutral" {
-  switch (status) {
-    case "completed": return "teal";
-    case "in_progress":
-    case "enrolled": return "blue";
-    case "recommended":
-    case "parent_accepted": return "amber";
-    case "cancelled": return "neutral";
-  }
 }
 
 function reviewSummary(detail: EnrolmentProgress): string {
@@ -83,21 +72,21 @@ function HistoricalEnrolment({ studentId, detail }: { studentId: string; detail:
         <strong>{curriculumName}</strong>
         <span>{detail.curriculumDefinition?.code ?? "Pinned curriculum"} · v{detail.curriculumVersion.versionNumber} · {detail.lessonsProgress.completed} of {detail.lessonsProgress.total} lessons</span>
       </div>
-      <StatusPill tone={enrolmentTone(detail.enrolment.status)}>{detail.enrolment.status.replace("_", " ")}</StatusPill>
+      <StatusPill tone={enrolmentStatusTone(detail.enrolment.status)}>{enrolmentStatusLabel(detail.enrolment.status)}</StatusPill>
     </Link>
   );
 }
 
 function PendingEnrolment({ studentId, detail }: { studentId: string; detail: EnrolmentProgress }) {
   const curriculumName = detail.curriculumDefinition?.name ?? detail.curriculumVersion.id;
-  const label = detail.enrolment.status === "recommended" ? "Awaiting parent decision" : detail.enrolment.status.replaceAll("_", " ");
+  const label = enrolmentStatusLabel(detail.enrolment.status);
   return (
     <Link href={`/students/${studentId}/enrolments/${detail.enrolment.id}`} className="progress-history-row">
       <div>
         <strong>{curriculumName}</strong>
         <span>{detail.curriculumDefinition?.code ?? "Pinned curriculum"} · v{detail.curriculumVersion.versionNumber} · {label}</span>
       </div>
-      <StatusPill tone={enrolmentTone(detail.enrolment.status)}>{label}</StatusPill>
+              <StatusPill tone={enrolmentStatusTone(detail.enrolment.status)}>{label}</StatusPill>
     </Link>
   );
 }
@@ -120,7 +109,7 @@ export function ProgressView({ studentId }: { studentId: string }) {
         >
           {!current ? (
             <div className="empty-inline">
-              <StatusPill tone={primaryPending ? enrolmentTone(primaryPending.enrolment.status) : progress.screening ? "amber" : "neutral"}>{primaryPending ? "Pending enrolment" : progress.screening ? "No active enrolment" : "Screening needed"}</StatusPill>
+              <StatusPill tone={primaryPending ? enrolmentStatusTone(primaryPending.enrolment.status) : progress.screening ? "amber" : "neutral"}>{primaryPending ? enrolmentStatusLabel(primaryPending.enrolment.status) : progress.screening ? "No active enrolment" : "Screening needed"}</StatusPill>
               <strong>{primaryPending ? primaryPending.enrolment.status === "recommended" ? "Awaiting parent decision" : "Ready to start" : progress.screening ? "Awaiting curriculum enrolment" : "No screening baseline"}</strong>
               <p>{primaryPending ? "This curriculum is active in the journey but is not the primary operational enrolment." : progress.screening ? "The completed screening remains the baseline while a curriculum enrolment is arranged." : "Complete a screening before curriculum progress can be tracked."}</p>
             </div>
@@ -130,9 +119,9 @@ export function ProgressView({ studentId }: { studentId: string }) {
                 <div>
                   <span className="overline">{current.curriculumDefinition?.code ?? "Pinned curriculum"}</span>
                   <h3>{current.curriculumDefinition?.name ?? current.curriculumVersion.id}</h3>
-                  <span>Version {current.curriculumVersion.versionNumber} · {current.enrolment.status.replace("_", " ")}</span>
+                <span>Version {current.curriculumVersion.versionNumber} · {enrolmentStatusLabel(current.enrolment.status)}</span>
                 </div>
-                <StatusPill tone={enrolmentTone(current.enrolment.status)}>{current.enrolment.status.replace("_", " ")}</StatusPill>
+                <StatusPill tone={enrolmentStatusTone(current.enrolment.status)}>{enrolmentStatusLabel(current.enrolment.status)}</StatusPill>
               </div>
               <div className="progress-summary-grid">
                 <div className="progress-summary-stat"><span>Lessons</span><strong>{current.lessonsProgress.completed} / {current.lessonsProgress.total}</strong><small>{current.lessonsProgress.percent}% completed</small></div>

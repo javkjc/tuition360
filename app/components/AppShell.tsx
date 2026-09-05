@@ -105,6 +105,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const drawerRef = useRef<HTMLElement>(null);
   const mainShellRef = useRef<HTMLElement>(null);
+  const breadcrumbRef = useRef<HTMLElement>(null);
 
   const closeNavigation = () => {
     setIsNavigationOpen(false);
@@ -144,6 +145,14 @@ export function AppShell({ children }: { children: ReactNode }) {
       mainShell?.removeAttribute("inert");
     };
   }, [isNavigationOpen]);
+
+  useEffect(() => {
+    const breadcrumb = breadcrumbRef.current;
+    const current = breadcrumb?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!breadcrumb || !current || breadcrumb.scrollWidth <= breadcrumb.clientWidth) return;
+    const currentStart = current.getBoundingClientRect().left - breadcrumb.getBoundingClientRect().left + breadcrumb.scrollLeft;
+    breadcrumb.scrollLeft = Math.max(0, currentStart);
+  }, [pathname]);
 
   const navigateFromNavigation = () => {
     setIsNavigationOpen(false);
@@ -221,7 +230,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               <Icon glyph="☰" />
             </button>
             <div className="mobile-brand"><div className="brand-mark">T3</div><strong>Tuition360</strong></div>
-            <nav className="breadcrumb" aria-label="Breadcrumb">
+            <nav ref={breadcrumbRef} className="breadcrumb" aria-label="Breadcrumb">
               <ol>
                 {globalBreadcrumbs.map((item, index) => {
                   const isCurrent = index === globalBreadcrumbs.length - 1;

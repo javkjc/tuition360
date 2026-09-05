@@ -101,13 +101,13 @@ export class ProgressIntegrityError extends Error {
   }
 }
 
-function isCurrentEnrolmentStatus(status: Enrolment["status"]): boolean {
+export function isCurrentEnrolmentStatus(status: Enrolment["status"]): boolean {
   return status === "parent_accepted"
     || status === "enrolled"
     || status === "in_progress";
 }
 
-function isHistoricalEnrolmentStatus(status: Enrolment["status"]): boolean {
+export function isHistoricalEnrolmentStatus(status: Enrolment["status"]): boolean {
   return status === "completed" || status === "cancelled";
 }
 
@@ -119,6 +119,28 @@ function currentStatusRank(status: Enrolment["status"]): number {
     case "recommended": return 1;
     case "completed":
     case "cancelled": return 0;
+  }
+}
+
+export function enrolmentStatusLabel(status: Enrolment["status"]): string {
+  switch (status) {
+    case "recommended": return "Awaiting parent decision";
+    case "parent_accepted": return "Ready to start";
+    case "enrolled": return "Enrolled · ready to start";
+    case "in_progress": return "In progress";
+    case "completed": return "Curriculum completed";
+    case "cancelled": return "Cancelled";
+  }
+}
+
+export function enrolmentStatusTone(status: Enrolment["status"]): "teal" | "blue" | "amber" | "neutral" {
+  switch (status) {
+    case "completed": return "teal";
+    case "enrolled":
+    case "in_progress": return "blue";
+    case "recommended":
+    case "parent_accepted": return "amber";
+    case "cancelled": return "neutral";
   }
 }
 
@@ -301,7 +323,7 @@ function journeySteps(
       key: "enrolment",
       label: "Curriculum Enrolment",
       status: enrolmentStatus,
-      detail: enrolment.status === "completed" ? "Completed" : enrolment.status.replaceAll("_", " "),
+      detail: enrolmentStatusLabel(enrolment.status),
     },
     {
       key: "lesson-delivery",

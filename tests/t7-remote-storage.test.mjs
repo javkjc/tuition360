@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { RemoteStorageAdapter } from "../app/data/remote-storage.ts";
+import { extractTuition360Resource } from "../app/data/api-contract.ts";
 import { EduTrackRepository } from "../app/data/repository.ts";
 import { buildSeedDatabase } from "../app/data/seed.ts";
 import { MemoryStorageAdapter } from "../app/data/storage.ts";
@@ -50,6 +51,31 @@ test("demo and production adapters share next-curriculum eligibility, version pi
     const repeated = await service.createNextEnrolment("ENR-j-1", "REV-j-e1-final", { curriculumId: "CUR-acp-c", curriculumVersionId: "CV-acp-c-v1" });
     assert.equal(repeated.id, next.id);
     assert.deepEqual(calls, ["/api/enrolments/ENR-j-1/next"]);
+  } finally {
+    globalThis.Request = nativeRequest;
+    globalThis.fetch = nativeFetch;
+  }
+});
+
+test("remote full-resource parsing rejects unknown activity types", async () => {
+  const nativeRequest = globalThis.Request;
+  const nativeFetch = globalThis.fetch;
+  const seed = buildSeedDatabase();
+  const invalidActivity = { ...seed.activityRecords[0], type: "unknown_activity" };
+  globalThis.Request = class RelativeRequest extends nativeRequest {
+    constructor(input, init) { super(typeof input === "string" && input.startsWith("/") ? `https://tuition.example.invalid${input}` : input, init); }
+  };
+  globalThis.fetch = async (input) => {
+    const request = input instanceof globalThis.Request ? input : new globalThis.Request(input);
+    const resource = new URL(request.url).pathname.split("/").at(-1);
+    const envelope = extractTuition360Resource(seed, resource);
+    const payload = resource === "dashboard" ? { activityRecords: [invalidActivity] } : envelope.payload;
+    return Response.json({ resource, revision: 1, payload });
+  };
+  try {
+    const remote = new RemoteStorageAdapter(new MemoryStorageAdapter(seed));
+    assert.equal(await remote.hydrate(), false);
+    assert.equal(remote.getLastError()?.message, "Invalid dashboard resource response");
   } finally {
     globalThis.Request = nativeRequest;
     globalThis.fetch = nativeFetch;

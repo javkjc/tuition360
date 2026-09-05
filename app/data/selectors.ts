@@ -10,7 +10,7 @@ import type {
   Student,
 } from "../lib/domain/types";
 import type { EduTrackDatabase } from "./storage";
-import { getEnrolmentProgress, getStudentProgress, type EnrolmentProgress } from "./progress";
+import { enrolmentStatusLabel, getEnrolmentProgress, getStudentProgress, isCurrentEnrolmentStatus, type EnrolmentProgress } from "./progress";
 
 /** Read-model helpers: pure functions over the database snapshot. */
 
@@ -109,20 +109,16 @@ export function buildJourneyTimeline(db: EduTrackDatabase, studentId: string): A
     } else {
       const currentLesson = detail.lessons.find((lesson) => lesson.status === "current");
       const statusDetail =
-        status === "in_progress"
-          ? currentLesson
-            ? `Lesson ${currentLesson.lessonOrder} of ${detail.lessons.length}`
-            : `${detail.progressPercent}% complete`
-          : status === "parent_accepted"
-            ? "Parent accepted · ready to start"
-            : status === "recommended"
-              ? "Awaiting parent decision"
-              : status;
+          status === "in_progress"
+            ? currentLesson
+              ? `Lesson ${currentLesson.lessonOrder} of ${detail.lessons.length}`
+              : `${detail.progressPercent}% complete`
+          : enrolmentStatusLabel(status);
       entries.push({
         key: detail.enrolment.id,
         label: `${name} (v${detail.curriculumVersion.versionNumber})`,
         detail: statusDetail,
-        status: status === "in_progress" ? "current" : "upcoming",
+        status: isCurrentEnrolmentStatus(status) ? "current" : "upcoming",
       });
     }
     for (const review of detail.reviews) {
@@ -268,9 +264,9 @@ export function buildStudentRows(db: EduTrackDatabase): StudentRowModel[] {
     if (detail?.enrolment.status === "in_progress") {
       stageLabel = `Curriculum ${definition?.code ?? ""} · Lesson ${detail.currentLesson?.lessonOrder ?? 1}`;
       stageTone = "blue";
-    } else if (detail?.enrolment.status === "parent_accepted") {
-      stageLabel = "Parent accepted · ready to start";
-      stageTone = "teal";
+    } else if (detail && isCurrentEnrolmentStatus(detail.enrolment.status)) {
+      stageLabel = enrolmentStatusLabel(detail.enrolment.status);
+      stageTone = "blue";
     } else if (pending?.enrolment.status === "recommended") {
       stageLabel = "Awaiting parent decision";
       stageTone = "amber";

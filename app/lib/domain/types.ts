@@ -411,38 +411,47 @@ export interface ParentDecision {
 // Activity records
 // ---------------------------------------------------------------------------
 
-export type ActivityType =
-  | "student_created"
-  | "student_updated"
-  | "guardian_added"
-  | "guardian_updated"
-  | "student_guardian_linked"
-  | "student_guardian_unlinked"
-  | "screening_started"
-  | "screening_updated"
-  | "screening_completed"
-  | "report_published"
-  | "report_shared"
-  | "parent_viewed"
-  | "parent_decision"
-  | "screening_decision"
-  | "curriculum_recommended"
-  | "enrolment_created"
-  | "enrolment_updated"
-  | "lesson_updated"
-  | "lesson_completed"
-  | "take_home_issued"
-  | "take_home_created"
-  | "take_home_updated"
-  | "take_home_completed"
-  | "review_completed"
-  | "review_created"
-  | "review_updated"
-  | "review_started"
-  | "report_finalized"
-  | "curriculum_completed"
-  | "next_curriculum_recommended"
-  | "next_curriculum_enrolment_created";
+export const ACTIVITY_TYPES = [
+  "student_created",
+  "student_updated",
+  "guardian_added",
+  "guardian_updated",
+  "student_guardian_linked",
+  "student_guardian_unlinked",
+  "screening_started",
+  "screening_updated",
+  "screening_completed",
+  "report_published",
+  "report_shared",
+  "parent_viewed",
+  "parent_decision",
+  "screening_decision",
+  "curriculum_recommended",
+  "enrolment_created",
+  "enrolment_updated",
+  "lesson_updated",
+  "lesson_completed",
+  "take_home_issued",
+  "take_home_created",
+  "take_home_updated",
+  "take_home_completed",
+  "review_completed",
+  "review_created",
+  "review_updated",
+  "review_started",
+  "report_finalized",
+  "curriculum_completed",
+  "next_curriculum_recommended",
+  "next_curriculum_enrolment_created",
+] as const;
+
+export type ActivityType = (typeof ACTIVITY_TYPES)[number];
+
+const ACTIVITY_TYPE_SET: ReadonlySet<string> = new Set(ACTIVITY_TYPES);
+
+export function isActivityType(value: unknown): value is ActivityType {
+  return typeof value === "string" && ACTIVITY_TYPE_SET.has(value);
+}
 
 /** Structured event — the primary data; display strings are derived. */
 export interface ActivityRecord {

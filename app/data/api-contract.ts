@@ -1,3 +1,4 @@
+import { isActivityType } from "../lib/domain/types";
 import type {
   AssessmentDefinition,
   AssessmentSession,
@@ -155,6 +156,19 @@ function asDatabaseCandidate(value: unknown): EduTrackDatabase | null {
   return isEduTrackDatabase(candidate) ? candidate : null;
 }
 
+export function isActivityRecord(value: unknown): value is ActivityRecord {
+  if (!isRecord(value)) return false;
+  return typeof value.id === "string"
+    && isActivityType(value.type)
+    && (value.studentId === null || typeof value.studentId === "string")
+    && (value.entityType === null || typeof value.entityType === "string")
+    && (value.entityId === null || typeof value.entityId === "string")
+    && (value.actorStaffId === null || typeof value.actorStaffId === "string")
+    && typeof value.occurredAt === "string"
+    && typeof value.summary === "string"
+    && (value.tone === "teal" || value.tone === "blue" || value.tone === "amber");
+}
+
 function requiredCollections(resource: Tuition360Resource): readonly DatabaseCollection[] {
   switch (resource) {
     case "dashboard": return ["activityRecords"];
@@ -258,7 +272,10 @@ export function parseTuition360ResourcePayload(
   resource: Tuition360Resource,
   value: unknown,
 ): Tuition360ResourceEnvelope | null {
-  if (!isRecord(value) || !requiredCollections(resource).every((key) => Array.isArray(value[key]))) return null;
+  if (!isRecord(value)
+    || !Array.isArray(value.activityRecords)
+    || !value.activityRecords.every(isActivityRecord)
+    || !requiredCollections(resource).every((key) => Array.isArray(value[key]))) return null;
   const database = asDatabaseCandidate(value);
   if (!database) return null;
   return extractTuition360Resource(database, resource);

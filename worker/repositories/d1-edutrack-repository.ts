@@ -6,17 +6,18 @@ import {
   type Tuition360ResourceResponse,
 } from "../../app/data/api-contract";
 import { emptyDatabase, isEduTrackDatabase, type EduTrackDatabase } from "../../app/data/storage";
-import type {
-  ActivityRecord,
-  ActivityType,
-  AssessmentSession,
-  CurriculumVersion,
-  Enrolment,
-  LessonSession,
-  LessonTemplate,
-  ReportVersion,
-  Review,
-  TakeHomeAssignment,
+import {
+  isActivityType,
+  type ActivityRecord,
+  type ActivityType,
+  type AssessmentSession,
+  type CurriculumVersion,
+  type Enrolment,
+  type LessonSession,
+  type LessonTemplate,
+  type ReportVersion,
+  type Review,
+  type TakeHomeAssignment,
 } from "../../app/lib/domain/types";
 import { lessonSessionTransitionError } from "../../app/lib/domain/lesson-validation";
 import { takeHomeAssignmentTransitionError, takeHomeSourceReferenceError } from "../../app/lib/domain/take-home-validation";
@@ -475,21 +476,11 @@ function parseLessonTemplate(row: StoredRow): LessonTemplate {
   };
 }
 
-const ACTIVITY_TYPES: readonly ActivityType[] = [
-  "student_created", "student_updated", "guardian_added", "guardian_updated",
-  "student_guardian_linked", "student_guardian_unlinked", "screening_started",
-  "screening_updated", "screening_completed", "report_published", "report_shared",
-  "parent_viewed", "parent_decision", "screening_decision", "curriculum_recommended",
-  "enrolment_created", "enrolment_updated", "lesson_completed", "take_home_issued",
-  "take_home_created", "take_home_updated", "take_home_completed",
-  "review_completed", "curriculum_completed", "next_curriculum_recommended", "lesson_updated",
-];
-
 function parseActivityRecord(row: StoredRow): ActivityRecord {
   const value = parseRows([row], "activityRecords")[0];
   if (!isRecord(value)
     || typeof value.id !== "string"
-    || !ACTIVITY_TYPES.includes(value.type as ActivityType)
+    || !isActivityType(value.type)
     || !isOptionalString(value.studentId)
     || !isOptionalString(value.entityType)
     || !isOptionalString(value.entityId)

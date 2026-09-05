@@ -3,21 +3,13 @@
 import Link from "next/link";
 import { useState } from "react";
 import { enrolmentDetail, findStudent, staffName } from "../data/selectors";
+import { enrolmentStatusLabel, enrolmentStatusTone } from "../data/progress";
 import { useEduTrackDatabase, useEduTrackService, useTuition360Permission } from "../hooks/edu-track";
 import { ContextualNavigation, PageHeader } from "./AppShell";
 import { NotFoundView } from "./not-found-view";
 import { Button, Icon, Panel, ProgressBar, StatusPill } from "./ui";
 import { EnrolmentStatusEditor } from "./T1Management";
 import { EnrolmentTakeHomePanel } from "./TakeHomeSupport";
-
-const STATUS_TONES = {
-  recommended: "amber",
-  parent_accepted: "amber",
-  enrolled: "blue",
-  in_progress: "blue",
-  completed: "teal",
-  cancelled: "neutral",
-} as const;
 
 export function EnrolmentDetailView({ studentId, enrolmentId }: { studentId: string; enrolmentId: string }) {
   const db = useEduTrackDatabase();
@@ -39,8 +31,7 @@ export function EnrolmentDetailView({ studentId, enrolmentId }: { studentId: str
     );
   }
   const detail = enrolmentDetail(db, enrolment);
-  const statusTone =
-    STATUS_TONES[detail.enrolment.status as keyof typeof STATUS_TONES] ?? "neutral";
+  const statusTone = enrolmentStatusTone(detail.enrolment.status);
   const isHistorical = detail.enrolment.status === "completed" || detail.enrolment.status === "cancelled";
   const currentLesson = detail.currentLesson;
   const startDelivery = async () => {
@@ -78,7 +69,7 @@ export function EnrolmentDetailView({ studentId, enrolmentId }: { studentId: str
         <div className="summary-item">
           <span>Status</span>
           <strong>
-            <StatusPill tone={statusTone}>{detail.enrolment.status.replace("_", " ")}</StatusPill>
+            <StatusPill tone={statusTone}>{enrolmentStatusLabel(detail.enrolment.status)}</StatusPill>
           </strong>
           <small>Assigned teacher · {staffName(db, detail.enrolment.teacherId)}</small>
         </div>
@@ -102,11 +93,11 @@ export function EnrolmentDetailView({ studentId, enrolmentId }: { studentId: str
       </div>
       {isHistorical ? (
         <Panel title="Historical record" eyebrow="Read-only progress">
-          <div className="empty-inline"><StatusPill tone={statusTone}>{detail.enrolment.status.replace("_", " ")}</StatusPill><strong>Historical outcome preserved</strong><p>This view uses the enrolment&apos;s pinned curriculum version and its own lesson, assignment, and review records.</p></div>
+          <div className="empty-inline"><StatusPill tone={statusTone}>{enrolmentStatusLabel(detail.enrolment.status)}</StatusPill><strong>Historical outcome preserved</strong><p>This view uses the enrolment&apos;s pinned curriculum version and its own lesson, assignment, and review records.</p></div>
         </Panel>
       ) : (
         <Panel title="Operational details" eyebrow="Manage enrolment">
-          <EnrolmentStatusEditor enrolmentId={detail.enrolment.id} initialStatus={detail.enrolment.status} startDate={detail.enrolment.startDate} expectedCompletionDate={detail.enrolment.expectedCompletionDate} />
+          <EnrolmentStatusEditor key={`${detail.enrolment.id}:${detail.enrolment.status}:${detail.enrolment.startDate ?? ""}:${detail.enrolment.expectedCompletionDate ?? ""}`} enrolmentId={detail.enrolment.id} initialStatus={detail.enrolment.status} startDate={detail.enrolment.startDate} expectedCompletionDate={detail.enrolment.expectedCompletionDate} />
         </Panel>
       )}
       <Panel title="Lessons" eyebrow={`${detail.lessonsProgress.total} lessons`} action={canManageEnrolments && canManageLessons && (detail.enrolment.status === "parent_accepted" || detail.enrolment.status === "enrolled") ? <Button variant="primary" size="compact" onClick={startDelivery} disabled={startingDelivery}>Start delivery <Icon glyph="→" /></Button> : detail.enrolment.status === "in_progress" && currentLesson ? <Link href={`/students/${studentId}/enrolments/${enrolmentId}/lessons/${currentLesson.id}`} className="button button-ghost button-compact">Continue lesson <Icon glyph="→" /></Link> : undefined}>

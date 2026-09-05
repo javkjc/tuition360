@@ -6,6 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { extractTuition360Resource } from "../app/data/api-contract.ts";
 import { buildSeedDatabase } from "../app/data/seed.ts";
 import { EduTrackRepository } from "../app/data/repository.ts";
+import { buildJourneyTimeline, buildStudentRows } from "../app/data/selectors.ts";
 import { MemoryStorageAdapter } from "../app/data/storage.ts";
 import { getStudentProgress } from "../app/data/progress.ts";
 import { EduTrackService } from "../app/services/edu-track-service.ts";
@@ -23,8 +24,8 @@ const migrationFiles = [
   "0009_t7_next_curriculum.sql",
 ];
 
-async function applyMigrations(database) {
-  for (const filename of migrationFiles) {
+async function applyMigrations(database, files = migrationFiles) {
+  for (const filename of files) {
     const sql = await readFile(new URL(`../migrations/${filename}`, import.meta.url), "utf8");
     database.exec(sql);
   }
@@ -119,6 +120,27 @@ test("T7 creates one exact next enrolment and preserves the completed journey", 
   assert.equal(started.lessonSessions.some((item) => item.enrolmentId === "ENR-j-1"), true);
 });
 
+test("T5 progress keeps an enrolled next curriculum current across shared selectors", async () => {
+  const seed = buildSeedDatabase();
+  const isolated = {
+    ...seed,
+    enrolments: seed.enrolments.filter((item) => item.id !== "ENR-j-2" && item.id !== "ENR-j-3"),
+  };
+  const repository = new EduTrackRepository(new MemoryStorageAdapter(isolated));
+  const service = new EduTrackService(repository, "STF-tan");
+  const next = await service.createNextEnrolment("ENR-j-1", "REV-j-e1-final", nextInput());
+  const progress = getStudentProgress(repository.getSnapshot(), "STU-0001");
+  const row = buildStudentRows(repository.getSnapshot()).find((item) => item.student.id === "STU-0001");
+  const timeline = buildJourneyTimeline(repository.getSnapshot(), "STU-0001");
+  assert.equal(progress.currentEnrolment?.enrolment.id, next.id);
+  assert.deepEqual(progress.historicalEnrolments.map((item) => item.enrolment.id), ["ENR-j-1"]);
+  assert.equal(row?.stageLabel, "Enrolled · ready to start");
+  assert.equal(row?.stageTone, "blue");
+  assert.equal(row?.statusBucket, "Active");
+  assert.equal(timeline.find((item) => item.key === next.id)?.status, "current");
+  assert.equal(timeline.find((item) => item.key === next.id)?.detail, "Enrolled · ready to start");
+});
+
 test("T7 rejects incomplete, cancelled, cross-student, and wrong-version sources", async () => {
   const { service, repository } = serviceFixture();
   assert.throws(() => service.createNextEnrolment("ENR-j-2", "REV-j-e2-mid", nextInput()), /completed enrolment/);
@@ -131,9 +153,9 @@ test("T7 rejects incomplete, cancelled, cross-student, and wrong-version sources
   assert.throws(() => service.createNextEnrolment("ENR-j-1", "REV-j-e1-final", nextInput()), /completed enrolment/);
 });
 
-async function seededRepository(failAfter = null, stats = null) {
+async function seededRepository(failAfter = null, stats = null, files = migrationFiles) {
   const database = new DatabaseSync(":memory:");
-  await applyMigrations(database);
+  await applyMigrations(database, files);
   database.exec("CREATE TABLE audit_events (id TEXT PRIMARY KEY, actor_user_id TEXT, actor_label TEXT, actor_email TEXT, action TEXT NOT NULL, category TEXT NOT NULL, source TEXT NOT NULL, outcome TEXT NOT NULL, target_type TEXT, target_id TEXT, before_state TEXT, after_state TEXT, metadata TEXT, request_id TEXT, created_at TEXT NOT NULL)");
   const setup = new D1EduTrackRepository(d1(database));
   const seed = buildSeedDatabase();
@@ -158,6 +180,28 @@ async function nextMutation(repository) {
   };
 }
 
+function insertRawChild(database, source, overrides = {}) {
+  const child = { ...source.enrolment, ...overrides };
+  database.prepare(
+    `INSERT INTO tuition360_enrolments
+      (id, school_id, student_id, curriculum_version_id, teacher_id, status, payload, updated_at,
+       previous_enrolment_id, source_review_id)
+     SELECT ?, school_id, ?, ?, ?, ?, ?, ?, ?, ?
+     FROM tuition360_enrolments
+     WHERE id = 'ENR-j-1'`,
+  ).run(
+    child.id,
+    child.studentId,
+    child.curriculumVersionId,
+    child.teacherId,
+    child.status,
+    JSON.stringify(child),
+    child.updatedAt,
+    child.previousEnrolmentId,
+    child.sourceReviewId,
+  );
+}
+
 test("T7 migrated SQLite persists provenance and rolls back every completion statement", async () => {
   const probeStats = {};
   const probe = await seededRepository(null, probeStats);
@@ -180,13 +224,80 @@ test("T7 migrated SQLite persists provenance and rolls back every completion sta
   }
 });
 
+test("T7 persisted next enrolment reloads through the Lesson command snapshot", async () => {
+  const { repository, database } = await seededRepository();
+  const mutation = await nextMutation(repository);
+  assert.ok(mutation.enrolment);
+  await repository.persistNextEnrolment(mutation, [auditStatement(database, "audit-lesson-reload")]);
+
+  const snapshot = await repository.loadLessonCommandSnapshot(mutation.enrolment.id);
+  assert.equal(snapshot.enrolments[0]?.id, mutation.enrolment.id);
+  assert.equal(snapshot.activityRecords.some((record) => record.type === "next_curriculum_enrolment_created"), true);
+  const localRepository = new EduTrackRepository(new MemoryStorageAdapter(snapshot));
+  await new EduTrackService(localRepository, "STF-tan").startEnrolment(mutation.enrolment.id);
+  assert.equal(localRepository.getSnapshot().enrolments.find((item) => item.id === mutation.enrolment.id)?.status, "in_progress");
+  assert.equal(localRepository.getSnapshot().lessonSessions.filter((item) => item.enrolmentId === mutation.enrolment.id).length, 16);
+});
+
+test("T7 D1 activity parsing still fails safely for unknown activity types", async () => {
+  const { repository, database } = await seededRepository();
+  const mutation = await nextMutation(repository);
+  assert.ok(mutation.enrolment);
+  await repository.persistNextEnrolment(mutation, [auditStatement(database, "audit-invalid-activity")]);
+  database.prepare("UPDATE tuition360_activity_records SET payload = json_set(payload, '$.type', 'unknown_activity') WHERE entity_id = ?").run(mutation.enrolment.id);
+  await assert.rejects(repository.loadLessonCommandSnapshot(mutation.enrolment.id), (error) => {
+    assert.equal(error.name, "D1PayloadIntegrityError");
+    assert.equal(error.message, "Tuition360 persisted payload is invalid");
+    return true;
+  });
+});
+
 test("T7 migration enforces one immutable child and exact source provenance", async () => {
   const { database, repository } = await seededRepository();
   const mutation = await nextMutation(repository);
   await repository.persistNextEnrolment(mutation, [auditStatement(database, "audit-valid")]);
   assert.throws(() => database.prepare("UPDATE tuition360_enrolments SET source_review_id = ? WHERE id = ?").run("REV-j-e1-mid", mutation.enrolment.id), /provenance is immutable/);
   assert.throws(() => database.prepare("INSERT INTO tuition360_enrolments (id, student_id, curriculum_version_id, teacher_id, status, payload, updated_at, previous_enrolment_id, source_review_id) SELECT ?, student_id, curriculum_version_id, teacher_id, 'enrolled', payload, updated_at, previous_enrolment_id, source_review_id FROM tuition360_enrolments WHERE id = ?").run("ENR-duplicate", mutation.enrolment.id), /UNIQUE/);
-  assert.throws(() => database.prepare("DELETE FROM tuition360_reviews WHERE id = ?").run("REV-j-e1-final"), /source review is referenced/);
+  assert.throws(() => database.prepare("DELETE FROM tuition360_enrolments WHERE id = ?").run("ENR-j-1"), /FOREIGN KEY constraint failed/);
+  assert.throws(() => database.prepare("DELETE FROM tuition360_reviews WHERE id = ?").run("REV-j-e1-final"), /FOREIGN KEY constraint failed/);
+  const provenanceForeignKeys = database.prepare("PRAGMA foreign_key_list(tuition360_enrolments)").all();
+  assert.equal(provenanceForeignKeys.some((row) => row.table === "tuition360_enrolments" && row.from === "previous_enrolment_id"), true);
+  assert.equal(provenanceForeignKeys.some((row) => row.table === "tuition360_reviews" && row.from === "source_review_id"), true);
+});
+
+test("T7 migration blocks invalid provenance and protects historical sources", async () => {
+  const draftFixture = await seededRepository();
+  const draftMutation = await nextMutation(draftFixture.repository);
+  assert.ok(draftMutation.enrolment);
+  draftFixture.database.prepare("UPDATE tuition360_curriculum_versions SET status = 'draft', payload = json_set(payload, '$.status', 'draft') WHERE id = ?").run("CV-acp-c-v1");
+  assert.throws(() => insertRawChild(draftFixture.database, draftMutation), /published target/);
+
+  const fixture = await seededRepository();
+  const mutation = await nextMutation(fixture.repository);
+  assert.ok(mutation.enrolment);
+  await fixture.repository.persistNextEnrolment(mutation, [auditStatement(fixture.database, "audit-guards")]);
+
+  assert.throws(() => insertRawChild(fixture.database, mutation, { id: "ENR-wrong-student", studentId: "STU-0002" }), /exact completed source provenance/);
+  assert.throws(() => insertRawChild(fixture.database, mutation, { id: "ENR-wrong-review", sourceReviewId: "REV-k-e1-final" }), /exact completed source provenance/);
+  assert.throws(() => insertRawChild(fixture.database, mutation, { id: "ENR-self", previousEnrolmentId: "ENR-self" }), /exact completed source provenance/);
+
+  assert.throws(() => fixture.database.prepare("UPDATE tuition360_enrolments SET status = 'in_progress' WHERE id = ?").run("ENR-j-1"), /source enrolment provenance is immutable/);
+  assert.throws(() => fixture.database.prepare("UPDATE tuition360_enrolments SET curriculum_version_id = ? WHERE id = ?").run("CV-acp-c-v1", "ENR-j-1"), /source enrolment provenance is immutable/);
+  assert.throws(() => fixture.database.prepare("UPDATE tuition360_enrolments SET payload = json_set(payload, '$.completedAt', NULL) WHERE id = ?").run("ENR-j-1"), /source enrolment provenance is immutable/);
+  assert.throws(() => fixture.database.prepare("UPDATE tuition360_reviews SET status = 'in_progress' WHERE id = ?").run("REV-j-e1-final"), /source review provenance is immutable/);
+  assert.throws(() => fixture.database.prepare("UPDATE tuition360_reviews SET report_version_id = NULL WHERE id = ?").run("REV-j-e1-final"), /source review provenance is immutable/);
+  assert.throws(() => fixture.database.prepare("DELETE FROM tuition360_report_versions WHERE id = ?").run("RPV-j-comp-v1"), /source report is referenced/);
+  assert.throws(() => fixture.database.prepare("UPDATE tuition360_report_versions SET payload = json_set(payload, '$.teacherSummary', 'changed') WHERE id = ?").run("RPV-j-comp-v1"), /source report is immutable/);
+  assert.throws(() => fixture.database.prepare("UPDATE tuition360_curriculum_versions SET status = 'archived' WHERE id = ?").run("CV-acp-c-v1"), /target curriculum version is immutable/);
+});
+
+test("T7 migration upgrades a valid pre-0009 database", async () => {
+  const fixture = await seededRepository(null, null, migrationFiles.slice(0, -1));
+  const migration = await readFile(new URL("../migrations/0009_t7_next_curriculum.sql", import.meta.url), "utf8");
+  fixture.database.exec(migration);
+  const columns = fixture.database.prepare("SELECT name FROM pragma_table_info('tuition360_enrolments') WHERE name IN ('previous_enrolment_id', 'source_review_id') ORDER BY name").all();
+  assert.deepEqual(columns.map((row) => row.name), ["previous_enrolment_id", "source_review_id"]);
+  assert.deepEqual(fixture.database.prepare("PRAGMA foreign_key_check").all(), []);
 });
 
 test("T7 completes a ready journey and starts the next pinned curriculum without rewriting history", async () => {

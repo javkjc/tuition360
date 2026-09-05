@@ -8,6 +8,7 @@ import {
   createApplicationRuntimeLogger,
   type ApplicationAuditEvent,
 } from "@zeren/reusable-auth/integration";
+import type { AccessIdentityConfiguration } from "@zeren/reusable-auth/auth";
 import { authorizeTuition360Request, type Tuition360AuthEnvironment, type Tuition360AuthorizedRequest } from "./integration/access-control/route-guard";
 import { applicationAuditStatement } from "./t1-api";
 import { D1EduTrackRepository, payloadIntegrityLogFields } from "./repositories/d1-edutrack-repository";
@@ -322,12 +323,13 @@ export async function handleLessonRequest(
   request: Request,
   environment: Tuition360AuthEnvironment,
   segments: readonly string[],
+  authorizationOptions: Readonly<Pick<AccessIdentityConfiguration, "keySet" | "now">> = {},
 ): Promise<Response | null> {
   if (request.method === "PUT") return Response.json({ error: "resource_mutation_retired" }, { status: 410, headers: { Allow: "GET, POST, PATCH" } });
   const lessonId = segments[0] ?? null;
   const command = segments[1] ?? null;
   if (request.method === "GET") {
-    const authorization = await authorizeTuition360Request(request, environment, "lessons.read");
+    const authorization = await authorizeTuition360Request(request, environment, "lessons.read", authorizationOptions);
     if (authorization instanceof Response) return authorization;
     if (!environment.DB) return Response.json({ error: "production_storage_unavailable" }, { status: 503 });
     try {
@@ -347,7 +349,7 @@ export async function handleLessonRequest(
   }
   if (request.method === "PATCH") {
     if (segments.length !== 1 || !lessonId) return new Response(null, { status: 405, headers: { Allow: "GET, POST, PATCH" } });
-    const authorization = await authorizeTuition360Request(request, environment, lessonMutationPermissions("progress")[0], { mutation: true });
+    const authorization = await authorizeTuition360Request(request, environment, lessonMutationPermissions("progress")[0], { ...authorizationOptions, mutation: true });
     if (authorization instanceof Response) return authorization;
     const body = requestRecord(await request.json().catch(() => null));
     const revisions = expectedRevisions(body);
@@ -356,10 +358,10 @@ export async function handleLessonRequest(
   }
   if (request.method !== "POST" || (segments.length !== 1 && segments.length !== 2)) return new Response(null, { status: 405, headers: { Allow: "GET, POST, PATCH" } });
   const isStart = segments.length === 1 && lessonId === "start";
-  const authorization = await authorizeTuition360Request(request, environment, lessonMutationPermissions(isStart ? "start" : "complete")[0], { mutation: true });
+  const authorization = await authorizeTuition360Request(request, environment, lessonMutationPermissions(isStart ? "start" : "complete")[0], { ...authorizationOptions, mutation: true });
   if (authorization instanceof Response) return authorization;
   if (isStart) {
-    const enrolmentAuthorization = await authorizeTuition360Request(request, environment, lessonMutationPermissions("start")[1], { mutation: true });
+    const enrolmentAuthorization = await authorizeTuition360Request(request, environment, lessonMutationPermissions("start")[1], { ...authorizationOptions, mutation: true });
     if (enrolmentAuthorization instanceof Response) return enrolmentAuthorization;
   }
   const body = requestRecord(await request.json().catch(() => null));

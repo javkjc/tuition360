@@ -7,6 +7,7 @@ import { generateKeyPair, SignJWT } from "jose";
 import { extractTuition360Resource } from "../app/data/api-contract.ts";
 import { buildSeedDatabase } from "../app/data/seed.ts";
 import { D1EduTrackRepository } from "../worker/repositories/d1-edutrack-repository.ts";
+import { handleLessonRequest } from "../worker/lesson-api.ts";
 import { handleNextCurriculumRequest } from "../worker/next-curriculum-api.ts";
 
 const baseEnvironment = {
@@ -85,6 +86,7 @@ async function applicationDatabase() {
   for (const resource of ["students", "curricula", "screenings", "enrolments", "lessons", "reviews", "reports"]) {
     assert.equal(await repository.replaceResource(extractTuition360Resource(seed, resource), 0), 1, resource);
   }
+  database.prepare("INSERT INTO audit_events (id, actor_user_id, actor_label, actor_email, action, category, source, outcome, target_type, target_id, target_label, before_state, after_state, metadata, request_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run("AUDIT-seed-j", "user-1", "Teacher", "teacher@example.invalid", "REVIEW_COMPLETED", "review", "seed", "success", "enrolment", "ENR-j-1", "Foundation Communication Programme", null, null, JSON.stringify({ enrolmentId: "ENR-j-1" }), "request-seed-j", "2026-07-22T10:05:00.000Z");
   return { database, applicationD1 };
 }
 
@@ -107,7 +109,7 @@ async function request(privateKey, path, body) {
   });
 }
 
-const allPermissions = ["enrolments.manage", "reviews.read", "curricula.read"];
+const allPermissions = ["enrolments.manage", "reviews.read", "curricula.read", "lessons.manage"];
 
 test("T7 API enforces permissions, exact provenance, and exact target version", async () => {
   const application = await applicationDatabase();
@@ -161,4 +163,99 @@ test("T7 API rejects an incomplete source review and does not add a child", asyn
   );
   assert.equal(response?.status, 400);
   assert.equal(application.database.prepare("SELECT count(*) AS count FROM tuition360_enrolments WHERE previous_enrolment_id IS NOT NULL").get().count, 0);
+});
+
+test("T7 production-shaped D1 continuation starts the next lesson delivery", async () => {
+  const application = await applicationDatabase();
+  const repository = new D1EduTrackRepository(application.applicationD1);
+  const before = await repository.load();
+  const historical = {
+    enrolment: before.enrolments.find((item) => item.id === "ENR-j-1"),
+    lessons: before.lessonSessions.filter((item) => item.enrolmentId === "ENR-j-1"),
+    assignments: before.takeHomeAssignments.filter((item) => item.enrolmentId === "ENR-j-1"),
+    review: before.reviews.find((item) => item.id === "REV-j-e1-final"),
+    curriculumVersion: before.curriculumVersions.find((item) => item.id === "CV-fcp-a-v3"),
+    reports: before.reportVersions.filter((item) => item.enrolmentId === "ENR-j-1"),
+    shares: before.reportShares.filter((item) => item.studentId === "STU-0001"),
+    screenings: before.assessmentSessions.filter((item) => item.studentId === "STU-0001"),
+    activities: before.activityRecords.filter((item) => item.studentId === "STU-0001"),
+    audits: application.database.prepare("SELECT * FROM audit_events ORDER BY id").all(),
+  };
+  assert.ok(historical.enrolment);
+  assert.ok(historical.review);
+  assert.ok(historical.curriculumVersion);
+
+  const { privateKey, publicKey } = await generateKeyPair("RS256");
+  const options = { keySet: async () => publicKey };
+  const environment = { ...baseEnvironment, DB: compositeDatabase(application, allPermissions) };
+  const body = {
+    studentId: "STU-0001",
+    sourceReviewId: "REV-j-e1-final",
+    curriculumId: "CUR-acp-c",
+    curriculumVersionId: "CV-acp-c-v1",
+    expectedRevisions: { enrolments: 1, reviews: 1 },
+  };
+  const created = await handleNextCurriculumRequest(await request(privateKey, "/api/enrolments/ENR-j-1/next", body), environment, ["ENR-j-1", "next"], options);
+  assert.equal(created?.status, 200);
+  const createdJson = await created?.json();
+  const next = createdJson.patch.enrolments[0];
+  const snapshot = await repository.loadLessonCommandSnapshot(next.id);
+  assert.equal(snapshot.enrolments[0]?.previousEnrolmentId, "ENR-j-1");
+  assert.equal(snapshot.enrolments[0]?.sourceReviewId, "REV-j-e1-final");
+  assert.equal(snapshot.enrolments[0]?.curriculumVersionId, "CV-acp-c-v1");
+  assert.equal(snapshot.activityRecords.filter((item) => item.type === "next_curriculum_enrolment_created").length, 1);
+
+  const start = await handleLessonRequest(
+    await request(privateKey, "/api/lessons/start", {
+      enrolmentId: next.id,
+      expectedRevisions: { lessons: 1, enrolments: 2 },
+    }),
+    environment,
+    ["start"],
+    options,
+  );
+  assert.equal(start?.status, 200);
+  const afterStart = await repository.load();
+  const targetVersion = afterStart.curriculumVersions.find((item) => item.id === "CV-acp-c-v1");
+  assert.ok(targetVersion);
+  const started = afterStart.enrolments.find((item) => item.id === next.id);
+  assert.equal(started?.status, "in_progress");
+  assert.equal(started?.curriculumVersionId, targetVersion.id);
+  assert.equal(afterStart.lessonSessions.filter((item) => item.enrolmentId === next.id).length, targetVersion.lessonTemplateIds.length);
+  assert.equal(afterStart.activityRecords.filter((item) => item.type === "next_curriculum_enrolment_created" && item.entityId === next.id).length, 1);
+  assert.deepEqual(afterStart.enrolments.find((item) => item.id === "ENR-j-1"), historical.enrolment);
+  assert.deepEqual(afterStart.curriculumVersions.find((item) => item.id === "CV-fcp-a-v3"), historical.curriculumVersion);
+  assert.deepEqual(afterStart.lessonSessions.filter((item) => item.enrolmentId === "ENR-j-1"), historical.lessons);
+  assert.deepEqual(afterStart.takeHomeAssignments.filter((item) => item.enrolmentId === "ENR-j-1"), historical.assignments);
+  assert.deepEqual(afterStart.reviews.find((item) => item.id === "REV-j-e1-final"), historical.review);
+  assert.deepEqual(afterStart.reportVersions.filter((item) => item.enrolmentId === "ENR-j-1"), historical.reports);
+  assert.deepEqual(afterStart.reportShares.filter((item) => item.studentId === "STU-0001"), historical.shares);
+  assert.deepEqual(afterStart.assessmentSessions.filter((item) => item.studentId === "STU-0001"), historical.screenings);
+  assert.deepEqual(afterStart.activityRecords.filter((item) => item.studentId === "STU-0001" && item.entityId !== next.id), historical.activities);
+
+  const activityCount = application.database.prepare("SELECT count(*) AS count FROM tuition360_activity_records").get().count;
+  const auditCount = application.database.prepare("SELECT count(*) AS count FROM audit_events").get().count;
+  const repeatedNext = await handleNextCurriculumRequest(await request(privateKey, "/api/enrolments/ENR-j-1/next", body), environment, ["ENR-j-1", "next"], options);
+  assert.equal(repeatedNext?.status, 200);
+  assert.equal(application.database.prepare("SELECT count(*) AS count FROM tuition360_enrolments WHERE previous_enrolment_id = ?").get("ENR-j-1").count, 1);
+  assert.equal(application.database.prepare("SELECT count(*) AS count FROM tuition360_activity_records").get().count, activityCount);
+  assert.equal(application.database.prepare("SELECT count(*) AS count FROM audit_events").get().count, auditCount);
+
+  const repeatedStart = await handleLessonRequest(
+    await request(privateKey, "/api/lessons/start", {
+      enrolmentId: next.id,
+      expectedRevisions: {
+        lessons: await repository.readResource("lessons").then((resource) => resource.revision),
+        enrolments: await repository.readResource("enrolments").then((resource) => resource.revision),
+      },
+    }),
+    environment,
+    ["start"],
+    options,
+  );
+  assert.equal(repeatedStart?.status, 200);
+  assert.equal(application.database.prepare("SELECT count(*) AS count FROM tuition360_lesson_sessions WHERE enrolment_id = ?").get(next.id).count, targetVersion.lessonTemplateIds.length);
+  assert.equal(application.database.prepare("SELECT count(*) AS count FROM tuition360_activity_records").get().count, activityCount);
+  assert.equal(application.database.prepare("SELECT count(*) AS count FROM audit_events").get().count, auditCount);
+  assert.deepEqual(application.database.prepare("SELECT * FROM audit_events WHERE target_id <> ? ORDER BY id").all(next.id), historical.audits);
 });

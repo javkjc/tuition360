@@ -1,6 +1,7 @@
 import ky, { HTTPError } from "ky";
 import {
   extractTuition360Resource,
+  isActivityRecord,
   mergeTuition360Resource,
   parseTuition360ResourcePayload,
   TUITION360_RESOURCES,
@@ -8,7 +9,7 @@ import {
   type Tuition360Resource,
   type Tuition360ResourceEnvelope,
 } from "./api-contract";
-import type { ActivityRecord, AssessmentSession, Enrolment, LessonSession, ParentDecision, ReportShare, ReportVersion, Review, TakeHomeAssignment } from "../lib/domain/types";
+import type { AssessmentSession, Enrolment, LessonSession, ParentDecision, ReportShare, ReportVersion, Review, TakeHomeAssignment } from "../lib/domain/types";
 import type { EduTrackDatabase, StorageAdapter } from "./storage";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -49,19 +50,6 @@ function isLessonSession(value: unknown): value is LessonSession {
     && typeof value.teacherObservations === "string"
     && (value.resultSummary === null || typeof value.resultSummary === "string")
     && (value.takeHome === null || isRecord(value.takeHome));
-}
-
-function isActivityRecord(value: unknown): value is ActivityRecord {
-  return isRecord(value)
-    && typeof value.id === "string"
-    && typeof value.type === "string"
-    && (value.studentId === null || typeof value.studentId === "string")
-    && (value.entityType === null || typeof value.entityType === "string")
-    && (value.entityId === null || typeof value.entityId === "string")
-    && (value.actorStaffId === null || typeof value.actorStaffId === "string")
-    && typeof value.occurredAt === "string"
-    && typeof value.summary === "string"
-    && ["teal", "blue", "amber"].includes(value.tone as string);
 }
 
 function isEnrolment(value: unknown): value is Enrolment {
