@@ -19,14 +19,17 @@ import {
   createApplicationRuntimeLogger,
   type ApplicationAuditEvent,
 } from "@zeren/reusable-auth/integration";
-import type { D1PreparedStatementLike } from "@zeren/reusable-auth/auth";
+import type { AccessIdentityConfiguration, D1PreparedStatementLike } from "@zeren/reusable-auth/auth";
 import { createAuditLogger } from "@zeren/reusable-auth/logging";
 import { authorizeTuition360Request, type Tuition360AuthEnvironment, type Tuition360AuthorizedRequest } from "./integration/access-control/route-guard";
 import { D1EduTrackRepository, payloadIntegrityLogFields, type Tuition360D1Statement } from "./repositories/d1-edutrack-repository";
 import { InvalidDomainTransitionError } from "./domain-validation";
 import type { EnrolmentStatus, StudentStatus } from "../app/lib/domain/types";
+import { studentMutationValidationError } from "../app/lib/domain/student-validation";
+import { guardianMutationValidationError } from "../app/lib/domain/guardian-validation";
 
 type JsonRecord = Record<string, unknown>;
+type T1AuthorizationOptions = Readonly<Pick<AccessIdentityConfiguration, "keySet" | "now">>;
 
 function isRecord(value: unknown): value is JsonRecord {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -60,9 +63,9 @@ function createStudentInput(value: JsonRecord | null): CreateStudentInput | null
   const schoolLevel = stringValue(value.schoolLevel);
   const assignedTeacherId = stringValue(value.assignedTeacherId);
   const notes = stringValue(value.notes);
-  return name !== null && dateOfBirth !== null && schoolLevel !== null && assignedTeacherId !== null && notes !== null
-    ? { name, dateOfBirth, schoolLevel, assignedTeacherId, notes }
-    : null;
+  if (name === null || dateOfBirth === null || schoolLevel === null || assignedTeacherId === null || notes === null) return null;
+  if (studentMutationValidationError({ name, schoolLevel, notes })) return null;
+  return { name, dateOfBirth, schoolLevel, assignedTeacherId, notes };
 }
 
 function updateStudentInput(value: JsonRecord | null): UpdateStudentInput | null {
@@ -78,6 +81,7 @@ function updateStudentInput(value: JsonRecord | null): UpdateStudentInput | null
     if (status === null || !isStudentStatus(status)) return null;
     input.status = status;
   }
+  if (studentMutationValidationError({ name: input.name ?? "", schoolLevel: input.schoolLevel ?? "", notes: input.notes ?? "" })) return null;
   return input;
 }
 
@@ -88,9 +92,9 @@ function createGuardianInput(value: JsonRecord | null): CreateGuardianInput | nu
   const email = stringValue(value.email);
   const phone = stringValue(value.phone);
   const isPrimary = value.isPrimary;
-  return name !== null && relationship !== null && email !== null && phone !== null && typeof isPrimary === "boolean"
-    ? { name, relationship, email, phone, isPrimary }
-    : null;
+  if (name === null || relationship === null || email === null || phone === null || typeof isPrimary !== "boolean") return null;
+  if (guardianMutationValidationError({ name, relationship, email, phone })) return null;
+  return { name, relationship, email, phone, isPrimary };
 }
 
 function updateGuardianInput(value: JsonRecord | null): UpdateGuardianInput | null {
@@ -100,6 +104,7 @@ function updateGuardianInput(value: JsonRecord | null): UpdateGuardianInput | nu
   if (value.relationship !== undefined) input.relationship = stringValue(value.relationship) ?? "";
   if (value.email !== undefined) input.email = stringValue(value.email) ?? "";
   if (value.phone !== undefined) input.phone = stringValue(value.phone) ?? "";
+  if (guardianMutationValidationError({ name: input.name ?? "", relationship: input.relationship ?? "", email: input.email ?? "", phone: input.phone ?? "" })) return null;
   return input;
 }
 
@@ -239,9 +244,9 @@ function isEnrolmentStatus(value: string): value is EnrolmentStatus {
   return value === "recommended" || value === "parent_accepted" || value === "enrolled" || value === "in_progress" || value === "completed" || value === "cancelled";
 }
 
-async function readResource(request: Request, environment: Tuition360AuthEnvironment, resource: Tuition360Resource): Promise<Response> {
+async function readResource(request: Request, environment: Tuition360AuthEnvironment, resource: Tuition360Resource, authorizationOptions: T1AuthorizationOptions): Promise<Response> {
   const permission = resource === "students" ? "students.read" : "enrolments.read";
-  const authorization = await authorizeTuition360Request(request, environment, permission);
+  const authorization = await authorizeTuition360Request(request, environment, permission, authorizationOptions);
   if (authorization instanceof Response) return authorization;
   if (!environment.DB) return Response.json({ error: "production_storage_unavailable" }, { status: 503 });
   try {
@@ -252,8 +257,8 @@ async function readResource(request: Request, environment: Tuition360AuthEnviron
   }
 }
 
-async function readStudent(request: Request, environment: Tuition360AuthEnvironment, studentId: string): Promise<Response> {
-  const authorization = await authorizeTuition360Request(request, environment, "students.read");
+async function readStudent(request: Request, environment: Tuition360AuthEnvironment, studentId: string, authorizationOptions: T1AuthorizationOptions): Promise<Response> {
+  const authorization = await authorizeTuition360Request(request, environment, "students.read", authorizationOptions);
   if (authorization instanceof Response) return authorization;
   if (!environment.DB) return Response.json({ error: "production_storage_unavailable" }, { status: 503 });
   try {
@@ -269,8 +274,8 @@ async function readStudent(request: Request, environment: Tuition360AuthEnvironm
   }
 }
 
-async function readGuardians(request: Request, environment: Tuition360AuthEnvironment, studentId: string, guardianId: string | null): Promise<Response> {
-  const authorization = await authorizeTuition360Request(request, environment, "students.read");
+async function readGuardians(request: Request, environment: Tuition360AuthEnvironment, studentId: string, guardianId: string | null, authorizationOptions: T1AuthorizationOptions): Promise<Response> {
+  const authorization = await authorizeTuition360Request(request, environment, "students.read", authorizationOptions);
   if (authorization instanceof Response) return authorization;
   if (!environment.DB) return Response.json({ error: "production_storage_unavailable" }, { status: 503 });
   try {
@@ -286,8 +291,8 @@ async function readGuardians(request: Request, environment: Tuition360AuthEnviro
   }
 }
 
-async function readEnrolment(request: Request, environment: Tuition360AuthEnvironment, enrolmentId: string): Promise<Response> {
-  const authorization = await authorizeTuition360Request(request, environment, "enrolments.read");
+async function readEnrolment(request: Request, environment: Tuition360AuthEnvironment, enrolmentId: string, authorizationOptions: T1AuthorizationOptions): Promise<Response> {
+  const authorization = await authorizeTuition360Request(request, environment, "enrolments.read", authorizationOptions);
   if (authorization instanceof Response) return authorization;
   if (!environment.DB) return Response.json({ error: "production_storage_unavailable" }, { status: 503 });
   try {
@@ -300,17 +305,17 @@ async function readEnrolment(request: Request, environment: Tuition360AuthEnviro
   }
 }
 
-async function handleStudentRequest(request: Request, environment: Tuition360AuthEnvironment, segments: readonly string[]): Promise<Response> {
+async function handleStudentRequest(request: Request, environment: Tuition360AuthEnvironment, segments: readonly string[], authorizationOptions: T1AuthorizationOptions): Promise<Response> {
   const isGuardianPath = segments[1] === "guardians";
   if (segments.length > 2 && !isGuardianPath) return Response.json({ error: "not_found" }, { status: 404 });
   if (isGuardianPath && segments.length > 3) return Response.json({ error: "not_found" }, { status: 404 });
   const studentId = segments[0] ?? null;
   const guardianId = isGuardianPath ? segments[2] ?? null : null;
   if (request.method === "GET") {
-    if (studentId && isGuardianPath) return readGuardians(request, environment, studentId, guardianId);
-    return studentId ? readStudent(request, environment, studentId) : readResource(request, environment, "students");
+    if (studentId && isGuardianPath) return readGuardians(request, environment, studentId, guardianId, authorizationOptions);
+    return studentId ? readStudent(request, environment, studentId, authorizationOptions) : readResource(request, environment, "students", authorizationOptions);
   }
-  const authorization = await authorizeTuition360Request(request, environment, "students.manage", { mutation: true });
+  const authorization = await authorizeTuition360Request(request, environment, "students.manage", { ...authorizationOptions, mutation: true });
   if (authorization instanceof Response) return authorization;
   const body = requestRecord(await request.json().catch(() => null));
   if (!studentId && request.method === "POST") {
@@ -341,10 +346,10 @@ async function handleStudentRequest(request: Request, environment: Tuition360Aut
   return new Response(null, { status: 405, headers: { Allow: "GET, POST, PATCH, DELETE" } });
 }
 
-async function handleEnrolmentRequest(request: Request, environment: Tuition360AuthEnvironment, segments: readonly string[]): Promise<Response> {
+async function handleEnrolmentRequest(request: Request, environment: Tuition360AuthEnvironment, segments: readonly string[], authorizationOptions: T1AuthorizationOptions): Promise<Response> {
   const enrolmentId = segments[0] ?? null;
-  if (request.method === "GET") return enrolmentId ? readEnrolment(request, environment, enrolmentId) : readResource(request, environment, "enrolments");
-  const authorization = await authorizeTuition360Request(request, environment, "enrolments.manage", { mutation: true });
+  if (request.method === "GET") return enrolmentId ? readEnrolment(request, environment, enrolmentId, authorizationOptions) : readResource(request, environment, "enrolments", authorizationOptions);
+  const authorization = await authorizeTuition360Request(request, environment, "enrolments.manage", { ...authorizationOptions, mutation: true });
   if (authorization instanceof Response) return authorization;
   const body = requestRecord(await request.json().catch(() => null));
   if (!enrolmentId && request.method === "POST") {
@@ -358,7 +363,11 @@ async function handleEnrolmentRequest(request: Request, environment: Tuition360A
   return new Response(null, { status: 405, headers: { Allow: "GET, POST, PATCH" } });
 }
 
-export async function handleT1Request(request: Request, environment: Tuition360AuthEnvironment): Promise<Response | null> {
+export async function handleT1Request(
+  request: Request,
+  environment: Tuition360AuthEnvironment,
+  authorizationOptions: T1AuthorizationOptions = {},
+): Promise<Response | null> {
   const pathname = new URL(request.url).pathname;
   const prefix = pathname === "/api/students" || pathname.startsWith("/api/students/")
     ? "students"
@@ -368,5 +377,7 @@ export async function handleT1Request(request: Request, environment: Tuition360A
   if (!prefix) return null;
   const base = `/api/${prefix}`;
   const suffix = pathname.slice(base.length).split("/").filter(Boolean);
-  return prefix === "students" ? handleStudentRequest(request, environment, suffix) : handleEnrolmentRequest(request, environment, suffix);
+  return prefix === "students"
+    ? handleStudentRequest(request, environment, suffix, authorizationOptions)
+    : handleEnrolmentRequest(request, environment, suffix, authorizationOptions);
 }

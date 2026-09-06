@@ -11,6 +11,7 @@ import { MemoryStorageAdapter } from "../app/data/storage.ts";
 import { EduTrackService } from "../app/services/edu-track-service.ts";
 import { D1EduTrackRepository } from "../worker/repositories/d1-edutrack-repository.ts";
 import { FULL_ACCESS_SCOPE } from "../worker/integration/access-control/access-scope.ts";
+import { handleT1Request } from "../worker/t1-api.ts";
 import { handleLessonRequest } from "../worker/lesson-api.ts";
 import { handleAssignmentRequest } from "../worker/assignment-api.ts";
 import { handleReviewRequest } from "../worker/review-api.ts";
@@ -29,7 +30,7 @@ const migrationFiles = [
   "0001_edutrack_snapshots.sql", "0002_tuition360_normalized.sql", "0003_student_guardian_metadata.sql",
   "0004_t2_screening_history.sql", "0005_t2_integrity_constraints.sql", "0006_t2_6_lesson_foundation.sql",
   "0007_t4_take_home_support.sql", "0008_t6_curriculum_reviews.sql", "0009_t7_next_curriculum.sql",
-  "0010_staff_identity_link.sql",
+  "0010_staff_identity_link.sql", "0011_student_guardian_field_limits.sql",
 ];
 
 const baseEnvironment = {
@@ -254,13 +255,18 @@ async function requestFor(privateKey, email, method, path, body) {
   });
 }
 
-// t1-api.ts's GET /api/students is a thin wrapper directly over
-// D1EduTrackRepository.readResource/loadForResources with no logic of its own
-// in between (see worker/t1-api.ts's readResource/readStudent/readGuardians),
-// and unlike lesson/assignment/review-api.ts it does not accept a test keySet
-// override, so its bulk-read scoping is exercised at the repository level
-// above ("a TEACHER's bulk reads are limited...") rather than over a real
-// signed-JWT HTTP request here.
+test("a teacher's GET /api/students excludes another teacher's roster, over HTTP", async () => {
+  const application = await endToEndApplication();
+  const { privateKey, publicKey } = await generateKeyPair("RS256");
+  const options = { keySet: async () => publicKey };
+  const environment = { ...baseEnvironment, DB: compositeDatabase(application, ["students.read"], "TEACHER", "user-tan", "tan@example.invalid") };
+  const response = await handleT1Request(await requestFor(privateKey, "tan@example.invalid", "GET", "/api/students"), environment, options);
+  assert.equal(response.status, 200, JSON.stringify(await response.clone().json().catch(() => null)));
+  const body = await response.json();
+  const ids = body.payload.students.map((item) => item.id).sort();
+  assert.deepEqual(ids, ["STU-0001", "STU-0002", "STU-0003", "STU-0005"]);
+  assert.ok(!ids.includes("STU-0004"), "another teacher's student is never returned");
+});
 
 test("a teacher can complete their own student's lesson, but not another teacher's, over HTTP", async () => {
   const application = await endToEndApplication();
