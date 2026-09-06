@@ -207,7 +207,7 @@ async function mutateResource(
   try {
     const before = await repository.readResource(resource);
     const localRepository = new EduTrackRepository(new MemoryStorageAdapter(await repository.load()));
-    const result = mutate(new EduTrackService(localRepository, authorization.actor.id));
+    const result = mutate(new EduTrackService(localRepository, authorization.staffId));
     const after = extractTuition360Resource(localRepository.getSnapshot(), resource);
     const resultId = auditResult(result).id;
     const effectiveTargetId = typeof resultId === "string" ? resultId : targetId;

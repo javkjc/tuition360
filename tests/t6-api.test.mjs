@@ -47,7 +47,7 @@ function authDatabase(permissions) {
 const migrationFiles = [
   "0001_edutrack_snapshots.sql", "0002_tuition360_normalized.sql", "0003_student_guardian_metadata.sql",
   "0004_t2_screening_history.sql", "0005_t2_integrity_constraints.sql", "0006_t2_6_lesson_foundation.sql",
-  "0007_t4_take_home_support.sql", "0008_t6_curriculum_reviews.sql",
+  "0007_t4_take_home_support.sql", "0008_t6_curriculum_reviews.sql", "0010_staff_identity_link.sql",
 ];
 
 async function applicationDatabase() {
@@ -85,6 +85,9 @@ async function applicationDatabase() {
   for (const resource of ["students", "curricula", "screenings", "enrolments", "lessons", "reviews", "reports"]) {
     assert.equal(await repository.replaceResource(extractTuition360Resource(seed, resource), 0), 1, resource);
   }
+  database.prepare(
+    "INSERT INTO tuition360_staff_identities (identity_user_id, staff_id, linked_at) VALUES (?, ?, ?)",
+  ).run("user-1", "STF-tan", "2026-01-01T00:00:00.000Z");
   return { database, d1 };
 }
 

@@ -18,6 +18,7 @@ const migrationFiles = [
   "0001_edutrack_snapshots.sql", "0002_tuition360_normalized.sql", "0003_student_guardian_metadata.sql",
   "0004_t2_screening_history.sql", "0005_t2_integrity_constraints.sql", "0006_t2_6_lesson_foundation.sql",
   "0007_t4_take_home_support.sql", "0008_t6_curriculum_reviews.sql", "0009_t7_next_curriculum.sql",
+  "0010_staff_identity_link.sql",
 ];
 
 async function identityToken(privateKey) {
@@ -86,6 +87,9 @@ async function applicationDatabase() {
   for (const resource of ["students", "curricula", "screenings", "enrolments", "lessons", "reviews", "reports"]) {
     assert.equal(await repository.replaceResource(extractTuition360Resource(seed, resource), 0), 1, resource);
   }
+  database.prepare(
+    "INSERT INTO tuition360_staff_identities (identity_user_id, staff_id, linked_at) VALUES (?, ?, ?)",
+  ).run("user-1", "STF-tan", "2026-01-01T00:00:00.000Z");
   database.prepare("INSERT INTO audit_events (id, actor_user_id, actor_label, actor_email, action, category, source, outcome, target_type, target_id, target_label, before_state, after_state, metadata, request_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run("AUDIT-seed-j", "user-1", "Teacher", "teacher@example.invalid", "REVIEW_COMPLETED", "review", "seed", "success", "enrolment", "ENR-j-1", "Foundation Communication Programme", null, null, JSON.stringify({ enrolmentId: "ENR-j-1" }), "request-seed-j", "2026-07-22T10:05:00.000Z");
   return { database, applicationD1 };
 }

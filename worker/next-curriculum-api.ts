@@ -100,7 +100,7 @@ export async function handleNextCurriculumRequest(
   try {
     const before = await repository.load();
     const localRepository = new EduTrackRepository(new MemoryStorageAdapter(before));
-    const service = new EduTrackService(localRepository, authorization.actor.id);
+    const service = new EduTrackService(localRepository, authorization.staffId);
     const input: CreateNextEnrolmentInput = {
       curriculumId,
       curriculumVersionId,

@@ -29,6 +29,7 @@ function authDatabase(permissions) {
             async first() {
               if (sql.includes("SELECT 1 AS allowed")) return permissions.includes(values.at(-1)) ? { allowed: 1 } : null;
               if (sql.includes("FROM users")) return { id: "user-1", email: "teacher@example.invalid", display_name: "Teacher", status: "ACTIVE", created_at: "2026-01-01", updated_at: "2026-01-01", last_login_at: null };
+              if (sql.includes("FROM tuition360_staff_identities")) return { staff_id: "STF-tan" };
               return null;
             },
             async all() {
@@ -55,6 +56,7 @@ function progressDatabase(permissions) {
         async first() {
           if (sql.includes("SELECT 1 AS allowed")) return permissions.includes(values.at(-1)) ? { allowed: 1 } : null;
           if (sql.includes("FROM users")) return { id: "user-1", email: "teacher@example.invalid", display_name: "Teacher", status: "ACTIVE", created_at: "2026-01-01", updated_at: "2026-01-01", last_login_at: null };
+          if (sql.includes("FROM tuition360_staff_identities")) return { staff_id: "STF-tan" };
           if (sql.includes("FROM tuition360_students")) return rows(seed.students.filter((student) => student.id === values[0]))[0] ?? null;
           if (sql.includes("FROM tuition360_enrolments")) return rows(seed.enrolments.filter((enrolment) => enrolment.id === values[0]))[0] ?? null;
           return null;

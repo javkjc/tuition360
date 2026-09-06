@@ -213,7 +213,7 @@ async function handleSingleResourceMutation(
   try {
     const before = await repository.readResource(resource);
     const localRepository = new EduTrackRepository(new MemoryStorageAdapter(await repository.load()));
-    const result = mutate(new EduTrackService(localRepository, authorization.actor.id));
+    const result = mutate(new EduTrackService(localRepository, authorization.staffId));
     const after = extractTuition360Resource(localRepository.getSnapshot(), resource);
     const resultId = typeof result === "string" ? result : isRecord(result) && typeof result.id === "string" ? result.id : targetId;
     const audit = mutationEvent(action, "assessment_session", resultId, screeningSummary(before.payload, resultId), screeningSummary(after.payload, resultId));
@@ -256,7 +256,7 @@ async function completeScreening(request: Request, environment: Tuition360AuthEn
   try {
     const before = await repository.load();
     const localRepository = new EduTrackRepository(new MemoryStorageAdapter(before));
-    new EduTrackService(localRepository, authorization.actor.id).completeScreening(screeningId, scores, observations);
+    new EduTrackService(localRepository, authorization.staffId).completeScreening(screeningId, scores, observations);
     const afterDatabase = localRepository.getSnapshot();
     const resources: readonly T2Resource[] = ["screenings", "students", "enrolments", "reports"];
     const envelopes = resources.map((resource) => extractTuition360Resource(afterDatabase, resource));
@@ -297,7 +297,7 @@ async function recordDecision(request: Request, environment: Tuition360AuthEnvir
   try {
     const before = await repository.readResource("enrolments");
     const localRepository = new EduTrackRepository(new MemoryStorageAdapter(await repository.load()));
-    new EduTrackService(localRepository, authorization.actor.id).recordRecommendationDecision(screeningId, decision);
+    new EduTrackService(localRepository, authorization.staffId).recordRecommendationDecision(screeningId, decision);
     const after = extractTuition360Resource(localRepository.getSnapshot(), "enrolments");
     if (JSON.stringify(before.payload) === JSON.stringify(after.payload)) return Response.json(resourceResponse("enrolments", before.revision, after));
     const audit = mutationEvent("SCREENING_DECISION_RECORDED", "assessment_session", screeningId, enrolmentSummary(before.payload, screeningId), enrolmentSummary(after.payload, screeningId), { decision });

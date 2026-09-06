@@ -79,6 +79,7 @@ test("authenticated production completion retry is idempotent across stale revis
           return {
             async first() {
               if (sql.includes("FROM users")) return { id: "user-1", email: "teacher@example.invalid", display_name: "Teacher", status: "ACTIVE", created_at: "2026-01-01", updated_at: "2026-01-01", last_login_at: null };
+              if (sql.includes("FROM tuition360_staff_identities")) return { staff_id: "STF-tan" };
               if (sql.includes("FROM tuition360_resource_revisions")) return { revision: 3 };
               if (sql.includes("FROM tuition360_take_home_assignments")) return payloadRow("assignments", values[0]);
               if (sql.includes("FROM tuition360_lesson_sessions")) return payloadRow("lessons", values[0]);

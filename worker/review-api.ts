@@ -204,7 +204,7 @@ async function executeReviewMutation(
       if (permissionResult instanceof Response) return permissionResult;
     }
     const localRepository = new EduTrackRepository(new MemoryStorageAdapter(before));
-    const service = new EduTrackService(localRepository, authorization.actor.id);
+    const service = new EduTrackService(localRepository, authorization.staffId);
     if (operation === "start") {
       service.startReview(reviewId, entityRevision);
     } else if (operation === "update") {

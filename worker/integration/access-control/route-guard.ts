@@ -20,6 +20,7 @@ import type {
 import { createRequestId } from "@zeren/reusable-auth/logging";
 import { createRuntimeLogger } from "@zeren/reusable-auth/logging";
 import { assertSameOriginMutation, CrossOriginRequestError } from "@zeren/reusable-auth/security/request-security";
+import { resolveStaffId, StaffIdentityNotLinkedError } from "./staff-identity";
 
 export const TUITION360_STATE_PERMISSION = "administration.manage" as const;
 
@@ -30,6 +31,8 @@ export interface Tuition360AuthModuleAdapter {
 export type Tuition360AuthorizedRequest = Readonly<{
   readonly actor: AuthenticatedAppUser;
   readonly requestId: string;
+  /** The Tuition360 `tuition360_staff_users.id` linked to `actor.id`. Never the raw identity-provider ID. */
+  readonly staffId: string;
 }>;
 
 export type Tuition360AuthEnvironment = AccessIdentityEnvironment & {
@@ -91,9 +94,20 @@ export async function authorizeTuition360Request(
     };
     const actor = await requireActiveUser(request, {} satisfies AccessContextLike, environment.DB, configuration);
     await requirePermission(environment.DB, actor.id, permission);
-    return { actor, requestId } satisfies Tuition360AuthorizedRequest;
+    const staffId = await resolveStaffId(environment.DB, actor.id);
+    return { actor, requestId, staffId } satisfies Tuition360AuthorizedRequest;
   } catch (error: unknown) {
     if (error instanceof CrossOriginRequestError) return Response.json({ error: "cross_origin_request" }, { status: 403 });
+    if (error instanceof StaffIdentityNotLinkedError) {
+      createRuntimeLogger({ requestId }).warn({
+        event: "tuition360.authorization.staff_identity_not_linked",
+        fields: { permission },
+      });
+      return Response.json(
+        { error: "staff_identity_not_linked", message: "This account is not linked to a Tuition360 staff record." },
+        { status: 403 },
+      );
+    }
     createRuntimeLogger({ requestId }).warn({
       event: "tuition360.authorization.failed",
       fields: { errorName: errorName(error), permission },

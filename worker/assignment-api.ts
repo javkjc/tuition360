@@ -112,7 +112,7 @@ async function mutateAssignment(
     if (!sourceId) return Response.json({ error: "invalid_assignment_request" }, { status: 400 });
     const before = await repository.loadTakeHomeCommandSnapshot(sourceId);
     const localRepository = new EduTrackRepository(new MemoryStorageAdapter(before));
-    const service = new EduTrackService(localRepository, authorization.actor.id);
+    const service = new EduTrackService(localRepository, authorization.staffId);
     if (operation === "create") {
       if (!lessonSessionId || !isCreateInput(input)) return Response.json({ error: "invalid_assignment_request" }, { status: 400 });
       await service.createTakeHomeAssignment(lessonSessionId, input);

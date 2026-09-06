@@ -38,6 +38,14 @@ export const tuition360StaffUsers = sqliteTable("tuition360_staff_users", {
   schoolForeignKey: foreignKey({ columns: [table.schoolId], foreignColumns: [tuition360Schools.id] }),
   statusCheck: check("tuition360_staff_users_status_check", sql`${table.status} IN ('active', 'invited')`),
 }));
+export const tuition360StaffIdentities = sqliteTable("tuition360_staff_identities", {
+  identityUserId: text("identity_user_id").primaryKey().notNull(),
+  staffId: text("staff_id").notNull(),
+  linkedAt: text("linked_at").notNull(),
+}, (table) => ({
+  staffForeignKey: foreignKey({ columns: [table.staffId], foreignColumns: [tuition360StaffUsers.id] }),
+  staffUnique: uniqueIndex("tuition360_staff_identities_staff_uq").on(table.staffId),
+}));
 export const tuition360Students = sqliteTable("tuition360_students", {
   id: text("id").primaryKey().notNull(),
   ...domainColumns(),
