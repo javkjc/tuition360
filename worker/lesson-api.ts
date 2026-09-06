@@ -136,7 +136,7 @@ async function startLesson(
   revisions: ReadonlyMap<Tuition360Resource, number>,
 ): Promise<Response> {
   if (!environment.DB) return Response.json({ error: "production_storage_unavailable" }, { status: 503 });
-  const repository = new D1EduTrackRepository(environment.DB);
+  const repository = new D1EduTrackRepository(environment.DB, authorization.scope);
   try {
     const before = await repository.loadLessonCommandSnapshot(enrolmentId);
     const localRepository = new EduTrackRepository(new MemoryStorageAdapter(before));
@@ -202,7 +202,7 @@ async function completeLesson(
   revisions: ReadonlyMap<Tuition360Resource, number>,
 ): Promise<Response> {
   if (!environment.DB) return Response.json({ error: "production_storage_unavailable" }, { status: 503 });
-  const repository = new D1EduTrackRepository(environment.DB);
+  const repository = new D1EduTrackRepository(environment.DB, authorization.scope);
   try {
     const storedLesson = await repository.getLessonSession(lessonSessionId);
     if (!storedLesson) throw new DomainError(`Unknown lesson session: ${lessonSessionId}`);
@@ -269,7 +269,7 @@ async function saveLessonProgress(
   revisions: ReadonlyMap<Tuition360Resource, number>,
 ): Promise<Response> {
   if (!environment.DB) return Response.json({ error: "production_storage_unavailable" }, { status: 503 });
-  const repository = new D1EduTrackRepository(environment.DB);
+  const repository = new D1EduTrackRepository(environment.DB, authorization.scope);
   try {
     const storedLesson = await repository.getLessonSession(lessonSessionId);
     if (!storedLesson) throw new DomainError(`Unknown lesson session: ${lessonSessionId}`);
@@ -333,7 +333,7 @@ export async function handleLessonRequest(
     if (authorization instanceof Response) return authorization;
     if (!environment.DB) return Response.json({ error: "production_storage_unavailable" }, { status: 503 });
     try {
-      const repository = new D1EduTrackRepository(environment.DB);
+      const repository = new D1EduTrackRepository(environment.DB, authorization.scope);
       if (lessonId && command) return Response.json({ error: "lesson_not_found" }, { status: 404 });
       if (lessonId) {
         const lesson = await repository.getLessonSession(lessonId);

@@ -7,6 +7,7 @@ import { generateKeyPair, SignJWT } from "jose";
 import { extractTuition360Resource } from "../app/data/api-contract.ts";
 import { buildSeedDatabase } from "../app/data/seed.ts";
 import { D1EduTrackRepository } from "../worker/repositories/d1-edutrack-repository.ts";
+import { FULL_ACCESS_SCOPE } from "../worker/integration/access-control/access-scope.ts";
 import { handleLessonRequest } from "../worker/lesson-api.ts";
 import { handleNextCurriculumRequest } from "../worker/next-curriculum-api.ts";
 
@@ -82,7 +83,7 @@ async function applicationDatabase() {
   for (const filename of migrationFiles) database.exec(await readFile(new URL(`../migrations/${filename}`, import.meta.url), "utf8"));
   database.exec("CREATE TABLE audit_events (id TEXT PRIMARY KEY, actor_user_id TEXT, actor_label TEXT, actor_email TEXT, action TEXT NOT NULL, category TEXT NOT NULL, source TEXT NOT NULL, outcome TEXT NOT NULL, target_type TEXT, target_id TEXT, target_label TEXT, before_state TEXT, after_state TEXT, metadata TEXT, request_id TEXT, created_at TEXT NOT NULL)");
   const applicationD1 = d1(database);
-  const repository = new D1EduTrackRepository(applicationD1);
+  const repository = new D1EduTrackRepository(applicationD1, FULL_ACCESS_SCOPE);
   const seed = buildSeedDatabase();
   for (const resource of ["students", "curricula", "screenings", "enrolments", "lessons", "reviews", "reports"]) {
     assert.equal(await repository.replaceResource(extractTuition360Resource(seed, resource), 0), 1, resource);
@@ -171,7 +172,7 @@ test("T7 API rejects an incomplete source review and does not add a child", asyn
 
 test("T7 production-shaped D1 continuation starts the next lesson delivery", async () => {
   const application = await applicationDatabase();
-  const repository = new D1EduTrackRepository(application.applicationD1);
+  const repository = new D1EduTrackRepository(application.applicationD1, FULL_ACCESS_SCOPE);
   const before = await repository.load();
   const historical = {
     enrolment: before.enrolments.find((item) => item.id === "ENR-j-1"),

@@ -22,6 +22,7 @@ import {
 import { lessonSessionTransitionError } from "../../app/lib/domain/lesson-validation";
 import { takeHomeAssignmentTransitionError, takeHomeSourceReferenceError } from "../../app/lib/domain/take-home-validation";
 import { InvalidDomainTransitionError, validateResourceTransition } from "../domain-validation";
+import type { Tuition360AccessScope } from "../integration/access-control/access-scope";
 
 type DomainEntity = Readonly<{ readonly id: string }>;
 type ParsedEntity = DomainEntity & Readonly<Record<string, unknown>>;
@@ -569,8 +570,63 @@ function revisionKey(resource: Tuition360Resource): string {
   return `tuition360:${resource}`;
 }
 
+/**
+ * Students a TEACHER-scoped caller may see: their own assigned roster, plus
+ * any student reachable through an enrolment or assessment session where
+ * they are the recorded teacher. Once a student is visible this way, every
+ * table below scopes to it uniformly (per-student granularity, not
+ * per-record-teacher-match), so a teacher sees a visible student's full
+ * history rather than a patchwork of only the records they personally ran.
+ */
+const STUDENT_SCOPE_SUBQUERY = `(
+  SELECT id FROM tuition360_students WHERE teacher_id = ?
+  UNION
+  SELECT student_id FROM tuition360_enrolments WHERE teacher_id = ?
+  UNION
+  SELECT student_id FROM tuition360_assessment_sessions WHERE teacher_id = ?
+)`;
+
+const STUDENT_ID_SCOPED_COLLECTIONS: ReadonlySet<CollectionKey> = new Set([
+  "enrolments", "assessmentSessions", "lessonSessions", "takeHomeAssignments",
+  "reviews", "reportVersions", "reportShares", "parentDecisions",
+]);
+
+/**
+ * A SQL boolean expression (no leading `WHERE`) plus its bind params, scoping
+ * a given table to what `scope` may see. Always returns a real condition
+ * (`1 = 1` for full access) so every call site can uniformly append it with
+ * `WHERE ${sql}` or `WHERE id = ? AND (${sql})`, instead of branching on
+ * whether a filter applies.
+ *
+ * Institution-wide configuration (schools, staff, curriculum/assessment/rubric
+ * definitions and versions, lesson templates) is never scoped here: it isn't
+ * personal data about a student and restricting it wasn't asked for.
+ */
+function scopeCondition(collection: CollectionKey, scope: Tuition360AccessScope): Readonly<{ readonly sql: string; readonly params: readonly string[] }> {
+  if (scope.kind === "full") return { sql: "1 = 1", params: [] };
+  const staffId = scope.staffId;
+  const studentScopeParams = [staffId, staffId, staffId];
+  switch (collection) {
+    case "students":
+      return { sql: `id IN ${STUDENT_SCOPE_SUBQUERY}`, params: studentScopeParams };
+    case "guardians":
+      return {
+        sql: `id IN (SELECT guardian_id FROM tuition360_student_guardians WHERE student_id IN ${STUDENT_SCOPE_SUBQUERY})`,
+        params: studentScopeParams,
+      };
+    case "studentGuardians":
+      return { sql: `student_id IN ${STUDENT_SCOPE_SUBQUERY}`, params: studentScopeParams };
+    case "activityRecords":
+      return { sql: `(student_id IN ${STUDENT_SCOPE_SUBQUERY} OR student_id IS NULL)`, params: studentScopeParams };
+    default:
+      return STUDENT_ID_SCOPED_COLLECTIONS.has(collection)
+        ? { sql: `student_id IN ${STUDENT_SCOPE_SUBQUERY}`, params: studentScopeParams }
+        : { sql: "1 = 1", params: [] };
+  }
+}
+
 export class D1EduTrackRepository {
-  constructor(private readonly database: D1Database) {}
+  constructor(private readonly database: D1Database, private readonly scope: Tuition360AccessScope) {}
 
   async readResource(resource: Tuition360Resource): Promise<Tuition360ResourceResponse> {
     const database = await this.loadCollections(resourceCollections(resource));
@@ -709,9 +765,10 @@ export class D1EduTrackRepository {
   }
 
   async loadLessonCommandSnapshot(enrolmentId: string): Promise<EduTrackDatabase> {
+    const enrolmentScope = scopeCondition("enrolments", this.scope);
     const enrolmentRow = await this.database
-      .prepare("SELECT id, payload FROM tuition360_enrolments WHERE id = ? LIMIT 1")
-      .bind(enrolmentId)
+      .prepare(`SELECT id, payload FROM tuition360_enrolments WHERE id = ? AND (${enrolmentScope.sql}) LIMIT 1`)
+      .bind(enrolmentId, ...enrolmentScope.params)
       .first<StoredRow>();
     if (!enrolmentRow) return emptyDatabase();
     const enrolment = parseEnrolment(enrolmentRow);
@@ -747,9 +804,10 @@ export class D1EduTrackRepository {
   }
 
   async loadTakeHomeCommandSnapshot(lessonSessionId: string): Promise<EduTrackDatabase> {
+    const lessonScope = scopeCondition("lessonSessions", this.scope);
     const lessonRow = await this.database
-      .prepare("SELECT id, payload FROM tuition360_lesson_sessions WHERE id = ? LIMIT 1")
-      .bind(lessonSessionId)
+      .prepare(`SELECT id, payload FROM tuition360_lesson_sessions WHERE id = ? AND (${lessonScope.sql}) LIMIT 1`)
+      .bind(lessonSessionId, ...lessonScope.params)
       .first<StoredRow>();
     if (!lessonRow) return emptyDatabase();
     const lesson = parseLessonSession(lessonRow);
@@ -783,14 +841,16 @@ export class D1EduTrackRepository {
   }
 
   async loadStudentProgressSnapshot(studentId: string): Promise<EduTrackDatabase> {
+    const studentScope = scopeCondition("students", this.scope);
+    const enrolmentScope = scopeCondition("enrolments", this.scope);
     const [studentRows, enrolmentRows] = await Promise.all([
       this.database
-        .prepare("SELECT id, payload FROM tuition360_students WHERE id = ? LIMIT 1")
-        .bind(studentId)
+        .prepare(`SELECT id, payload FROM tuition360_students WHERE id = ? AND (${studentScope.sql}) LIMIT 1`)
+        .bind(studentId, ...studentScope.params)
         .all<StoredRow>(),
       this.database
-        .prepare("SELECT id, payload FROM tuition360_enrolments WHERE student_id = ? ORDER BY json_extract(payload, '$.createdAt'), id")
-        .bind(studentId)
+        .prepare(`SELECT id, payload FROM tuition360_enrolments WHERE student_id = ? AND (${enrolmentScope.sql}) ORDER BY json_extract(payload, '$.createdAt'), id`)
+        .bind(studentId, ...enrolmentScope.params)
         .all<StoredRow>(),
     ]);
     const enrolments = enrolmentRows.results.map(parseEnrolment);
@@ -798,9 +858,10 @@ export class D1EduTrackRepository {
   }
 
   async loadEnrolmentProgressSnapshot(enrolmentId: string): Promise<EduTrackDatabase> {
+    const enrolmentScope = scopeCondition("enrolments", this.scope);
     const enrolmentRow = await this.database
-      .prepare("SELECT id, payload FROM tuition360_enrolments WHERE id = ? LIMIT 1")
-      .bind(enrolmentId)
+      .prepare(`SELECT id, payload FROM tuition360_enrolments WHERE id = ? AND (${enrolmentScope.sql}) LIMIT 1`)
+      .bind(enrolmentId, ...enrolmentScope.params)
       .first<StoredRow>();
     if (!enrolmentRow) return emptyDatabase();
     const enrolment = parseEnrolment(enrolmentRow);
@@ -865,16 +926,19 @@ export class D1EduTrackRepository {
   }
 
   async getTakeHomeAssignment(id: string): Promise<TakeHomeAssignment | null> {
+    const { sql, params } = scopeCondition("takeHomeAssignments", this.scope);
     const row = await this.database
-      .prepare("SELECT id, payload FROM tuition360_take_home_assignments WHERE id = ? LIMIT 1")
-      .bind(id)
+      .prepare(`SELECT id, payload FROM tuition360_take_home_assignments WHERE id = ? AND (${sql}) LIMIT 1`)
+      .bind(id, ...params)
       .first<StoredRow>();
     return row ? parseTakeHomeAssignment(row) : null;
   }
 
   async listTakeHomeAssignments(): Promise<readonly TakeHomeAssignment[]> {
+    const { sql, params } = scopeCondition("takeHomeAssignments", this.scope);
     const rows = await this.database
-      .prepare("SELECT id, payload FROM tuition360_take_home_assignments ORDER BY assigned_at DESC, id")
+      .prepare(`SELECT id, payload FROM tuition360_take_home_assignments WHERE ${sql} ORDER BY assigned_at DESC, id`)
+      .bind(...params)
       .all<StoredRow>();
     return rows.results.map(parseTakeHomeAssignment);
   }
@@ -886,9 +950,10 @@ export class D1EduTrackRepository {
     if (auditStatements.length === 0) throw new Error("Take-home mutation requires an audit statement");
     const assignmentRevision = await this.readRevision("assignments");
     if (assignmentRevision !== mutation.expectedAssignmentRevision) return null;
+    const sourceLessonScope = scopeCondition("lessonSessions", this.scope);
     const sourceLessonRow = await this.database
-      .prepare("SELECT id, payload FROM tuition360_lesson_sessions WHERE id = ? LIMIT 1")
-      .bind(mutation.assignment.lessonSessionId)
+      .prepare(`SELECT id, payload FROM tuition360_lesson_sessions WHERE id = ? AND (${sourceLessonScope.sql}) LIMIT 1`)
+      .bind(mutation.assignment.lessonSessionId, ...sourceLessonScope.params)
       .first<StoredRow>();
     if (!sourceLessonRow) throw new InvalidDomainTransitionError("take_home_lesson_missing");
     const sourceLesson = parseLessonSession(sourceLessonRow);
@@ -1157,9 +1222,10 @@ export class D1EduTrackRepository {
 
     const enrolmentId = mutation.enrolment?.id ?? mutation.lessonSessions[0]?.enrolmentId ?? null;
     if (!enrolmentId) throw new InvalidDomainTransitionError("lesson_enrolment_missing");
+    const currentEnrolmentScope = scopeCondition("enrolments", this.scope);
     const currentEnrolmentRow = await this.database
-      .prepare("SELECT id, payload FROM tuition360_enrolments WHERE id = ? LIMIT 1")
-      .bind(enrolmentId)
+      .prepare(`SELECT id, payload FROM tuition360_enrolments WHERE id = ? AND (${currentEnrolmentScope.sql}) LIMIT 1`)
+      .bind(enrolmentId, ...currentEnrolmentScope.params)
       .first<StoredRow>();
     if (!currentEnrolmentRow) throw new InvalidDomainTransitionError("lesson_enrolment_missing");
     const currentEnrolment = parseEnrolment(currentEnrolmentRow);
@@ -1264,17 +1330,19 @@ export class D1EduTrackRepository {
   }
 
   async getLessonSession(id: string): Promise<LessonSession | null> {
+    const { sql, params } = scopeCondition("lessonSessions", this.scope);
     const row = await this.database
-      .prepare("SELECT id, payload FROM tuition360_lesson_sessions WHERE id = ? LIMIT 1")
-      .bind(id)
+      .prepare(`SELECT id, payload FROM tuition360_lesson_sessions WHERE id = ? AND (${sql}) LIMIT 1`)
+      .bind(id, ...params)
       .first<StoredRow>();
     return row ? parseLessonSession(row) : null;
   }
 
   async listLessonSessionsForEnrolment(enrolmentId: string): Promise<readonly LessonSession[]> {
+    const { sql, params } = scopeCondition("lessonSessions", this.scope);
     const rows = await this.database
-      .prepare("SELECT id, payload FROM tuition360_lesson_sessions WHERE enrolment_id = ? ORDER BY json_extract(payload, '$.lessonOrder'), id")
-      .bind(enrolmentId)
+      .prepare(`SELECT id, payload FROM tuition360_lesson_sessions WHERE enrolment_id = ? AND (${sql}) ORDER BY json_extract(payload, '$.lessonOrder'), id`)
+      .bind(enrolmentId, ...params)
       .all<StoredRow>();
     return rows.results.map(parseLessonSession);
   }
@@ -1282,9 +1350,10 @@ export class D1EduTrackRepository {
   private async loadCollections(collections: readonly CollectionKey[]): Promise<EduTrackDatabase> {
     const values = await Promise.all(collections.filter((collection) => collection !== "studentGuardians").map(async (collection) => {
       const table = COLLECTION_TABLES[collection];
+      const { sql, params } = scopeCondition(collection, this.scope);
       let rows: { readonly results: StoredRow[] };
       try {
-        rows = await this.database.prepare(`SELECT id, payload FROM ${table}`).all<StoredRow>();
+        rows = await this.database.prepare(`SELECT id, payload FROM ${table} WHERE ${sql}`).bind(...params).all<StoredRow>();
       } catch (error: unknown) {
         if (isMissingTableError(error)) return [collection, []] as const;
         throw error;
@@ -1296,8 +1365,9 @@ export class D1EduTrackRepository {
     }));
     let links: { readonly results: StudentGuardianRow[] } = { results: [] };
     if (collections.includes("studentGuardians")) {
+      const { sql, params } = scopeCondition("studentGuardians", this.scope);
       try {
-        links = await this.database.prepare("SELECT student_id, guardian_id, is_primary, created_at FROM tuition360_student_guardians").all<StudentGuardianRow>();
+        links = await this.database.prepare(`SELECT student_id, guardian_id, is_primary, created_at FROM tuition360_student_guardians WHERE ${sql}`).bind(...params).all<StudentGuardianRow>();
       } catch (error: unknown) {
         if (!isMissingTableError(error)) throw error;
       }

@@ -11,6 +11,7 @@ import { MemoryStorageAdapter } from "../app/data/storage.ts";
 import { getStudentProgress } from "../app/data/progress.ts";
 import { EduTrackService } from "../app/services/edu-track-service.ts";
 import { D1EduTrackRepository } from "../worker/repositories/d1-edutrack-repository.ts";
+import { FULL_ACCESS_SCOPE } from "../worker/integration/access-control/access-scope.ts";
 
 const migrationFiles = [
   "0001_edutrack_snapshots.sql",
@@ -157,12 +158,12 @@ async function seededRepository(failAfter = null, stats = null, files = migratio
   const database = new DatabaseSync(":memory:");
   await applyMigrations(database, files);
   database.exec("CREATE TABLE audit_events (id TEXT PRIMARY KEY, actor_user_id TEXT, actor_label TEXT, actor_email TEXT, action TEXT NOT NULL, category TEXT NOT NULL, source TEXT NOT NULL, outcome TEXT NOT NULL, target_type TEXT, target_id TEXT, before_state TEXT, after_state TEXT, metadata TEXT, request_id TEXT, created_at TEXT NOT NULL)");
-  const setup = new D1EduTrackRepository(d1(database));
+  const setup = new D1EduTrackRepository(d1(database), FULL_ACCESS_SCOPE);
   const seed = buildSeedDatabase();
   for (const resource of ["students", "curricula", "screenings", "enrolments", "lessons", "reviews", "reports"]) {
     assert.equal(await setup.replaceResource(extractTuition360Resource(seed, resource), 0), 1, resource);
   }
-  return { database, repository: new D1EduTrackRepository(d1(database, failAfter, stats)) };
+  return { database, repository: new D1EduTrackRepository(d1(database, failAfter, stats), FULL_ACCESS_SCOPE) };
 }
 
 async function nextMutation(repository) {

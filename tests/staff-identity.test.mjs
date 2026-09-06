@@ -8,6 +8,7 @@ import { MemoryStorageAdapter } from "../app/data/storage.ts";
 import { EduTrackRepository } from "../app/data/repository.ts";
 import { EduTrackService } from "../app/services/edu-track-service.ts";
 import { D1EduTrackRepository } from "../worker/repositories/d1-edutrack-repository.ts";
+import { FULL_ACCESS_SCOPE } from "../worker/integration/access-control/access-scope.ts";
 import { resolveStaffId, StaffIdentityNotLinkedError } from "../worker/integration/access-control/staff-identity.ts";
 
 const migrations = [
@@ -65,7 +66,7 @@ function d1(database) {
 
 async function seedThroughRepository(database) {
   await applyMigrations(database);
-  const repository = new D1EduTrackRepository(d1(database));
+  const repository = new D1EduTrackRepository(d1(database), FULL_ACCESS_SCOPE);
   const seed = buildSeedDatabase();
   for (const resource of ["students", "curricula", "screenings", "enrolments", "lessons", "reviews", "reports"]) {
     const envelope = extractTuition360Resource(seed, resource);

@@ -21,6 +21,7 @@ import { createRequestId } from "@zeren/reusable-auth/logging";
 import { createRuntimeLogger } from "@zeren/reusable-auth/logging";
 import { assertSameOriginMutation, CrossOriginRequestError } from "@zeren/reusable-auth/security/request-security";
 import { resolveStaffId, StaffIdentityNotLinkedError } from "./staff-identity";
+import { resolveAccessScope, type Tuition360AccessScope } from "./access-scope";
 
 export const TUITION360_STATE_PERMISSION = "administration.manage" as const;
 
@@ -33,6 +34,8 @@ export type Tuition360AuthorizedRequest = Readonly<{
   readonly requestId: string;
   /** The Tuition360 `tuition360_staff_users.id` linked to `actor.id`. Never the raw identity-provider ID. */
   readonly staffId: string;
+  /** Which rows this caller may see/write at the repository layer. */
+  readonly scope: Tuition360AccessScope;
 }>;
 
 export type Tuition360AuthEnvironment = AccessIdentityEnvironment & {
@@ -95,7 +98,8 @@ export async function authorizeTuition360Request(
     const actor = await requireActiveUser(request, {} satisfies AccessContextLike, environment.DB, configuration);
     await requirePermission(environment.DB, actor.id, permission);
     const staffId = await resolveStaffId(environment.DB, actor.id);
-    return { actor, requestId, staffId } satisfies Tuition360AuthorizedRequest;
+    const scope = resolveAccessScope(actor, staffId);
+    return { actor, requestId, staffId, scope } satisfies Tuition360AuthorizedRequest;
   } catch (error: unknown) {
     if (error instanceof CrossOriginRequestError) return Response.json({ error: "cross_origin_request" }, { status: 403 });
     if (error instanceof StaffIdentityNotLinkedError) {

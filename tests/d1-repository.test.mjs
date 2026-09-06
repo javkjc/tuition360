@@ -7,6 +7,7 @@ import { buildSeedDatabase } from "../app/data/seed.ts";
 import { MemoryStorageAdapter } from "../app/data/storage.ts";
 import { EduTrackService } from "../app/services/edu-track-service.ts";
 import { D1EduTrackRepository } from "../worker/repositories/d1-edutrack-repository.ts";
+import { FULL_ACCESS_SCOPE } from "../worker/integration/access-control/access-scope.ts";
 
 const tables = new Map();
 const revisions = new Map();
@@ -151,7 +152,7 @@ const database = {
 
 test("normalized D1 repository round-trips student relationships and pinned domain records", async () => {
   const seed = buildSeedDatabase();
-  const repository = new D1EduTrackRepository(database);
+  const repository = new D1EduTrackRepository(database, FULL_ACCESS_SCOPE);
   await repository.replaceResource(extractTuition360Resource(seed, "students"), 0);
   await repository.replaceResource(extractTuition360Resource(seed, "curricula"), 0);
   await repository.replaceResource(extractTuition360Resource(seed, "screenings"), 0);
@@ -177,13 +178,13 @@ test("normalized D1 repository round-trips student relationships and pinned doma
 
 test("resource revisions reject stale writes", async () => {
   const seed = buildSeedDatabase();
-  const repository = new D1EduTrackRepository(database);
+  const repository = new D1EduTrackRepository(database, FULL_ACCESS_SCOPE);
   const result = await repository.replaceResource(extractTuition360Resource(seed, "students"), 0);
   assert.equal(result, null);
 });
 
 test("normalized repository persists a screening completion across related resources", async () => {
-  const repository = new D1EduTrackRepository(database);
+  const repository = new D1EduTrackRepository(database, FULL_ACCESS_SCOPE);
   const localRepository = new EduTrackRepository(new MemoryStorageAdapter(await repository.load()));
   const service = new EduTrackService(localRepository);
   const sessionId = service.startScreening("STU-0003", "STF-tan", "SES-t2-d1");
@@ -204,7 +205,7 @@ test("normalized repository persists a screening completion across related resou
 
 test("normalized D1 repository rejects cross-student references and report snapshot edits", async () => {
   const seed = buildSeedDatabase();
-  const repository = new D1EduTrackRepository(database);
+  const repository = new D1EduTrackRepository(database, FULL_ACCESS_SCOPE);
   const enrolments = await repository.readResource("enrolments");
   const tamperedEnrolments = structuredClone(seed);
   tamperedEnrolments.enrolments.find((item) => item.id === "ENR-m-1").curriculumVersionId = "CV-fcp-b-v2";
@@ -232,7 +233,7 @@ test("normalized D1 repository rejects cross-student references and report snaps
 
 test("normalized D1 repository rejects direct enrolment student and version mutations", async () => {
   const seed = buildSeedDatabase();
-  const repository = new D1EduTrackRepository(database);
+  const repository = new D1EduTrackRepository(database, FULL_ACCESS_SCOPE);
   const enrolments = await repository.readResource("enrolments");
   const studentMutation = structuredClone(seed);
   studentMutation.enrolments.find((item) => item.id === "ENR-m-1").studentId = "STU-0001";

@@ -7,6 +7,7 @@ import { generateKeyPair, SignJWT } from "jose";
 import { extractTuition360Resource } from "../app/data/api-contract.ts";
 import { buildSeedDatabase } from "../app/data/seed.ts";
 import { D1EduTrackRepository } from "../worker/repositories/d1-edutrack-repository.ts";
+import { FULL_ACCESS_SCOPE } from "../worker/integration/access-control/access-scope.ts";
 import { handleReviewRequest, reviewMutationPermissions } from "../worker/review-api.ts";
 
 const baseEnvironment = {
@@ -80,7 +81,7 @@ async function applicationDatabase() {
       }
     },
   };
-  const repository = new D1EduTrackRepository(d1);
+  const repository = new D1EduTrackRepository(d1, FULL_ACCESS_SCOPE);
   const seed = buildSeedDatabase();
   for (const resource of ["students", "curricula", "screenings", "enrolments", "lessons", "reviews", "reports"]) {
     assert.equal(await repository.replaceResource(extractTuition360Resource(seed, resource), 0), 1, resource);

@@ -188,7 +188,7 @@ async function executeReviewMutation(
   authorizationOptions: ReviewAuthorizationOptions,
 ): Promise<Response> {
   if (!environment.DB) return Response.json({ error: "production_storage_unavailable" }, { status: 503 });
-  const repository = new D1EduTrackRepository(environment.DB);
+  const repository = new D1EduTrackRepository(environment.DB, authorization.scope);
   try {
     const before = await repository.load();
     const current = before.reviews.find((review) => review.id === reviewId);
@@ -273,7 +273,7 @@ export async function handleReviewRequest(request: Request, environment: Tuition
     if (authorization instanceof Response) return authorization;
     if (!environment.DB) return Response.json({ error: "production_storage_unavailable" }, { status: 503 });
     try {
-      const repository = new D1EduTrackRepository(environment.DB);
+      const repository = new D1EduTrackRepository(environment.DB, authorization.scope);
       const reviewId = segments[0] ?? null;
       if (!reviewId) return Response.json(await repository.readResource("reviews"));
       const bundle = await repository.getReviewBundle(reviewId);

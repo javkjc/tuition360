@@ -5,6 +5,7 @@ import { createAuditLogger } from "@zeren/reusable-auth/logging";
 import type { Tuition360D1Statement } from "./repositories/d1-edutrack-repository";
 import { payloadIntegrityLogFields } from "./repositories/d1-edutrack-repository";
 import { CrossOriginRequestError, assertSameOriginMutation } from "@zeren/reusable-auth/security/request-security";
+import { FULL_ACCESS_SCOPE } from "./integration/access-control/access-scope";
 
 type JsonRecord = Readonly<Record<string, unknown>>;
 
@@ -63,7 +64,11 @@ async function handleParentReportRequest(request: Request, database: D1Database 
     if (error instanceof URIError) return Response.json({ error: "parent_report_not_found" }, { status: 404 });
     throw error;
   }
-  const repository = new D1EduTrackRepository(database);
+  // This is the guardian token-based access path (out of scope for staff row-level
+  // scoping): ownership is established entirely by the hashed share token inside
+  // findParentReport/recordParentDecision, which never call the scoped read/list
+  // methods below. Full access here is intentional, not a bypass.
+  const repository = new D1EduTrackRepository(database, FULL_ACCESS_SCOPE);
   if (request.method === "POST") {
     try {
       assertSameOriginMutation(request);

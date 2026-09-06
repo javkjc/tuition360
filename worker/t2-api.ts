@@ -169,7 +169,7 @@ async function readScreenings(request: Request, environment: Tuition360AuthEnvir
   if (authorization instanceof Response) return authorization;
   if (!environment.DB) return Response.json({ error: "production_storage_unavailable" }, { status: 503 });
   try {
-    return Response.json(await new D1EduTrackRepository(environment.DB).readResource("screenings"));
+    return Response.json(await new D1EduTrackRepository(environment.DB, authorization.scope).readResource("screenings"));
   } catch (error: unknown) {
     createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({ event: "tuition360.t2.screenings_read_failed", fields: { errorName: error instanceof Error ? error.name : "UnknownError", ...payloadIntegrityLogFields(error) } });
     return Response.json({ error: "screenings_read_failed" }, { status: 500 });
@@ -181,7 +181,7 @@ async function readScreening(request: Request, environment: Tuition360AuthEnviro
   if (authorization instanceof Response) return authorization;
   if (!environment.DB) return Response.json({ error: "production_storage_unavailable" }, { status: 503 });
   try {
-    const database = await new D1EduTrackRepository(environment.DB).loadForResources(["screenings", "students", "curricula"]);
+    const database = await new D1EduTrackRepository(environment.DB, authorization.scope).loadForResources(["screenings", "students", "curricula"]);
     const screening = database.assessmentSessions.find((item) => item.id === screeningId && item.kind === "screening");
     if (!screening) return Response.json({ error: "screening_not_found" }, { status: 404 });
     const student = database.students.find((item) => item.id === screening.studentId);
@@ -209,7 +209,7 @@ async function handleSingleResourceMutation(
   if (!environment.DB) return Response.json({ error: "production_storage_unavailable" }, { status: 503 });
   const revision = expectedRevision(body);
   if (revision === null) return Response.json({ error: "invalid_revision" }, { status: 400 });
-  const repository = new D1EduTrackRepository(environment.DB);
+  const repository = new D1EduTrackRepository(environment.DB, authorization.scope);
   try {
     const before = await repository.readResource(resource);
     const localRepository = new EduTrackRepository(new MemoryStorageAdapter(await repository.load()));
@@ -252,7 +252,7 @@ async function completeScreening(request: Request, environment: Tuition360AuthEn
   const revisions = expectedRevisions(body, ["screenings", "students", "enrolments", "reports"]);
   if (!scores || observations === null || !revisions) return Response.json({ error: "invalid_screening_request" }, { status: 400 });
   if (!environment.DB) return Response.json({ error: "production_storage_unavailable" }, { status: 503 });
-  const repository = new D1EduTrackRepository(environment.DB);
+  const repository = new D1EduTrackRepository(environment.DB, authorization.scope);
   try {
     const before = await repository.load();
     const localRepository = new EduTrackRepository(new MemoryStorageAdapter(before));
@@ -293,7 +293,7 @@ async function recordDecision(request: Request, environment: Tuition360AuthEnvir
   const revision = expectedRevision(body);
   if (!decision || revision === null) return Response.json({ error: "invalid_screening_decision" }, { status: 400 });
   if (!environment.DB) return Response.json({ error: "production_storage_unavailable" }, { status: 503 });
-  const repository = new D1EduTrackRepository(environment.DB);
+  const repository = new D1EduTrackRepository(environment.DB, authorization.scope);
   try {
     const before = await repository.readResource("enrolments");
     const localRepository = new EduTrackRepository(new MemoryStorageAdapter(await repository.load()));

@@ -102,7 +102,7 @@ async function mutateAssignment(
   expectedResourceRevision: number,
 ): Promise<Response> {
   if (!environment.DB) return Response.json({ error: "production_storage_unavailable" }, { status: 503 });
-  const repository = new D1EduTrackRepository(environment.DB);
+  const repository = new D1EduTrackRepository(environment.DB, authorization.scope);
   try {
     const lessonSessionId = operation === "create" && typeof input !== "number" && "lessonSessionId" in input ? input.lessonSessionId : null;
     const target = assignmentId ? await repository.getTakeHomeAssignment(assignmentId) : null;
@@ -177,7 +177,7 @@ export async function handleAssignmentRequest(
     if (authorization instanceof Response) return authorization;
     if (!environment.DB) return Response.json({ error: "production_storage_unavailable" }, { status: 503 });
     try {
-      const repository = new D1EduTrackRepository(environment.DB);
+      const repository = new D1EduTrackRepository(environment.DB, authorization.scope);
       if (assignmentId && command) return Response.json({ error: "assignment_not_found" }, { status: 404 });
       if (assignmentId) {
         const assignment = await repository.getTakeHomeAssignment(assignmentId);
