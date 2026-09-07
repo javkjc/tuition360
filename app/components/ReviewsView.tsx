@@ -40,7 +40,9 @@ export function ReviewsIndexView() {
           report: db.reportVersions.find((item) => item.reviewId === review.id && item.status === "current") ?? null,
           ready: (() => {
             const enrolment = db.enrolments.find((item) => item.id === review.enrolmentId && item.studentId === review.studentId);
-            return enrolment ? getEnrolmentProgress(db, enrolment).readyForReview : false;
+            if (!enrolment) return false;
+            const progress = getEnrolmentProgress(db, enrolment);
+            return progress.reviewProgress.find((item) => item.review.id === review.id)?.eligible ?? false;
           })(),
         };
       }),
@@ -226,14 +228,15 @@ export function ReviewDetailView({ studentId, reviewId }: { studentId: string; r
             }}
           />
         ) : null}
-        {review.status === "completed" ? <CompletedReviewNote sessionId={review.sessionId} reportVersionId={review.reportVersionId ?? null} /> : null}
+        {review.status === "completed" ? <CompletedReviewNote review={review} sessionId={review.sessionId} reportVersionId={review.reportVersionId ?? null} /> : null}
+        {review.status === "completed" && review.kind === "mid_review" ? <ContinueLessonDeliveryAction studentId={studentId} enrolment={enrolment} /> : null}
         {review.status === "completed" ? <NextCurriculumAction studentId={studentId} review={review} enrolment={enrolment} report={report} /> : null}
       </Panel>
     </div>
   );
 }
 
-function CompletedReviewNote({ sessionId, reportVersionId }: { sessionId: string | null; reportVersionId: string | null }) {
+function CompletedReviewNote({ review, sessionId, reportVersionId }: { review: Review; sessionId: string | null; reportVersionId: string | null }) {
   const db = useEduTrackDatabase();
   const session = sessionId ? db.assessmentSessions.find((item) => item.id === sessionId) : null;
   const report = reportVersionId ? db.reportVersions.find((item) => item.id === reportVersionId) ?? null : session ? db.reportVersions.find((item) => item.sessionId === session.id && item.enrolmentId === session.enrolmentId && item.status === "current") ?? null : null;
@@ -241,7 +244,20 @@ function CompletedReviewNote({ sessionId, reportVersionId }: { sessionId: string
   return (
     <div className="panel-footer-action">
       <StatusPill tone="teal">{`${session.overallScore ?? "—"} / 100 · ${session.tierResult ? TIER_PROFILES[session.tierResult].label : "—"}`}</StatusPill>
-      {report ? <Link href={`/reports/${report.id}`} className="button button-primary button-compact">Open published report <Icon glyph="→" /></Link> : null}
+      {report ? <Link href={`/reports/${report.id}`} className="button button-primary button-compact">View report <Icon glyph="→" /></Link> : null}
+      {report && review.kind === "final_review" ? <Link href={`/reports/${report.id}#share-record`} className="button button-secondary button-compact">Share report <Icon glyph="↗" /></Link> : null}
+    </div>
+  );
+}
+
+function ContinueLessonDeliveryAction({ studentId, enrolment }: { studentId: string; enrolment: Enrolment | null }) {
+  const db = useEduTrackDatabase();
+  if (!enrolment || enrolment.status !== "in_progress") return null;
+  const currentLesson = db.lessonSessions.find((item) => item.enrolmentId === enrolment.id && item.status === "current");
+  if (!currentLesson) return null;
+  return (
+    <div className="panel-footer-action">
+      <Link href={`/students/${studentId}/enrolments/${enrolment.id}/lessons/${currentLesson.id}`} className="button button-primary button-compact">Continue lesson delivery <Icon glyph="→" /></Link>
     </div>
   );
 }

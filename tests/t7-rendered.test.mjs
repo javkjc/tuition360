@@ -19,5 +19,6 @@ test("completed curriculum review exposes a staff-only exact-version next-curric
   assert.match(html, /Next curriculum version/);
   assert.match(html, /Start next curriculum/);
   assert.match(html, /Select a published curriculum version/);
-  assert.match(html, /Open published report/);
+  assert.match(html, /View report/);
+  assert.match(html, /Share report/);
 });

@@ -12,6 +12,136 @@ import type {
 import type { EduTrackDatabase } from "./storage";
 import { enrolmentStatusLabel, getEnrolmentProgress, getStudentProgress, isCurrentEnrolmentStatus, type EnrolmentProgress } from "./progress";
 
+/**
+ * The single kind of onward action to surface for a student's current stage
+ * in the journey. `start_screening` and `start_curriculum` are triggered via
+ * a service call in the UI layer (no plain navigation target); every other
+ * kind is a plain link, carried in `href`.
+ */
+export type StudentPrimaryActionKind =
+  | "start_screening"
+  | "continue_screening"
+  | "awaiting_parent_decision"
+  | "start_curriculum"
+  | "continue_lesson"
+  | "start_mid_review"
+  | "continue_mid_review"
+  | "start_final_review"
+  | "continue_final_review"
+  | "view_report"
+  | "start_next_curriculum"
+  | "none";
+
+export interface StudentPrimaryAction {
+  readonly kind: StudentPrimaryActionKind;
+  readonly label: string;
+  readonly href: string | null;
+  /** Set only for "start_curriculum" — the enrolment the onClick handler should start. */
+  readonly enrolmentId: string | null;
+}
+
+const NO_ACTION: StudentPrimaryAction = { kind: "none", label: "", href: null, enrolmentId: null };
+
+/**
+ * Derives the one next action that best represents where a student is in
+ * their journey: Start Screening → Record Parent Decision → Start Curriculum
+ * → Continue Lesson → Start Mid Review → Continue Lessons → Start Final
+ * Review → View/Share Report → Start Next Curriculum. Entirely derived from
+ * existing enrolment/review/report state — no new status field is needed.
+ */
+export function getStudentPrimaryAction(db: EduTrackDatabase, studentId: string): StudentPrimaryAction {
+  const progress = getStudentProgress(db, studentId);
+  const current = progress.currentEnrolment;
+  const pending = progress.pendingEnrolments[0] ?? null;
+
+  // A completed enrolment is never `currentEnrolment` (isCurrentEnrolmentStatus excludes
+  // "completed"/"cancelled" by design — it moves to `historicalEnrolments` instead). So the
+  // "curriculum just finished" stage only exists when there is nothing current or pending:
+  // the most recently created enrolment (last in the ascending-by-createdAt history) is the
+  // one whose outcome is still live for the student.
+  if (!current && !pending) {
+    const lastHistorical = progress.historicalEnrolments[progress.historicalEnrolments.length - 1] ?? null;
+    if (lastHistorical && lastHistorical.enrolment.status === "completed" && lastHistorical.finalReport) {
+      const nextCurriculumQueued = db.enrolments.some((item) => item.previousEnrolmentId === lastHistorical.enrolment.id);
+      if (!nextCurriculumQueued) {
+        const finalReview = lastHistorical.reviewProgress.find(
+          (item) => item.review.kind === "final_review" && item.review.status === "completed",
+        );
+        return finalReview
+          ? {
+              kind: "start_next_curriculum",
+              label: "Start next curriculum",
+              href: `/students/${studentId}/reviews/${finalReview.review.id}`,
+              enrolmentId: null,
+            }
+          : { kind: "view_report", label: "View report", href: `/reports/${lastHistorical.finalReport.id}`, enrolmentId: null };
+      }
+    }
+  }
+
+  if (current && current.enrolment.status === "in_progress") {
+    const nextReview = current.nextPendingReview;
+    if (nextReview && nextReview.eligible) {
+      const inProgress = nextReview.review.status === "in_progress";
+      const reviewLabel = nextReview.review.kind === "mid_review" ? "mid review" : "final review";
+      const kind: StudentPrimaryActionKind =
+        nextReview.review.kind === "mid_review"
+          ? inProgress ? "continue_mid_review" : "start_mid_review"
+          : inProgress ? "continue_final_review" : "start_final_review";
+      return {
+        kind,
+        label: `${inProgress ? "Continue" : "Start"} ${reviewLabel}`,
+        href: `/students/${studentId}/reviews/${nextReview.review.id}`,
+        enrolmentId: null,
+      };
+    }
+    if (current.currentLesson) {
+      return {
+        kind: "continue_lesson",
+        label: "Continue lesson",
+        href: `/students/${studentId}/enrolments/${current.enrolment.id}/lessons/${current.currentLesson.id}`,
+        enrolmentId: null,
+      };
+    }
+    return NO_ACTION;
+  }
+
+  if (current && (current.enrolment.status === "parent_accepted" || current.enrolment.status === "enrolled")) {
+    return { kind: "start_curriculum", label: "Start curriculum", href: null, enrolmentId: current.enrolment.id };
+  }
+
+  if (pending && pending.enrolment.status === "recommended") {
+    const recommendationReport = pending.screening
+      ? db.reportVersions.find(
+          (item) =>
+            item.sessionId === pending.screening!.session.id &&
+            item.type === "screening_evaluation" &&
+            item.status === "current",
+        ) ?? null
+      : null;
+    return recommendationReport
+      ? {
+          kind: "awaiting_parent_decision",
+          label: "View recommendation report",
+          href: `/reports/${recommendationReport.id}`,
+          enrolmentId: null,
+        }
+      : NO_ACTION;
+  }
+
+  if (!current && !pending) {
+    const draft = draftScreening(db, studentId);
+    if (draft) {
+      return { kind: "continue_screening", label: "Continue screening", href: `/students/${studentId}/screenings/${draft.id}`, enrolmentId: null };
+    }
+    if (!completedScreening(db, studentId)) {
+      return { kind: "start_screening", label: "Start screening", href: null, enrolmentId: null };
+    }
+  }
+
+  return NO_ACTION;
+}
+
 /** Read-model helpers: pure functions over the database snapshot. */
 
 export type EnrolmentDetail = EnrolmentProgress;

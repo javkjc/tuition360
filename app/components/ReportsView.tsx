@@ -123,20 +123,22 @@ export function ReportVersionDetailView({ reportVersionId }: { reportVersionId: 
           <div className="record-grid"><div><span>Lessons</span><strong>{report.lessonsCompleted !== undefined ? `${report.lessonsCompleted} / ${report.lessonsTotal ?? "—"}` : "—"}</strong></div><div><span>Take-home</span><strong>{report.takeHomeCompleted !== undefined ? `${report.takeHomeCompleted} / ${report.takeHomeAssigned ?? "—"}` : "—"}</strong></div><div><span>Review outcome</span><strong>{report.reviewOutcome ?? "—"}</strong></div><div><span>Recommendation</span><strong>{report.recommendation ?? recommendation?.name ?? "—"}</strong></div></div>
           <div className="report-comment"><span className="overline">Teacher summary</span><p>{report.teacherSummary || "—"}</p></div>
         </Panel>
-        <Panel title="Share record" eyebrow="Parent access">
-          <div className="share-record">
-            <div className="share-record-row"><span>Guardian</span><strong>{guardian?.email ?? "—"}</strong></div>
-            <div className="share-record-row"><span>Sent</span><strong>{share ? share.createdAt.slice(0, 10) : "—"}</strong></div>
-            <div className="share-record-row"><span>First viewed</span><strong>{share?.firstViewedAt ? share.firstViewedAt.slice(0, 10) : "Not yet viewed"}</strong></div>
-            <div className="share-record-row"><span>Last viewed</span><strong>{share?.lastViewedAt ? share.lastViewedAt.slice(0, 10) : "—"}</strong></div>
-            <div className="share-record-row"><span>Share status</span><StatusPill tone={share ? (share.status === "viewed" ? "teal" : "amber") : "neutral"}>{share ? share.status : "not shared"}</StatusPill></div>
-          </div>
-          {share ? (
-            <div className="panel-footer-action">
-              <Link href={`/parent/report/${share.token}`} className="button button-secondary">Simulate parent access</Link>
+        <div id="share-record">
+          <Panel title="Share record" eyebrow="Parent access">
+            <div className="share-record">
+              <div className="share-record-row"><span>Guardian</span><strong>{guardian?.email ?? "—"}</strong></div>
+              <div className="share-record-row"><span>Sent</span><strong>{share ? share.createdAt.slice(0, 10) : "—"}</strong></div>
+              <div className="share-record-row"><span>First viewed</span><strong>{share?.firstViewedAt ? share.firstViewedAt.slice(0, 10) : "Not yet viewed"}</strong></div>
+              <div className="share-record-row"><span>Last viewed</span><strong>{share?.lastViewedAt ? share.lastViewedAt.slice(0, 10) : "—"}</strong></div>
+              <div className="share-record-row"><span>Share status</span><StatusPill tone={share ? (share.status === "viewed" ? "teal" : "amber") : "neutral"}>{share ? share.status : "not shared"}</StatusPill></div>
             </div>
-          ) : null}
-        </Panel>
+            {share ? (
+              <div className="panel-footer-action">
+                <Link href={`/parent/report/${share.token}`} className="button button-secondary">Simulate parent access</Link>
+              </div>
+            ) : null}
+          </Panel>
+        </div>
       </div>
     </div>
   );

@@ -1,4 +1,4 @@
-import type { CurriculumVersion, Enrolment, LessonSession } from "./types";
+import type { CurriculumVersion, Enrolment, LessonSession, ReviewKind } from "./types";
 import type { EduTrackDatabase } from "../../data/storage";
 
 export type LessonSetReadiness = {
@@ -8,6 +8,42 @@ export type LessonSetReadiness = {
   readonly expectedTotal: number;
   readonly completed: number;
 };
+
+export type ReviewLessonCounts = {
+  readonly completed: number;
+  readonly total: number;
+};
+
+/**
+ * Lesson counts eligible for review-readiness checks: `total` is only ever
+ * the expected lesson count when the session set is structurally exact
+ * (matches `LessonSetReadiness.valid`) — an incomplete/misaligned set never
+ * reports readiness, regardless of how many sessions happen to be marked
+ * completed.
+ */
+export function reviewLessonCounts(lessonSet: LessonSetReadiness): ReviewLessonCounts {
+  return {
+    completed: lessonSet.completed,
+    total: lessonSet.valid ? lessonSet.expectedTotal : 0,
+  };
+}
+
+/**
+ * Single source of truth for review-readiness: a mid-review is eligible once
+ * its own `dueAfterLessonOrder` milestone is reached, a final review only once
+ * every lesson is complete. Both `edu-track-service.ts` (authorization) and
+ * `progress.ts` (UI readiness) must use this — they previously diverged, with
+ * the UI wrongly requiring full completion for mid-review readiness too.
+ */
+export function isReviewEligible(
+  counts: ReviewLessonCounts,
+  review: { readonly kind: ReviewKind; readonly dueAfterLessonOrder: number },
+): boolean {
+  if (counts.total <= 0) return false;
+  return review.kind === "final_review"
+    ? counts.completed === counts.total
+    : counts.completed >= review.dueAfterLessonOrder;
+}
 
 export function exactLessonSetReadiness(
   database: EduTrackDatabase,

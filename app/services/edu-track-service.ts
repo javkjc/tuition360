@@ -24,7 +24,7 @@ import {
 } from "../lib/domain/types.ts";
 import { EduTrackRepository } from "../data/repository.ts";
 import type { EduTrackDatabase } from "../data/storage.ts";
-import { exactLessonSetReadiness } from "../lib/domain/lesson-set-integrity.ts";
+import { exactLessonSetReadiness, isReviewEligible, reviewLessonCounts as deriveReviewLessonCounts } from "../lib/domain/lesson-set-integrity.ts";
 import { isActiveParentShare } from "../lib/domain/parent-share.ts";
 
 /** Typed domain failure — UI surfaces message; no silent fallbacks anywhere. */
@@ -1495,19 +1495,13 @@ function assertReviewOwnership(database: EduTrackDatabase, review: Review): Enro
 function reviewLessonCounts(database: EduTrackDatabase, enrolment: Enrolment): { completed: number; total: number } {
   const version = database.curriculumVersions.find((item) => item.id === enrolment.curriculumVersionId);
   const lessonSet = version ? exactLessonSetReadiness(database, enrolment, version) : null;
-  return {
-    completed: lessonSet?.completed ?? 0,
-    total: lessonSet?.valid ? lessonSet.expectedTotal : 0,
-  };
+  return lessonSet ? deriveReviewLessonCounts(lessonSet) : { completed: 0, total: 0 };
 }
 
 function assertReviewEligibility(database: EduTrackDatabase, review: Review, enrolment: Enrolment): void {
   if (enrolment.status !== "in_progress") throw new DomainError("Review is not available for this enrolment");
   const counts = reviewLessonCounts(database, enrolment);
-  const eligible = review.kind === "final_review"
-    ? counts.total > 0 && counts.completed === counts.total
-    : counts.total > 0 && counts.completed >= review.dueAfterLessonOrder;
-  if (!eligible) throw new DomainError("Enrolment is not ready for this review");
+  if (!isReviewEligible(counts, review)) throw new DomainError("Enrolment is not ready for this review");
 }
 
 function reviewDraftScores(rawScores: readonly string[], maximum: number, criterionCount: number): Array<number | null> {

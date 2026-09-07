@@ -105,7 +105,19 @@ export function EnrolmentDetailView({ studentId, enrolmentId }: { studentId: str
           value={detail.lessonsProgress.percent}
           label={`${detail.lessonsProgress.completed} of ${detail.lessonsProgress.total} lessons completed — ${detail.lessonsProgress.percent}%`}
         />
-        {detail.readyForReview ? <div className="progress-callout" role="status"><div><strong>Ready for Curriculum Review</strong><span>All lesson sessions are complete. Enrolment remains in progress until Curriculum Review.</span></div></div> : null}
+        {detail.readyForReview && detail.nextPendingReview ? (
+          <div className="progress-callout" role="status">
+            <div>
+              <strong>Ready for Curriculum Review</strong>
+              <span>
+                {detail.nextPendingReview.review.kind === "mid_review"
+                  ? `Lesson ${detail.nextPendingReview.review.dueAfterLessonOrder} of ${detail.lessonsProgress.total} has been completed. Enrolment remains in progress until Mid Review.`
+                  : "All lesson sessions are complete. Enrolment remains in progress until Curriculum Review."}
+              </span>
+            </div>
+            <Link href={`/students/${studentId}/reviews/${detail.nextPendingReview.review.id}`} className="button button-secondary button-compact">Open review <Icon glyph="→" /></Link>
+          </div>
+        ) : null}
         <div className="curriculum-history">
           {detail.lessons.map((lesson) => (
             <Link
@@ -146,7 +158,9 @@ export function EnrolmentDetailView({ studentId, enrolmentId }: { studentId: str
       <Panel title="Reviews" eyebrow="Review points">
         <div className="review-summary-grid">
           {detail.reviews.map((review) => {
-            const session = detail.reviewProgress.find((item) => item.review.id === review.id)?.session ?? null;
+            const rowProgress = detail.reviewProgress.find((item) => item.review.id === review.id) ?? null;
+            const session = rowProgress?.session ?? null;
+            const ready = rowProgress?.eligible ?? false;
             return (
               <Link
                 key={review.id}
@@ -159,11 +173,11 @@ export function EnrolmentDetailView({ studentId, enrolmentId }: { studentId: str
                   <span>
                     {session?.overallScore != null
                       ? `${session.overallScore} / 100`
-                      : review.status === "in_progress" ? "In progress" : review.status === "completed" ? "Completed" : detail.readyForReview ? "Ready for review" : `Due after lesson ${review.dueAfterLessonOrder}`}
+                      : review.status === "in_progress" ? "In progress" : review.status === "completed" ? "Completed" : ready ? "Ready for review" : `Due after lesson ${review.dueAfterLessonOrder}`}
                   </span>
                 </div>
-                <StatusPill tone={review.status === "completed" ? "teal" : review.status === "in_progress" ? "blue" : detail.readyForReview ? "amber" : "neutral"}>{review.status === "completed" ? "Completed" : review.status === "in_progress" ? "In progress" : detail.readyForReview ? "Ready" : "Not ready"}</StatusPill>
-                {detail.reviewProgress.find((item) => item.review.id === review.id)?.report ? <StatusPill tone="teal">Report available</StatusPill> : null}
+                <StatusPill tone={review.status === "completed" ? "teal" : review.status === "in_progress" ? "blue" : ready ? "amber" : "neutral"}>{review.status === "completed" ? "Completed" : review.status === "in_progress" ? "In progress" : ready ? "Ready" : "Not ready"}</StatusPill>
+                {rowProgress?.report ? <StatusPill tone="teal">Report available</StatusPill> : null}
                 <Icon glyph="›" />
               </Link>
             );
