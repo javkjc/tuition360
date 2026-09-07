@@ -654,9 +654,11 @@ export class EduTrackService {
       createdAt: timestamp,
       updatedAt: timestamp,
     };
+    const reviews = scaffoldReviewsForEnrolment(enrolment, version, timestamp);
     this.repo.mutate((current) => ({
       ...current,
       enrolments: [...current.enrolments, enrolment],
+      reviews: [...current.reviews, ...reviews],
       activityRecords: [activity("enrolment_created", input.studentId, "enrolment", enrolment.id, this.actorStaffId ?? teacherId, "Enrolment created", "blue"), ...current.activityRecords],
     }));
     return enrolment;
@@ -712,9 +714,11 @@ export class EduTrackService {
       sourceReviewId: review.id,
     };
     if (database.enrolments.some((item) => item.id === enrolment.id)) throw new DomainError(`Enrolment already exists: ${enrolment.id}`);
+    const reviews = scaffoldReviewsForEnrolment(enrolment, version, timestamp);
     const acknowledged = this.repo.mutate((current) => ({
       ...current,
       enrolments: [...current.enrolments, enrolment],
+      reviews: [...current.reviews, ...reviews],
       activityRecords: [activity("next_curriculum_enrolment_created", previous.studentId, "enrolment", enrolment.id, this.actorStaffId ?? teacherId, `${definition.name} enrolment created from completed review`, "blue"), ...current.activityRecords],
     }));
     return acknowledged instanceof Promise ? acknowledged.then((ok) => {
@@ -1855,6 +1859,61 @@ export class EduTrackService {
     });
     return mutationAcknowledgement(result);
   }
+}
+
+/**
+ * Every enrolment needs its review scaffolding created up front — nothing else
+ * in the app ever creates a Review row. Without this, an enrolment can never
+ * legally reach `completed` (review-gated, see `canTransition`/
+ * `enrolment_completion_requires_review`) and `createNextEnrolment` can never
+ * find the completed final review it requires. One row per review point:
+ * a mid-review (skipped for a single-lesson curriculum, which has no
+ * meaningful mid-point) and always exactly one final review.
+ */
+function scaffoldReviewsForEnrolment(enrolment: Enrolment, version: CurriculumVersion, timestamp: string): Review[] {
+  const lastLessonNumber = version.lessonTemplateIds.length;
+  const reviews: Review[] = [];
+  if (lastLessonNumber > 1) {
+    reviews.push({
+      id: nextId("REV"),
+      enrolmentId: enrolment.id,
+      studentId: enrolment.studentId,
+      curriculumVersionId: version.id,
+      reviewerId: enrolment.teacherId,
+      kind: "mid_review",
+      status: "due",
+      sessionId: null,
+      dueAfterLessonOrder: Math.max(1, Math.min(version.midReviewLessonNumber, lastLessonNumber - 1)),
+      observations: "",
+      outcome: null,
+      recommendation: null,
+      reportVersionId: null,
+      revision: 1,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      completedAt: null,
+    });
+  }
+  reviews.push({
+    id: nextId("REV"),
+    enrolmentId: enrolment.id,
+    studentId: enrolment.studentId,
+    curriculumVersionId: version.id,
+    reviewerId: enrolment.teacherId,
+    kind: "final_review",
+    status: "due",
+    sessionId: null,
+    dueAfterLessonOrder: Math.max(1, lastLessonNumber),
+    observations: "",
+    outcome: null,
+    recommendation: null,
+    reportVersionId: null,
+    revision: 1,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+    completedAt: null,
+  });
+  return reviews;
 }
 
 function normalizeReview(review: Review, enrolment: Enrolment, timestamp: string): Review {

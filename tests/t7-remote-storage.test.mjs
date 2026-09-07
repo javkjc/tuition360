@@ -34,11 +34,17 @@ test("demo and production adapters share next-curriculum eligibility, version pi
     assert.equal(body.curriculumVersionId, "CV-acp-c-v1");
     assert.equal(body.teacherId, "STF-tan");
     assert.deepEqual(body.expectedRevisions, { enrolments: 0, reviews: 0 });
-    assert.equal(body.expectedRevision, 0);
     const before = serverRepository.getSnapshot();
     const next = await serverService.createNextEnrolment(body.previousEnrolmentId ?? "ENR-j-1", body.sourceReviewId, { curriculumId: body.curriculumId, curriculumVersionId: body.curriculumVersionId, studentId: body.studentId, teacherId: body.teacherId, enrolmentId: body.enrolmentId });
     const after = serverRepository.getSnapshot();
-    return Response.json({ resource: "enrolments", revision: 1, patch: { enrolments: [next], activityRecords: after.activityRecords.filter((item) => !before.activityRecords.some((candidate) => candidate.id === item.id)) } });
+    const newReviews = after.reviews.filter((item) => !before.reviews.some((candidate) => candidate.id === item.id));
+    assert.equal(newReviews.length, 2, "next enrolment must be scaffolded with its own mid/final review rows");
+    return Response.json({
+      responses: [
+        { resource: "enrolments", revision: 1, patch: { enrolments: [next], activityRecords: after.activityRecords.filter((item) => !before.activityRecords.some((candidate) => candidate.id === item.id)) } },
+        { resource: "reviews", revision: 1, patch: { reviews: newReviews, assessmentSessions: [], activityRecords: [] } },
+      ],
+    });
   };
   try {
     const remote = new RemoteStorageAdapter(new MemoryStorageAdapter(buildSeedDatabase()));
@@ -48,6 +54,7 @@ test("demo and production adapters share next-curriculum eligibility, version pi
     await settle();
     assert.equal(next.previousEnrolmentId, "ENR-j-1");
     assert.equal(repository.getSnapshot().enrolments.filter((item) => item.previousEnrolmentId === "ENR-j-1").length, 1);
+    assert.equal(repository.getSnapshot().reviews.filter((item) => item.enrolmentId === next.id).length, 2, "client cache must reconcile the server-assigned review rows, not keep its own optimistic guess");
     const repeated = await service.createNextEnrolment("ENR-j-1", "REV-j-e1-final", { curriculumId: "CUR-acp-c", curriculumVersionId: "CV-acp-c-v1" });
     assert.equal(repeated.id, next.id);
     assert.deepEqual(calls, ["/api/enrolments/ENR-j-1/next"]);

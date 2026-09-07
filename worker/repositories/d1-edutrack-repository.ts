@@ -114,6 +114,7 @@ export type Tuition360ReviewMutation = Readonly<{
 
 export type Tuition360NextEnrolmentMutation = Readonly<{
   readonly enrolment: Enrolment;
+  readonly reviews: readonly Review[];
   readonly activityRecords: readonly ActivityRecord[];
   readonly expectedRevisions: ReadonlyMap<Tuition360Resource, number>;
 }>;
@@ -1141,9 +1142,15 @@ export class D1EduTrackRepository {
       return new Map([["enrolments", enrolmentRevision], ["reviews", reviewRevision]]);
     }
     if (!previous || !sourceReview) throw new InvalidDomainTransitionError("next_enrolment_source_missing");
+    for (const review of mutation.reviews) {
+      if (review.enrolmentId !== next.id || review.studentId !== next.studentId) {
+        throw new InvalidDomainTransitionError("review_reference");
+      }
+    }
     const nextDatabase: EduTrackDatabase = {
       ...before,
       enrolments: [...before.enrolments, next],
+      reviews: [...before.reviews, ...mutation.reviews],
       activityRecords: [...before.activityRecords, ...mutation.activityRecords],
     };
     validateResourceTransition(before, nextDatabase, "enrolments");
@@ -1162,10 +1169,14 @@ export class D1EduTrackRepository {
       return !existingRecord;
     });
     const now = new Date().toISOString();
+    const nextReviewRevision = mutation.reviews.length > 0 ? reviewRevision + 1 : reviewRevision;
     const statements: D1Statement[] = [
       ...this.revisionStatements("enrolments", mutation.expectedRevisions.get("enrolments") ?? 0, enrolmentRevision + 1, now),
-      ...this.revisionCheckStatements("reviews", mutation.expectedRevisions.get("reviews") ?? 0),
+      ...(mutation.reviews.length > 0
+        ? this.revisionStatements("reviews", mutation.expectedRevisions.get("reviews") ?? 0, nextReviewRevision, now)
+        : this.revisionCheckStatements("reviews", mutation.expectedRevisions.get("reviews") ?? 0)),
       insertEntityStatement(this.database, "enrolments", next, now, null, null, true),
+      ...mutation.reviews.map((review) => insertReviewStatement(this.database, review, now)),
       ...newActivities.map((record) => insertEntityStatement(this.database, "activityRecords", record, now, null)),
       ...auditStatements,
     ];
@@ -1180,7 +1191,7 @@ export class D1EduTrackRepository {
       if (latestRevisions[0] !== mutation.expectedRevisions.get("enrolments") || latestRevisions[1] !== mutation.expectedRevisions.get("reviews")) return null;
       throw error;
     }
-    return new Map([["enrolments", enrolmentRevision + 1], ["reviews", reviewRevision]]);
+    return new Map([["enrolments", enrolmentRevision + 1], ["reviews", nextReviewRevision]]);
   }
 
   async persistLessonMutation(

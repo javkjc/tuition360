@@ -603,23 +603,26 @@ export class RemoteStorageAdapter implements StorageAdapter {
           enrolments: this.revisions.get("enrolments") ?? 0,
           reviews: this.revisions.get("reviews") ?? 0,
         };
-        return {
-          primary: await this.flushCommand(
-            `/api/enrolments/${nextEnrolment.previousEnrolmentId}/next`,
-            "POST",
-            {
-              studentId: nextEnrolment.studentId,
-              enrolmentId: nextEnrolment.id,
-              sourceReviewId: nextEnrolment.sourceReviewId,
-              curriculumId: version.definitionId,
-              curriculumVersionId: nextEnrolment.curriculumVersionId,
-              teacherId: nextEnrolment.teacherId,
-              expectedRevisions,
-            },
-            "enrolments",
-            expectedRevision,
-          ),
-        };
+        // Creating a next enrolment also scaffolds its mid/final review rows
+        // server-side (see scaffoldReviewsForEnrolment) — a real resource
+        // change with real server-assigned ids, so it must come back as its
+        // own resource in the response rather than being inferred from the
+        // client's own (differently-id'd) optimistic local computation.
+        const responses = await this.flushCommandMulti(
+          `/api/enrolments/${nextEnrolment.previousEnrolmentId}/next`,
+          "POST",
+          {
+            studentId: nextEnrolment.studentId,
+            enrolmentId: nextEnrolment.id,
+            sourceReviewId: nextEnrolment.sourceReviewId,
+            curriculumId: version.definitionId,
+            curriculumVersionId: nextEnrolment.curriculumVersionId,
+            teacherId: nextEnrolment.teacherId,
+            expectedRevisions,
+          },
+          ["enrolments", "reviews"],
+        );
+        return { primary: responses[0], sideEffects: responses.slice(1), handledResources: ["enrolments", "reviews"] };
       }
       return { primary: await this.flushCommand("/api/enrolments", "POST", { enrolment: { studentId: nextEnrolment.studentId, curriculumId: version.definitionId, curriculumVersionId: nextEnrolment.curriculumVersionId, teacherId: nextEnrolment.teacherId, startDate: nextEnrolment.startDate } }, "enrolments", expectedRevision) };
     }

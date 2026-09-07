@@ -125,7 +125,7 @@ test("T7 API enforces permissions, exact provenance, and exact target version", 
   const created = await handleNextCurriculumRequest(await request(privateKey, "/api/enrolments/ENR-j-1/next", body), environment, ["ENR-j-1", "next"], options);
   assert.equal(created?.status, 200);
   const createdJson = await created?.json();
-  const next = createdJson.patch.enrolments[0];
+  const next = createdJson.responses[0].patch.enrolments[0];
   assert.equal(next.studentId, "STU-0001");
   assert.equal(next.curriculumVersionId, "CV-acp-c-v1");
   assert.equal(next.previousEnrolmentId, "ENR-j-1");
@@ -203,7 +203,7 @@ test("T7 production-shaped D1 continuation starts the next lesson delivery", asy
   const created = await handleNextCurriculumRequest(await request(privateKey, "/api/enrolments/ENR-j-1/next", body), environment, ["ENR-j-1", "next"], options);
   assert.equal(created?.status, 200);
   const createdJson = await created?.json();
-  const next = createdJson.patch.enrolments[0];
+  const next = createdJson.responses[0].patch.enrolments[0];
   const snapshot = await repository.loadLessonCommandSnapshot(next.id);
   assert.equal(snapshot.enrolments[0]?.previousEnrolmentId, "ENR-j-1");
   assert.equal(snapshot.enrolments[0]?.sourceReviewId, "REV-j-e1-final");

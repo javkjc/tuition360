@@ -173,6 +173,7 @@ async function nextMutation(repository) {
   const after = localRepository.getSnapshot();
   return {
     enrolment: after.enrolments.find((item) => item.id === next.id),
+    reviews: after.reviews.filter((item) => !before.reviews.some((candidate) => candidate.id === item.id)),
     activityRecords: after.activityRecords.filter((item) => !before.activityRecords.some((candidate) => candidate.id === item.id)),
     expectedRevisions: new Map([
       ["enrolments", (await repository.readResource("enrolments")).revision],

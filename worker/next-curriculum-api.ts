@@ -8,7 +8,7 @@ import { D1EduTrackRepository, payloadIntegrityLogFields, type Tuition360D1State
 import { EduTrackRepository } from "../app/data/repository";
 import { MemoryStorageAdapter } from "../app/data/storage";
 import { DomainError, EduTrackService, type CreateNextEnrolmentInput } from "../app/services/edu-track-service";
-import type { ActivityRecord, Enrolment } from "../app/lib/domain/types";
+import type { ActivityRecord, Enrolment, Review } from "../app/lib/domain/types";
 import { InvalidDomainTransitionError } from "./domain-validation";
 import { createApplicationRuntimeLogger, type ApplicationAuditEvent } from "@zeren/reusable-auth/integration";
 import type { AccessIdentityConfiguration } from "@zeren/reusable-auth/auth";
@@ -34,8 +34,12 @@ function expectedRevisions(body: JsonRecord): ReadonlyMap<"enrolments" | "review
   return enrolments === null || reviews === null ? null : new Map([["enrolments", enrolments], ["reviews", reviews]]);
 }
 
-function response(revision: number, enrolment: Enrolment, activityRecords: readonly ActivityRecord[] = []): Readonly<Record<string, unknown>> {
+function enrolmentResponse(revision: number, enrolment: Enrolment, activityRecords: readonly ActivityRecord[] = []): Readonly<Record<string, unknown>> {
   return { resource: "enrolments", revision, patch: { enrolments: [enrolment], activityRecords } };
+}
+
+function reviewsResponse(revision: number, reviews: readonly Review[]): Readonly<Record<string, unknown>> {
+  return { resource: "reviews", revision, patch: { reviews, assessmentSessions: [], activityRecords: [] } };
 }
 
 function auditEvent(enrolment: Enrolment): ApplicationAuditEvent {
@@ -114,20 +118,33 @@ export async function handleNextCurriculumRequest(
       ["reviews", await repository.readResource("reviews").then((resource) => resource.revision)],
     ]);
     const existing = before.enrolments.find((item) => item.id === enrolment.id);
-    if (existing) return Response.json(response(currentRevisions.get("enrolments") ?? 0, existing));
+    if (existing) {
+      return Response.json({
+        responses: [
+          enrolmentResponse(currentRevisions.get("enrolments") ?? 0, existing),
+          reviewsResponse(currentRevisions.get("reviews") ?? 0, []),
+        ],
+      });
+    }
     if (currentRevisions.get("enrolments") !== revisions.get("enrolments") || currentRevisions.get("reviews") !== revisions.get("reviews")) return conflict(currentRevisions);
 
     const after = localRepository.getSnapshot();
     const created = after.enrolments.find((item) => item.id === enrolment.id);
     if (!created) throw new DomainError("Next enrolment missing after mutation");
     const activityRecords = after.activityRecords.filter((item) => !before.activityRecords.some((candidate) => candidate.id === item.id));
+    const reviews = after.reviews.filter((item) => !before.reviews.some((candidate) => candidate.id === item.id));
     const auditStatements: readonly Tuition360D1Statement[] = [applicationAuditStatement(environment, authorization, auditEvent(created))];
-    const next = await repository.persistNextEnrolment({ enrolment: created, activityRecords, expectedRevisions: revisions }, auditStatements);
+    const next = await repository.persistNextEnrolment({ enrolment: created, reviews, activityRecords, expectedRevisions: revisions }, auditStatements);
     if (next === null) return conflict(new Map([
       ["enrolments", await repository.readResource("enrolments").then((resource) => resource.revision)],
       ["reviews", await repository.readResource("reviews").then((resource) => resource.revision)],
     ]));
-    return Response.json(response(next.get("enrolments") ?? 0, created, activityRecords));
+    return Response.json({
+      responses: [
+        enrolmentResponse(next.get("enrolments") ?? 0, created, activityRecords),
+        reviewsResponse(next.get("reviews") ?? 0, reviews),
+      ],
+    });
   } catch (error: unknown) {
     if (error instanceof DomainError || error instanceof InvalidDomainTransitionError) return Response.json({ error: "validation_failed", message: error.message }, { status: 400 });
     createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({
