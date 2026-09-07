@@ -104,7 +104,7 @@ test("detail routes expose contextual breadcrumbs and deterministic parent links
     ["/students/STU-0001/enrolments/ENR-j-2", "/students/STU-0001", "Back to student"],
     ["/students/STU-0001/enrolments/ENR-j-2/lessons/ENR-j-2-LES-07", "/students/STU-0001/enrolments/ENR-j-2", "Back to curriculum"],
     ["/students/STU-0001/reviews/REV-j-e1-mid", "/students/STU-0001", "Back to student"],
-    ["/reports/RPV-j-scr-v1", "/reports", "Back to reports"],
+    ["/reports/RPV-j-scr-v1", "/students/STU-0001", "Back to student"],
     ["/curriculum/CUR-fdp-b", "/curriculum", "Back to curriculum"],
   ];
 

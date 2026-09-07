@@ -51,7 +51,7 @@ export function LessonTakeHomePanel({ lessonSessionId }: { lessonSessionId: stri
     try {
       const result = await service.addTakeHomeNote(lesson.id, { note: draft });
       if (!result) {
-        setError("Take-home note was not acknowledged by production storage");
+        setError("The take-home note could not be saved. Please try again.");
         return;
       }
       setDraft("");
@@ -78,7 +78,7 @@ export function LessonTakeHomePanel({ lessonSessionId }: { lessonSessionId: stri
     try {
       const result = await service.editTakeHomeNote(editingId, { note: editingText });
       if (!result) {
-        setError("Take-home note edit was not acknowledged by production storage");
+        setError("The take-home note edit could not be saved. Please try again.");
         return;
       }
       setEditingId(null);
@@ -115,7 +115,7 @@ export function LessonTakeHomePanel({ lessonSessionId }: { lessonSessionId: stri
         </div>
       ) : !editable ? null : <span className="table-secondary">Take-home notes can be added after the lesson is delivered.</span>}
       {error ? <p className="form-error" role="alert">{error}</p> : null}
-      {feedback ? <p className="form-success" role="status" aria-live="polite">{feedback}</p> : null}
+      {feedback ? <p className="field-helper" role="status" aria-live="polite">{feedback}</p> : null}
     </Panel>
   );
 }

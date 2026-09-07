@@ -8,9 +8,10 @@ import { guardiansForStudent } from "../data/selectors";
 import { useEduTrackDatabase, useEduTrackService, useTuition360Permission } from "../hooks/edu-track";
 import { isActiveParentShare } from "../lib/domain/parent-share";
 import { reportVersionStatusLabel, reportVersionStatusTone, reviewOutcomeLabel, shareStatusLabel, shareStatusTone } from "../lib/domain/status-labels";
+import { usePagination } from "../hooks/use-pagination";
 import { ContextualNavigation, PageHeader } from "./AppShell";
 import { NotFoundView } from "./not-found-view";
-import { Button, Icon, Panel, ScoreBar, StatusPill } from "./ui";
+import { Button, Icon, Pagination, Panel, ScoreBar, StatusPill } from "./ui";
 
 export function ReportsIndexView() {
   const db = useEduTrackDatabase();
@@ -48,12 +49,13 @@ export function ReportsIndexView() {
     const matchesFilter = reportType === "All report types" || report.displayType === reportType;
     return matchesQuery && matchesFilter;
   });
+  const { page, pageCount, pageRows, goToPage } = usePagination(visibleRows, `${query}|${reportType}`);
 
   return (
     <div className="page-stack">
       <PageHeader eyebrow="Workspace / Reports" title="Reports" description="Published reports are immutable snapshots of a student's record at that moment." />
       <div className="filter-bar filter-bar-panel"><label className="search-field"><Icon glyph="⌕" /><span className="sr-only">Search reports</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search student or report" /></label><label className="select-field"><span className="sr-only">Report type</span><select value={reportType} onChange={(event) => setReportType(event.target.value)}><option>All report types</option><option>Screening Evaluation</option><option>Mid-Curriculum Progress</option><option>Curriculum Completion</option></select><Icon glyph="⌄" /></label></div>
-      <Panel className="table-panel"><div className="responsive-table-wrap"><table className="data-table"><caption className="sr-only">Reports and parent decisions</caption><thead><tr><th>Student</th><th>Report type</th><th>Date</th><th>Status</th><th>Parent decision</th><th /></tr></thead><tbody>{visibleRows.map(({ report, studentInitial, decisionLabel }) => (
+      <Panel className="table-panel"><div className="responsive-table-wrap"><table className="data-table"><caption className="sr-only">Reports and parent decisions</caption><thead><tr><th>Student</th><th>Report type</th><th>Date</th><th>Status</th><th>Parent decision</th><th /></tr></thead><tbody>{pageRows.map(({ report, studentInitial, decisionLabel }) => (
         <tr className={`clickable-row`} key={report.id} tabIndex={0} onClick={() => router.push(`/reports/${report.id}`)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); router.push(`/reports/${report.id}`); } }}>
           <td data-label="Student"><div className="student-cell"><div className="avatar avatar-tiny">{studentInitial}</div><div><strong>Student {studentInitial}</strong><span>{`${report.id} · v${report.versionNumber}`}</span></div></div></td>
           <td data-label="Report type">{report.displayType}</td>
@@ -62,8 +64,9 @@ export function ReportsIndexView() {
           <td data-label="Parent decision">{decisionLabel}</td>
           <td className="row-action"><Button variant="ghost" size="compact" aria-label={`Open ${report.displayType} for Student ${studentInitial}`} onClick={(event) => { event.stopPropagation(); router.push(`/reports/${report.id}`); }}><Icon glyph="›" /></Button></td>
         </tr>
-      ))}</tbody></table></div></Panel>
-      {visibleRows.length === 0 ? <p className="table-secondary">No reports match your filters.</p> : null}
+      ))}</tbody></table></div>
+      {visibleRows.length === 0 ? <p className="table-secondary">No reports match your filters.</p> : <div className="table-footer"><span>Showing {pageRows.length} of {visibleRows.length} records</span><Pagination page={page} pageCount={pageCount} onPageChange={goToPage} /></div>}
+      </Panel>
     </div>
   );
 }
@@ -88,9 +91,13 @@ export function ReportVersionDetailView({ reportVersionId }: { reportVersionId: 
   return (
     <div className="page-stack">
       <ContextualNavigation
-        items={[{ label: "Reports", href: "/reports" }, { label: report.displayType }]}
-        backHref="/reports"
-        backLabel="Back to reports"
+        items={[
+          { label: "Students", href: "/students" },
+          { label: `Student ${student.initial}`, href: `/students/${student.id}` },
+          { label: report.displayType },
+        ]}
+        backHref={`/students/${student.id}`}
+        backLabel="Back to student"
       />
       <PageHeader
         eyebrow="Workspace / Reports"
@@ -169,7 +176,7 @@ function ShareRecordPanel({ report }: { report: ReportVersion }) {
       const result = service.createReportShare(report.id, selectedGuardianId);
       const share = result instanceof Promise ? await result : result;
       if (!share) {
-        setError("Share was not acknowledged by production storage");
+        setError("The share could not be created. Please try again.");
         return;
       }
       setRevealedUrl(shareLink(share.token));
@@ -191,7 +198,7 @@ function ShareRecordPanel({ report }: { report: ReportVersion }) {
       const result = service.revokeAndReplaceReportShare(shareId);
       const share = result instanceof Promise ? await result : result;
       if (!share) {
-        setError("Resend was not acknowledged by production storage");
+        setError("The link could not be resent. Please try again.");
         return;
       }
       setRevealedUrl(shareLink(share.token));

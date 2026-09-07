@@ -148,7 +148,7 @@ export function ParentReportView({ token }: { token: string }) {
           <div className="recommendation-card"><div className="recommendation-number">01</div><div><span className="overline">{report.type === "screening_evaluation" ? "Next step" : "Teacher recommendation"}</span><h2>{report.recommendation ?? recommendation?.name ?? "Curriculum review completed"}</h2><p>Recorded when this report was published.</p></div><StatusPill tone={report.status === "current" ? "blue" : "neutral"}>{report.status === "current" ? "Current" : "Superseded"}</StatusPill></div>
           {report.lessonsCompleted !== undefined ? <div className="record-grid"><div><span>Lessons</span><strong>{report.lessonsCompleted} / {report.lessonsTotal ?? "—"}</strong></div><div><span>Take-home notes</span><strong>{report.takeHomeNotesCount ?? 0}</strong></div><div><span>Review outcome</span><strong>{reviewOutcomeLabel(report.reviewOutcome)}</strong></div></div> : null}
           <p className="parent-copy">{report.type === "screening_evaluation" ? "You can respond to this recommendation below." : "This report records the teacher's review of the completed curriculum."}</p>
-          {error ? <p role="alert" className="table-secondary">{error}</p> : null}
+          {error ? <p className="form-error" role="alert">{error}</p> : null}
           {decision ? (
             <div className="decision-confirmation"><div className="confirmation-mark">✓</div><div><strong>{decision.decision === "accepted" ? "Recommendation accepted" : "Discussion requested"}</strong><span>{decision.decision === "accepted" ? "The teacher can now proceed with curriculum enrolment." : "The centre will contact you to discuss the recommendation."}</span></div></div>
           ) : actionableRecommendation ? (

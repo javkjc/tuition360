@@ -66,7 +66,7 @@ export function LessonSessionView({ studentId, enrolmentId, lessonSessionId }: {
         try {
           const saved = await service.saveLessonProgress(lessonSessionId, input);
           if (saved === null) {
-            setError("Lesson progress was not acknowledged by production storage");
+            setError("Lesson progress could not be saved. Please try again.");
             return false;
           }
           return true;
@@ -80,7 +80,7 @@ export function LessonSessionView({ studentId, enrolmentId, lessonSessionId }: {
         try {
           const completed = await service.completeLesson(lessonSessionId, input);
           if (!completed) {
-            setError("Lesson completion was not acknowledged by production storage");
+            setError("Lesson completion could not be saved. Please try again.");
             return false;
           }
           return true;

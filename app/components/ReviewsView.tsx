@@ -10,9 +10,10 @@ import { completedScreening, curriculumLabelFor } from "../data/selectors";
 import { getEnrolmentProgress } from "../data/progress";
 import { enrolmentStatusLabel, reviewStatusLabel } from "../lib/domain/status-labels";
 import { useEduTrackDatabase, useEduTrackService, useTuition360Permission } from "../hooks/edu-track";
+import { usePagination } from "../hooks/use-pagination";
 import { ContextualNavigation, PageHeader } from "./AppShell";
 import { NotFoundView } from "./not-found-view";
-import { Button, Icon, Panel, ScoreBar, StatusPill } from "./ui";
+import { Button, Icon, Pagination, Panel, ScoreBar, StatusPill } from "./ui";
 
 const REVIEW_KIND_LABELS = {
   mid_review: "Mid Review",
@@ -59,12 +60,13 @@ export function ReviewsIndexView() {
       filter === "All review types" || REVIEW_KIND_LABELS[review.kind] === filter;
     return matchesQuery && matchesFilter;
   });
+  const { page, pageCount, pageRows, goToPage } = usePagination(visibleRows, `${query}|${filter}`);
 
   return (
     <div className="page-stack">
       <PageHeader eyebrow="Workspace / Reviews" title="Reviews" description="Compare measurable progress at the moments that matter in each curriculum." />
       <div className="filter-bar filter-bar-panel"><label className="search-field"><Icon glyph="⌕" /><span className="sr-only">Search reviews</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search student or review" /></label><label className="select-field"><span className="sr-only">Review type</span><select value={filter} onChange={(event) => setFilter(event.target.value)}><option>All review types</option><option>Mid Review</option><option>Final Review</option></select><Icon glyph="⌄" /></label></div>
-      <Panel className="table-panel"><div className="responsive-table-wrap"><table className="data-table reviews-table"><caption className="sr-only">Curriculum reviews and report status</caption><thead><tr><th>Student</th><th>Curriculum</th><th>Review type</th><th>Review point</th><th>Status</th><th>Report</th><th /></tr></thead><tbody>{visibleRows.map((row) => (
+      <Panel className="table-panel"><div className="responsive-table-wrap"><table className="data-table reviews-table"><caption className="sr-only">Curriculum reviews and report status</caption><thead><tr><th>Student</th><th>Curriculum</th><th>Review type</th><th>Review point</th><th>Status</th><th>Report</th><th /></tr></thead><tbody>{pageRows.map((row) => (
         <tr className="clickable-row" key={row.review.id} tabIndex={0} onClick={() => router.push(`/students/${row.review.studentId}/reviews/${row.review.id}`)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); router.push(`/students/${row.review.studentId}/reviews/${row.review.id}`); } }}>
           <td data-label="Student"><div className="student-cell"><div className="avatar avatar-tiny">{row.studentInitial}</div><div><strong>Student {row.studentInitial}</strong><span>{row.review.studentId}</span></div></div></td>
           <td data-label="Curriculum">{row.programme}</td>
@@ -74,8 +76,9 @@ export function ReviewsIndexView() {
           <td data-label="Report"><StatusPill tone={row.report ? "teal" : "neutral"}>{row.report ? `Available · v${row.report.versionNumber}` : "Not finalized"}</StatusPill></td>
           <td className="row-action"><Button variant="ghost" size="compact" aria-label={`Open ${REVIEW_KIND_LABELS[row.review.kind]} for Student ${row.studentInitial}`} onClick={(event) => { event.stopPropagation(); router.push(`/students/${row.review.studentId}/reviews/${row.review.id}`); }}><Icon glyph="›" /></Button></td>
         </tr>
-      ))}</tbody></table></div></Panel>
-      {visibleRows.length === 0 ? <p className="table-secondary">No reviews match your filters.</p> : null}
+      ))}</tbody></table></div>
+      {visibleRows.length === 0 ? <p className="table-secondary">No reviews match your filters.</p> : <div className="table-footer"><span>Showing {pageRows.length} of {visibleRows.length} records</span><Pagination page={page} pageCount={pageCount} onPageChange={goToPage} /></div>}
+      </Panel>
     </div>
   );
 }
@@ -148,7 +151,7 @@ export function ReviewDetailView({ studentId, reviewId }: { studentId: string; r
         backLabel="Back to student"
       />
       <PageHeader eyebrow="Workspace / Reviews" title={`${REVIEW_KIND_LABELS[review.kind]} · Student ${student.initial}`} description={`${curriculumLabelFor(db, review.enrolmentId)} · pinned version ${progress?.curriculumVersion.versionNumber ?? "—"} · due after lesson ${review.dueAfterLessonOrder}`} />
-      {error ? <p role="alert" className="table-secondary">{error}</p> : null}
+      {error ? <p className="form-error" role="alert">{error}</p> : null}
       <Panel title="Reference / progress context" eyebrow="Read-only source records">
         <div className="record-grid">
           <div><span>Enrolment</span><strong>{enrolment ? enrolmentStatusLabel(enrolment.status) : "—"}</strong></div>
@@ -213,7 +216,7 @@ export function ReviewDetailView({ studentId, reviewId }: { studentId: string; r
               setError(null);
               try {
                 const result = service.updateReview(review.id, { scores, observations, outcome, recommendation, expectedRevision: review.revision ?? 1 });
-                if (result instanceof Promise) void result.then((acknowledged) => { if (!acknowledged) setError("Draft was not acknowledged by production storage"); }).catch((cause: unknown) => setError(cause instanceof Error ? cause.message : "Could not save the review draft"));
+                if (result instanceof Promise) void result.then((acknowledged) => { if (!acknowledged) setError("The review draft could not be saved. Please try again."); }).catch((cause: unknown) => setError(cause instanceof Error ? cause.message : "Could not save the review draft"));
               } catch (cause) {
                 setError(cause instanceof Error ? cause.message : "Could not save the review draft");
               }
@@ -222,7 +225,7 @@ export function ReviewDetailView({ studentId, reviewId }: { studentId: string; r
               setError(null);
               try {
                 const result = service.completeReview(review.id, scores, observations, { outcome, recommendation, expectedRevision: review.revision ?? 1 });
-                if (result instanceof Promise) void result.then((acknowledged) => { if (!acknowledged) setError("Review completion was not acknowledged by production storage"); }).catch((cause: unknown) => setError(cause instanceof Error ? cause.message : "Could not complete the review"));
+                if (result instanceof Promise) void result.then((acknowledged) => { if (!acknowledged) setError("The review completion could not be saved. Please try again."); }).catch((cause: unknown) => setError(cause instanceof Error ? cause.message : "Could not complete the review"));
               } catch (cause) {
                 setError(cause instanceof Error ? cause.message : "Could not complete the review");
               }

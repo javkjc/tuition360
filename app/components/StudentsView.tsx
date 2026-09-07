@@ -4,8 +4,9 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { buildStudentRows } from "../data/selectors";
 import { useEduTrackDatabase, useTuition360Permission } from "../hooks/edu-track";
+import { usePagination } from "../hooks/use-pagination";
 import { PageHeader } from "./AppShell";
-import { Button, Icon, Panel, ProgressBar, StatusPill } from "./ui";
+import { Button, Icon, Pagination, Panel, ProgressBar, StatusPill } from "./ui";
 import { StudentProfileForm } from "./T1Management";
 
 export function StudentsView() {
@@ -31,6 +32,7 @@ export function StudentsView() {
       return matchesQuery && matchesFilter && matchesCurriculum;
     });
   }, [curriculumFilter, filter, query, rows]);
+  const { page, pageCount, pageRows, goToPage } = usePagination(filtered, `${query}|${filter}|${curriculumFilter}`);
 
   const openStudent = (studentId: string) => router.push(`/students/${studentId}`);
 
@@ -50,11 +52,11 @@ export function StudentsView() {
             <table className="data-table">
               <caption className="sr-only">Students and current curriculum progress</caption>
               <thead><tr><th>Student</th><th>Age</th><th>Programme</th><th>Stage</th><th>Progress</th><th>Latest activity</th><th><span className="sr-only">Actions</span></th></tr></thead>
-              <tbody>{filtered.map((row) => <StudentRow key={row.student.id} row={row} onOpen={() => openStudent(row.student.id)} />)}</tbody>
+              <tbody>{pageRows.map((row) => <StudentRow key={row.student.id} row={row} onOpen={() => openStudent(row.student.id)} />)}</tbody>
             </table>
           </div>
         ) : <EmptyRows hasFilters={Boolean(query.trim()) || filter !== "All students" || curriculumFilter !== "All curricula"} />}
-        <div className="table-footer"><span>Showing {filtered.length} records</span><div className="pagination"><Button variant="secondary" size="compact" disabled aria-label="Previous page"><Icon glyph="‹" /></Button><span className="page-number is-current">1</span><Button variant="secondary" size="compact" disabled aria-label="Next page"><Icon glyph="›" /></Button></div></div>
+        {filtered.length > 0 ? <div className="table-footer"><span>Showing {pageRows.length} of {filtered.length} records</span><Pagination page={page} pageCount={pageCount} onPageChange={goToPage} /></div> : null}
       </Panel>
     </div>
   );

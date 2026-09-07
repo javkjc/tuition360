@@ -328,7 +328,6 @@ function DetailPanel({
                     : `Lesson template · v${version.versionNumber}`}
                 </span>
               </div>
-              <Icon glyph="›" />
             </div>
           ))}
           {templates.length === 0 ? <p className="table-secondary">This version has no lesson templates.</p> : null}

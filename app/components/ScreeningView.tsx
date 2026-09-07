@@ -62,7 +62,7 @@ export function ScreeningsIndexView() {
   return (
     <div className="page-stack">
       <PageHeader eyebrow="Screening / Assessment workflow" title="Screenings" description={`${sessions.length} screening record${sessions.length === 1 ? "" : "s"} · Review assessment outcomes and next curriculum recommendations.`} action={canManage ? <Button variant="primary" onClick={() => setShowStart((current) => !current)}>{showStart ? "Close" : "Create screening"} <Icon glyph={showStart ? "×" : "+"} /></Button> : undefined} />
-      {error ? <p role="alert" className="table-secondary">{error}</p> : null}
+      {error ? <p className="form-error" role="alert">{error}</p> : null}
       {showStart && canManage ? <Panel title="Choose a student" eyebrow="New screening" className="screening-queue"><div className="queue-list">{db.students.map((student) => { const completed = completedScreening(db, student.id); const draft = draftScreening(db, student.id); return <button type="button" className="queue-row" key={student.id} onClick={() => openOrStart(student.id)}><div className="avatar avatar-tiny">{student.initial}</div><div><strong>{student.name}</strong><span>{student.id} · {draft ? "Draft in progress" : completed ? "Start a new screening" : "Not started"}</span></div><StatusPill tone={draft ? "blue" : "amber"}>{draft ? "Continue" : "Start"}</StatusPill><Icon glyph="›" /></button>; })}</div></Panel> : null}
       <Panel title="Screening records" eyebrow="Assessment history" className="table-panel">
         <div className="filter-bar"><label className="search-field"><Icon glyph="⌕" /><span className="sr-only">Search screenings</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search student or ID" /></label><label className="select-field"><span className="sr-only">Filter screenings by status</span><select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="all">All statuses</option><option value="draft">In progress</option><option value="completed">Completed</option></select><Icon glyph="⌄" /></label></div>
@@ -115,7 +115,7 @@ export function ScreeningSessionView({ studentId, screeningId }: { studentId: st
         <FrozenResult overall={session.overallScore} tier={session.tierResult} results={session.criterionResults} observations={session.observations} maxCriterionScore={assessmentVersion.maxCriterionScore} rubricVersionNumber={rubricVersion.versionNumber} />
         <Panel title="Curriculum recommendation" eyebrow="Next step">
           <div className="recommendation-layout"><div className="recommendation-score"><span>Placement</span><strong>{session.overallScore ?? "—"}<small>/100</small></strong><StatusPill tone="blue">{session.tierResult ? TIER_PROFILES[session.tierResult].label : "—"}</StatusPill></div><div className="recommendation-copy"><span className="overline">Recommended curriculum</span><h3>{recommendation?.name ?? "Recommendation unavailable"}</h3><p>{recommendation ? `${recommendation.code} · Curriculum version ${recommendationVersion?.versionNumber ?? "?"}` : "The pinned curriculum version could not be resolved."}</p><div className="why-recommended"><strong>Decision</strong><p>{recommendationEnrolment?.status === "parent_accepted" ? "Parent accepted · ready to start enrolment delivery." : recommendationEnrolment?.status === "cancelled" ? "Parent declined this recommendation." : "Awaiting parent decision."}</p></div></div></div>
-          {decisionError ? <p role="alert" className="table-secondary">{decisionError}</p> : null}
+          {decisionError ? <p className="form-error" role="alert">{decisionError}</p> : null}
           {canManage && recommendationEnrolment?.status === "recommended" ? <div className="panel-footer-action"><Button variant="secondary" disabled={decisionSaving} onClick={() => recordDecision("declined")}>Record declined</Button><Button variant="primary" disabled={decisionSaving} onClick={() => recordDecision("accepted")}>{decisionSaving ? "Saving…" : "Record parent acceptance"} <Icon glyph="→" /></Button></div> : null}
           {recommendationEnrolment ? <div className="panel-footer-action"><StatusPill tone={enrolmentStatusTone(recommendationEnrolment.status)}>{enrolmentStatusLabel(recommendationEnrolment.status)}</StatusPill><Link href={`/students/${studentId}/enrolments/${recommendationEnrolment.id}`} className="button button-ghost">Open enrolment <Icon glyph="→" /></Link></div> : null}
         </Panel>
@@ -260,7 +260,7 @@ function DraftWizard({ studentId, screeningId }: { studentId: string; screeningI
       ) : null}
       {step === 2 ? (
         <Panel title="Enter scores and observations" eyebrow="Step 3 of 6">
-          {error ? <p role="alert" className="table-secondary">{error}</p> : null}
+          {error ? <p className="form-error" role="alert">{error}</p> : null}
           <div className="score-entry-list">
             {criteria.map((criterion, index) => {
               const invalid = scores[index].trim() !== "" && parsedScores[index] === null;
@@ -297,7 +297,7 @@ function DraftWizard({ studentId, screeningId }: { studentId: string; screeningI
       ) : null}
       {step === 5 ? (
         <Panel title="Generate parent report" eyebrow="Step 6 of 6">
-          {error ? <p role="alert" className="table-secondary">{error}</p> : null}
+          {error ? <p className="form-error" role="alert">{error}</p> : null}
           <div className="report-preview-mini"><div className="report-mini-header"><div className="report-mini-mark">ET</div><div><strong>Screening Evaluation</strong><span>Draft snapshot · publishes as an immutable record</span></div><StatusPill tone="blue">Draft v1</StatusPill></div><div className="report-mini-score"><div><span>Overall score</span><strong>{overall} <small>/ 100</small></strong></div><div><span>Recommended programme</span><strong>{recommendedProgramme ?? "—"}</strong></div></div><div className="report-mini-grid">{criterionResults.map((result) => <ScoreBar key={result.criterionId} label={result.label} value={result.score} />)}</div><div className="report-mini-tier"><span>Calculated placement</span><strong>{tier ? TIER_PROFILES[tier].label : "—"}{recommendedProgramme ? ` · ${recommendedProgramme}` : ""}</strong></div></div>
           <div className="panel-footer-action"><Button variant="primary" onClick={publish}>Publish and share report <Icon glyph="→" /></Button></div>
         </Panel>

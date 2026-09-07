@@ -96,6 +96,16 @@ export function EmptyState({ title, description, action }: { title: string; desc
   );
 }
 
+export function Pagination({ page, pageCount, onPageChange }: { page: number; pageCount: number; onPageChange: (page: number) => void }) {
+  return (
+    <div className="pagination">
+      <Button variant="secondary" size="compact" disabled={page <= 1} onClick={() => onPageChange(page - 1)} aria-label="Previous page"><Icon glyph="‹" /></Button>
+      <span className="page-number is-current" aria-live="polite">{`${page} / ${pageCount}`}</span>
+      <Button variant="secondary" size="compact" disabled={page >= pageCount} onClick={() => onPageChange(page + 1)} aria-label="Next page"><Icon glyph="›" /></Button>
+    </div>
+  );
+}
+
 export function ScoreBar({ label, value, delta }: { label: string; value: number | null; delta?: string }) {
   const displayValue = value ?? 0;
   return (

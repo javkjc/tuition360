@@ -525,11 +525,12 @@ ul, ol { margin: 0; padding: 0; }
 .progress-assignment-row span { margin-top: var(--space-1); color: var(--text-secondary); font-size: var(--font-size-caption); }
 
 .workflow-bar, .lesson-meta-strip, .enrolment-bar { display: flex; align-items: center; gap: 20px; padding: 14px 16px; background: var(--surface-panel); border: 1px solid var(--border-default); border-radius: 6px; box-shadow: var(--shadow-soft); }
-.workflow-context, .enrolment-bar { display: flex; align-items: center; gap: 10px; }
-.workflow-context > div:last-child, .enrolment-bar > div:nth-child(2) { display: grid; gap: 2px; }
+.workflow-context, .enrolment-bar { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.workflow-context > div:last-child, .enrolment-bar > div:nth-child(2) { display: grid; min-width: 0; gap: 2px; }
 .workflow-context strong, .workflow-context span, .enrolment-bar strong, .enrolment-bar span { display: block; }
+.workflow-context strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .workflow-context span, .enrolment-bar span { color: var(--text-secondary); font-size: 12px; }
-.workflow-version { margin-left: auto; text-align: right; }
+.workflow-version { flex: 0 0 auto; margin-left: auto; text-align: right; }
 .workflow-version span, .workflow-version strong { display: block; }
 .workflow-version span { color: var(--text-tertiary); font-size: 11px; }
 .workflow-version strong { margin-top: 2px; font-size: 12px; }
@@ -744,7 +745,6 @@ ul, ol { margin: 0; padding: 0; }
 .data-table .table-link { color: var(--accent-primary); font-weight: 650; text-decoration: none; }
 .data-table .table-link:hover, .data-table .table-link:focus-visible { text-decoration: underline; }
 .data-table td > .table-secondary { display: block; margin-top: 3px; }
-.form-success { margin: var(--space-3) 0 0; color: var(--status-success); font-size: 13px; }
 .resource-list { display: grid; padding: 0 16px 8px; }
 .resource-list button { display: grid; grid-template-columns: 20px minmax(0, 1fr) 20px; align-items: center; gap: 8px; padding: 10px 0; border: 0; border-top: 1px solid var(--border-subtle); background: transparent; color: var(--accent-primary); text-align: left; }
 .resource-list button > span { min-width: 0; display: grid; gap: 2px; color: var(--text-primary); font-size: 12px; }
@@ -1056,6 +1056,8 @@ ul, ol { margin: 0; padding: 0; }
   .enrolment-bar { align-items: flex-start; flex-wrap: wrap; gap: var(--mobile-enrolment-gap); }
   .enrolment-bar .status-pill { margin-left: 0; }
   .enrolment-bar .button { width: 100%; }
+  .workflow-bar { align-items: flex-start; flex-wrap: wrap; gap: var(--mobile-enrolment-gap); }
+  .workflow-version { margin-left: 0; text-align: left; }
   .lesson-save-bar { align-items: flex-start; flex-direction: column; }
   .lesson-save-bar > div { width: 100%; justify-content: space-between; }
   .parent-header { padding: 0 var(--space-4); }

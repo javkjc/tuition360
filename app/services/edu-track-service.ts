@@ -718,7 +718,7 @@ export class EduTrackService {
       activityRecords: [activity("next_curriculum_enrolment_created", previous.studentId, "enrolment", enrolment.id, this.actorStaffId ?? teacherId, `${definition.name} enrolment created from completed review`, "blue"), ...current.activityRecords],
     }));
     return acknowledged instanceof Promise ? acknowledged.then((ok) => {
-      if (!ok) throw new DomainError("Next enrolment was not acknowledged by production storage");
+      if (!ok) throw new DomainError("The next enrolment could not be saved. Please try again.");
       return enrolment;
     }) : enrolment;
   }

@@ -40,7 +40,7 @@ export function EnrolmentDetailView({ studentId, enrolmentId }: { studentId: str
     setStartingDelivery(true);
     try {
       if (!(await service.startEnrolment(enrolmentId))) {
-        setLessonError("Lesson delivery was not acknowledged by production storage");
+        setLessonError("Lesson delivery could not be saved. Please try again.");
       }
     } catch (cause) {
       setLessonError(cause instanceof Error ? cause.message : "Lesson delivery could not be started");

@@ -84,7 +84,7 @@ export function Student360View({ studentId }: { studentId: string }) {
     setStartingDelivery(true);
     try {
       if (!(await service.startEnrolment(detail.enrolment.id))) {
-        setLessonError("Lesson delivery was not acknowledged by production storage");
+        setLessonError("Lesson delivery could not be saved. Please try again.");
         return;
       }
       router.push(`/students/${studentId}/enrolments/${detail.enrolment.id}`);
@@ -428,7 +428,7 @@ function CurriculumTab({ studentId, canStartDelivery }: { studentId: string; can
     setStartingId(enrolmentId);
     try {
       if (!(await service.startEnrolment(enrolmentId))) {
-        setError("Lesson delivery was not acknowledged by production storage");
+        setError("Lesson delivery could not be saved. Please try again.");
         return;
       }
       router.push(`/students/${studentId}/enrolments/${enrolmentId}`);
