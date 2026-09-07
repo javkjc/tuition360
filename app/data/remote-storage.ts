@@ -393,9 +393,15 @@ export class RemoteStorageAdapter implements StorageAdapter {
     const path = revokedSibling
       ? `/api/reports/${newShare.reportVersionId}/shares/${revokedSibling.id}/resend`
       : `/api/reports/${newShare.reportVersionId}/share`;
+    // `newShare.id` is forwarded only so the client can look the persisted entity back up
+    // by id once acknowledged (see EduTrackService.createReportShare/revokeAndReplaceReportShare)
+    // — an id is not a secret. `newShare.token` is deliberately never sent: the server always
+    // mints its own token via randomToken() and returns it in the response; the locally built
+    // token here exists only to satisfy the demo-mode (synchronous) storage path and is
+    // discarded once this production round trip completes.
     const body = revokedSibling
-      ? { nextShareId: newShare.id, token: newShare.token }
-      : { guardianId: newShare.guardianId, shareId: newShare.id, token: newShare.token };
+      ? { nextShareId: newShare.id }
+      : { guardianId: newShare.guardianId, shareId: newShare.id };
     return { primary: await this.flushCommand(path, "POST", body, "reports", expectedRevision) };
   }
 

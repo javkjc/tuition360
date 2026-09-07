@@ -242,6 +242,37 @@ test("creating a share persists only the token hash, with a mandatory expiry, an
   assert.equal(guessed, null);
 });
 
+test("a client-supplied token in the request body is ignored — the server always mints its own", async () => {
+  const application = await applicationDatabase();
+  const { privateKey, publicKey } = await generateKeyPair("RS256");
+  const token = await identityToken(privateKey);
+  const environment = { ...baseEnvironment, DB: compositeDatabase(application, ["parent_reports.manage"]) };
+  const headers = { "Cf-Access-Jwt-Assertion": token, Origin: "https://tuition.example.invalid", "Content-Type": "application/json" };
+  const attackerChosenToken = "attacker-chosen-predictable-token-value";
+
+  const response = await handleShareRequest(
+    new Request("https://tuition.example.invalid/api/reports/RPV-j-scr-v1/share", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ guardianId: "GRD-j", expectedRevision: 1, token: attackerChosenToken }),
+    }),
+    environment,
+    ["RPV-j-scr-v1", "share"],
+    { keySet: async () => publicKey },
+  );
+  assert.equal(response?.status, 200);
+  const body = await response.json();
+  const [share] = body.patch.reportShares;
+
+  assert.notEqual(share.token, attackerChosenToken, "the persisted/returned token is never the one supplied in the request body");
+
+  const repository = new D1EduTrackRepository(application.d1, FULL_ACCESS_SCOPE);
+  // The attacker's chosen value was never hashed and stored, so it can never resolve …
+  assert.equal(await repository.findParentReport(attackerChosenToken), null);
+  // … only the server's own independently minted token does.
+  assert.ok(await repository.findParentReport(share.token));
+});
+
 test("a guardian not linked to the report's student is rejected server-side, even if the client supplies the id directly", async () => {
   const application = await applicationDatabase();
   const { privateKey, publicKey } = await generateKeyPair("RS256");
@@ -345,6 +376,42 @@ test("resend (revoke-and-replace) applies as a single mutation: old share revoke
   // from the guardian's point of view (never both active, never neither).
   const repository = new D1EduTrackRepository(application.d1, FULL_ACCESS_SCOPE);
   assert.equal(await repository.findParentReport(originalShare.token), null);
+  assert.ok(await repository.findParentReport(replacement.token));
+});
+
+test("resend also ignores a client-supplied token in the request body", async () => {
+  const application = await applicationDatabase();
+  const { privateKey, publicKey } = await generateKeyPair("RS256");
+  const token = await identityToken(privateKey);
+  const environment = { ...baseEnvironment, DB: compositeDatabase(application, ["parent_reports.manage"]) };
+  const headers = { "Cf-Access-Jwt-Assertion": token, Origin: "https://tuition.example.invalid", "Content-Type": "application/json" };
+  const attackerChosenToken = "attacker-chosen-resend-token-value";
+
+  const created = await handleShareRequest(
+    new Request("https://tuition.example.invalid/api/reports/RPV-j-scr-v1/share", { method: "POST", headers, body: JSON.stringify({ guardianId: "GRD-j", expectedRevision: 1 }) }),
+    environment,
+    ["RPV-j-scr-v1", "share"],
+    { keySet: async () => publicKey },
+  );
+  const createdBody = await created.json();
+  const [originalShare] = createdBody.patch.reportShares;
+
+  const resent = await handleShareRequest(
+    new Request(`https://tuition.example.invalid/api/reports/RPV-j-scr-v1/shares/${originalShare.id}/resend`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ expectedRevision: createdBody.revision, token: attackerChosenToken }),
+    }),
+    environment,
+    ["RPV-j-scr-v1", "shares", originalShare.id, "resend"],
+    { keySet: async () => publicKey },
+  );
+  assert.equal(resent?.status, 200);
+  const replacement = (await resent.json()).patch.reportShares.find((item) => item.status === "sent");
+
+  assert.notEqual(replacement.token, attackerChosenToken);
+  const repository = new D1EduTrackRepository(application.d1, FULL_ACCESS_SCOPE);
+  assert.equal(await repository.findParentReport(attackerChosenToken), null);
   assert.ok(await repository.findParentReport(replacement.token));
 });
 

@@ -34,11 +34,18 @@ function expectedRevision(body: JsonRecord | null): number | null {
   return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : null;
 }
 
-/** Only the client's own optimistic id/token are ever accepted here — never anyone else's. */
+/**
+ * Only the client's own optimistic id is ever accepted here — an id is not a
+ * secret. Any `token` field in the request body is deliberately never read:
+ * `CreateReportShareOptions` has no token field to receive it, and the token
+ * that actually gets hashed and stored is always minted server-side inside
+ * `EduTrackService.createReportShare`/`revokeAndReplaceReportShare` via
+ * `randomToken()`. A client-supplied token is silently ignored, not rejected
+ * with an error — there is simply no code path that would ever consult it.
+ */
 function shareOptions(body: JsonRecord | null, idKey: "shareId" | "nextShareId"): CreateReportShareOptions {
   const id = stringValue(body?.[idKey]) ?? undefined;
-  const token = stringValue(body?.token) ?? undefined;
-  return { ...(id === undefined ? {} : { id }), ...(token === undefined ? {} : { token }) };
+  return id === undefined ? {} : { id };
 }
 
 function changedEntities<T extends { readonly id: string }>(before: readonly T[], after: readonly T[]): readonly T[] {

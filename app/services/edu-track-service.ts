@@ -129,17 +129,17 @@ export interface UpdateEnrolmentInput {
 export type RecommendationDecision = "pending" | "accepted" | "declined";
 
 /**
- * Lets a caller pin the exact `id`/`token` a share mutation produces. Used so
- * the production remote-storage flush can hand the server the same id/token
- * the client optimistically generated, so the server's authoritative replay
- * (a fresh `EduTrackService` call, not a re-use of the client's instance)
- * produces byte-identical output the client can trust once acknowledged —
- * without it, the server would mint its own independent random token and the
- * teacher would see a link that was never the one actually persisted.
+ * Lets a caller pin the exact `id` a share mutation produces — purely so the
+ * production remote-storage flush can look the resulting entity back up by
+ * id once the mutation is acknowledged (see `createReportShare`). This is
+ * NOT a security boundary: an id is not a credential. There is deliberately
+ * no equivalent for the token — it is always minted server-side by
+ * `randomToken()` inside this method and is never accepted from a caller,
+ * so a client can never generate, choose, or supply the value that ends up
+ * hashed and stored.
  */
 export interface CreateReportShareOptions {
   id?: string;
-  token?: string;
 }
 
 /**
@@ -839,7 +839,16 @@ export class EduTrackService {
     return report;
   }
 
-  /** Staff action: issue a fresh guardian share link for a published report. */
+  /**
+   * Staff action: issue a fresh guardian share link for a published report.
+   * The token is always minted here via `randomToken()` — never accepted from
+   * a caller (see `CreateReportShareOptions`). Under production (asynchronous)
+   * storage, the locally built `share` is never transmitted or trusted as the
+   * final answer: once the mutation is acknowledged, the actually-persisted
+   * entity is read back from the repository so the token shown to staff is
+   * guaranteed to be the one that was actually hashed and stored, not a value
+   * this call merely guessed before the round trip completed.
+   */
   createReportShare(reportVersionId: string, guardianId: string, options: CreateReportShareOptions = {}): ReportShare | Promise<ReportShare | null> {
     const database = this.repo.getSnapshot();
     const report = this.requireShareableReport(database, reportVersionId);
@@ -848,12 +857,13 @@ export class EduTrackService {
       item.reportVersionId === reportVersionId && item.guardianId === guardianId && isActiveParentShare(item),
     );
     if (alreadyActive) throw new DomainError("An active share already exists for this guardian — resend it instead of creating a new one");
+    const id = options.id ?? nextId("SHR");
     const createdAt = nowIso();
     const share: ReportShare = {
-      id: options.id ?? nextId("SHR"),
+      id,
       reportVersionId,
       guardianId,
-      token: options.token ?? randomToken(),
+      token: randomToken(),
       createdAt,
       expiresAt: defaultShareExpiresAt(createdAt),
       status: "sent",
@@ -865,7 +875,9 @@ export class EduTrackService {
       reportShares: [...current.reportShares, share],
       activityRecords: [activity("report_shared", report.studentId, "report_version", reportVersionId, this.actorStaffId ?? guardian.id, "Report shared with guardian", "blue"), ...current.activityRecords],
     }));
-    return result instanceof Promise ? result.then((acknowledged) => acknowledged ? share : null) : share;
+    return result instanceof Promise
+      ? result.then((acknowledged) => acknowledged ? this.repo.getSnapshot().reportShares.find((item) => item.id === id) ?? null : null)
+      : share;
   }
 
   /**
@@ -880,12 +892,13 @@ export class EduTrackService {
     if (!existing) throw new DomainError(`Unknown report share: ${shareId}`);
     const report = this.requireShareableReport(database, existing.reportVersionId);
     const guardian = this.guardianForShare(database, report, existing.guardianId);
+    const id = options.id ?? nextId("SHR");
     const createdAt = nowIso();
     const replacement: ReportShare = {
-      id: options.id ?? nextId("SHR"),
+      id,
       reportVersionId: existing.reportVersionId,
       guardianId: existing.guardianId,
-      token: options.token ?? randomToken(),
+      token: randomToken(),
       createdAt,
       expiresAt: defaultShareExpiresAt(createdAt),
       status: "sent",
@@ -900,7 +913,9 @@ export class EduTrackService {
       ],
       activityRecords: [activity("report_shared", report.studentId, "report_version", existing.reportVersionId, this.actorStaffId ?? guardian.id, "Report share link resent", "blue"), ...current.activityRecords],
     }));
-    return result instanceof Promise ? result.then((acknowledged) => acknowledged ? replacement : null) : replacement;
+    return result instanceof Promise
+      ? result.then((acknowledged) => acknowledged ? this.repo.getSnapshot().reportShares.find((item) => item.id === id) ?? null : null)
+      : replacement;
   }
 
   // ---------------------------------------------------------------------
