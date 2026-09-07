@@ -150,7 +150,7 @@ export function EnrolmentManager({ studentId }: { studentId: string }) {
   const canManage = useTuition360Permission("enrolments.manage");
   const definitions = curriculumDefinitions(db);
   const [curriculumId, setCurriculumId] = useState(definitions[0]?.id ?? "");
-  const versions = db.curriculumVersions.filter((version) => version.definitionId === curriculumId && version.status !== "archived");
+  const versions = db.curriculumVersions.filter((version) => version.definitionId === curriculumId && version.status === "published");
   const [versionId, setVersionId] = useState(versions[0]?.id ?? "");
   const [startDate, setStartDate] = useState("");
   const [open, setOpen] = useState(false);
@@ -159,7 +159,7 @@ export function EnrolmentManager({ studentId }: { studentId: string }) {
 
   const changeCurriculum = (value: string) => {
     setCurriculumId(value);
-    setVersionId(db.curriculumVersions.find((version) => version.definitionId === value && version.status !== "archived")?.id ?? "");
+    setVersionId(db.curriculumVersions.find((version) => version.definitionId === value && version.status === "published")?.id ?? "");
   };
 
   const create = (event: FormEvent<HTMLFormElement>) => {

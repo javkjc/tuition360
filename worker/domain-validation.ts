@@ -57,9 +57,25 @@ function validateDefinitionContent(database: EduTrackDatabase): void {
   }
   const curriculumDefinitions = new Set(database.curriculumDefinitions.map((item) => item.id));
   for (const version of database.curriculumVersions) {
-    if (!curriculumDefinitions.has(version.definitionId) || !Number.isInteger(version.versionNumber) || version.versionNumber < 1) {
+    if (!curriculumDefinitions.has(version.definitionId)
+      || !Number.isInteger(version.versionNumber) || version.versionNumber < 1
+      || !Number.isInteger(version.midReviewLessonNumber) || version.midReviewLessonNumber < 1
+      || !Number.isInteger(version.expectedDurationWeeks) || version.expectedDurationWeeks < 1) {
       throw new InvalidDomainTransitionError("curriculum_version_invalid");
     }
+  }
+  const curriculumVersionIds = new Set(database.curriculumVersions.map((version) => version.id));
+  const templatesByVersion = new Map<string, number[]>();
+  for (const template of database.lessonTemplates) {
+    if (!curriculumVersionIds.has(template.curriculumVersionId) || !Number.isInteger(template.order) || template.order < 1) {
+      throw new InvalidDomainTransitionError("lesson_template_invalid");
+    }
+    const orders = templatesByVersion.get(template.curriculumVersionId) ?? [];
+    orders.push(template.order);
+    templatesByVersion.set(template.curriculumVersionId, orders);
+  }
+  for (const orders of templatesByVersion.values()) {
+    if (new Set(orders).size !== orders.length) throw new InvalidDomainTransitionError("lesson_template_order_conflict");
   }
 }
 
@@ -308,9 +324,19 @@ function validateReferences(database: EduTrackDatabase, deferredCollections: Rea
 }
 
 function validateImmutableCollections(before: EduTrackDatabase, after: EduTrackDatabase): void {
+  // Curriculum versions and their lesson templates are immutable once published or
+  // archived — same as every other versioned content type here — but a *draft* version
+  // is deliberately fully mutable (add/edit/reorder/remove lesson templates, tune its
+  // review points) right up until the moment it publishes. Identity fields
+  // (definitionId, versionNumber) never change even while drafting.
   for (const version of before.curriculumVersions) {
     const next = existingById(after.curriculumVersions, version.id);
-    if (!next || !sameJson(version, next)) throw new InvalidDomainTransitionError("curriculum_version_immutable");
+    if (!next) throw new InvalidDomainTransitionError("curriculum_version_immutable");
+    if (version.status !== "draft") {
+      if (!sameJson(version, next)) throw new InvalidDomainTransitionError("curriculum_version_immutable");
+    } else if (version.definitionId !== next.definitionId || version.versionNumber !== next.versionNumber) {
+      throw new InvalidDomainTransitionError("curriculum_version_immutable");
+    }
   }
   for (const version of before.rubricVersions) {
     const next = existingById(after.rubricVersions, version.id);
@@ -320,9 +346,32 @@ function validateImmutableCollections(before: EduTrackDatabase, after: EduTrackD
     const next = existingById(after.assessmentVersions, version.id);
     if (!next || !sameJson(version, next)) throw new InvalidDomainTransitionError("assessment_version_immutable");
   }
+  const curriculumVersionStatusBefore = new Map(before.curriculumVersions.map((version) => [version.id, version.status]));
+  const draftTemplateIdsBefore = new Set(
+    before.lessonTemplates
+      .filter((template) => curriculumVersionStatusBefore.get(template.curriculumVersionId) === "draft")
+      .map((template) => template.id),
+  );
   for (const template of before.lessonTemplates) {
     const next = existingById(after.lessonTemplates, template.id);
-    if (!next || !sameJson(template, next)) throw new InvalidDomainTransitionError("lesson_template_immutable");
+    if (!draftTemplateIdsBefore.has(template.id)) {
+      if (!next || !sameJson(template, next)) throw new InvalidDomainTransitionError("lesson_template_immutable");
+      continue;
+    }
+    // Draft-owned template: may be edited or removed outright, but never reassigned to a
+    // different curriculum version (that would be smuggling content across a version
+    // boundary rather than editing the draft it was created under).
+    if (next && next.curriculumVersionId !== template.curriculumVersionId) throw new InvalidDomainTransitionError("lesson_template_immutable");
+  }
+  for (const template of after.lessonTemplates) {
+    if (existingById(before.lessonTemplates, template.id)) continue; // handled above
+    const versionExistedBefore = curriculumVersionStatusBefore.has(template.curriculumVersionId);
+    if (!versionExistedBefore) continue; // the whole curriculum version is new in this same
+    // write too (bulk/seed loading an already-published curriculum atomically) — that's not
+    // "adding a lesson to an existing published version", which is what this guards against.
+    if (curriculumVersionStatusBefore.get(template.curriculumVersionId) !== "draft") {
+      throw new InvalidDomainTransitionError("lesson_template_immutable");
+    }
   }
   for (const lesson of before.lessonSessions) {
     const next = existingById(after.lessonSessions, lesson.id);

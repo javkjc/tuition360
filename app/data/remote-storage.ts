@@ -372,7 +372,104 @@ export class RemoteStorageAdapter implements StorageAdapter {
     if (resource === "assignments") return this.flushAssignments(before, database, expectedRevision);
     if (resource === "reviews") return this.flushReviews(before, database);
     if (resource === "reports") return this.flushReportShares(before, database, expectedRevision);
+    if (resource === "curricula") return this.flushCurricula(before, database, expectedRevision);
     throw new Error(`Production mutation for ${resource} requires a typed command`);
+  }
+
+  /**
+   * Curriculum admin has more distinct commands than any other resource, so this
+   * checks each in the order a single EduTrackService call could actually produce
+   * them — create/amend add a new definition or version; publish/archive flip an
+   * existing version's status; the rest touch lessonTemplates. Each user action
+   * only ever hits exactly one of these per mutate() call.
+   */
+  private async flushCurricula(before: EduTrackDatabase, after: EduTrackDatabase, expectedRevision: number): Promise<FlushResult> {
+    const previousDefinitions = new Map(before.curriculumDefinitions.map((item) => [item.id, item]));
+    const newDefinition = after.curriculumDefinitions.find((item) => !previousDefinitions.has(item.id));
+    if (newDefinition) {
+      const version = after.curriculumVersions.find((item) => item.definitionId === newDefinition.id);
+      if (!version) throw new Error("New curriculum has no draft version");
+      const body = {
+        name: newDefinition.name,
+        code: newDefinition.code,
+        description: newDefinition.description,
+        targetTier: newDefinition.targetTier,
+        relatedAssessmentDefinitionId: newDefinition.relatedAssessmentDefinitionId,
+        midReviewLessonNumber: version.midReviewLessonNumber,
+        expectedDurationWeeks: version.expectedDurationWeeks,
+        finalReviewRequirements: version.finalReviewRequirements,
+      };
+      return { primary: await this.flushCommand("/api/curricula", "POST", body, "curricula", expectedRevision) };
+    }
+
+    const previousVersions = new Map(before.curriculumVersions.map((item) => [item.id, item]));
+    const newVersion = after.curriculumVersions.find((item) => !previousVersions.has(item.id));
+    if (newVersion) {
+      return { primary: await this.flushCommand(`/api/curricula/${newVersion.definitionId}/amend`, "POST", {}, "curricula", expectedRevision) };
+    }
+
+    const publishedVersion = after.curriculumVersions.find((item) => previousVersions.get(item.id)?.status === "draft" && item.status === "published");
+    if (publishedVersion) {
+      return { primary: await this.flushCommand(`/api/curricula/${publishedVersion.id}/publish`, "POST", {}, "curricula", expectedRevision) };
+    }
+
+    const archivedVersion = after.curriculumVersions.find((item) => previousVersions.get(item.id)?.status === "published" && item.status === "archived");
+    if (archivedVersion) {
+      return { primary: await this.flushCommand(`/api/curricula/${archivedVersion.id}/archive`, "POST", {}, "curricula", expectedRevision) };
+    }
+
+    const changedVersionFields = after.curriculumVersions.find((item) => {
+      const previous = previousVersions.get(item.id);
+      return previous && previous.status === "draft" && item.status === "draft"
+        && (previous.midReviewLessonNumber !== item.midReviewLessonNumber
+          || previous.expectedDurationWeeks !== item.expectedDurationWeeks
+          || previous.finalReviewRequirements !== item.finalReviewRequirements);
+    });
+    if (changedVersionFields) {
+      const body = {
+        midReviewLessonNumber: changedVersionFields.midReviewLessonNumber,
+        expectedDurationWeeks: changedVersionFields.expectedDurationWeeks,
+        finalReviewRequirements: changedVersionFields.finalReviewRequirements,
+      };
+      return { primary: await this.flushCommand(`/api/curricula/${changedVersionFields.id}`, "PATCH", body, "curricula", expectedRevision) };
+    }
+
+    const previousTemplates = new Map(before.lessonTemplates.map((item) => [item.id, item]));
+    const newTemplate = after.lessonTemplates.find((item) => !previousTemplates.has(item.id));
+    if (newTemplate) {
+      const body = { title: newTemplate.title, overview: newTemplate.overview, objectives: newTemplate.objectives, plannedActivities: newTemplate.plannedActivities };
+      return { primary: await this.flushCommand(`/api/curricula/${newTemplate.curriculumVersionId}/lessons`, "POST", body, "curricula", expectedRevision) };
+    }
+
+    const afterTemplateIds = new Set(after.lessonTemplates.map((item) => item.id));
+    const removedTemplate = before.lessonTemplates.find((item) => !afterTemplateIds.has(item.id));
+    if (removedTemplate) {
+      return { primary: await this.flushCommand(`/api/curricula/lessons/${removedTemplate.id}`, "DELETE", {}, "curricula", expectedRevision) };
+    }
+
+    const changedTemplate = after.lessonTemplates.find((item) => {
+      const previous = previousTemplates.get(item.id);
+      return previous
+        && (previous.title !== item.title
+          || previous.overview !== item.overview
+          || JSON.stringify(previous.objectives) !== JSON.stringify(item.objectives)
+          || JSON.stringify(previous.plannedActivities) !== JSON.stringify(item.plannedActivities));
+    });
+    if (changedTemplate) {
+      const body = { title: changedTemplate.title, overview: changedTemplate.overview, objectives: changedTemplate.objectives, plannedActivities: changedTemplate.plannedActivities };
+      return { primary: await this.flushCommand(`/api/curricula/lessons/${changedTemplate.id}`, "PATCH", body, "curricula", expectedRevision) };
+    }
+
+    const reorderedTemplate = after.lessonTemplates.find((item) => previousTemplates.get(item.id)?.order !== item.order);
+    if (reorderedTemplate) {
+      const orderedTemplateIds = after.lessonTemplates
+        .filter((item) => item.curriculumVersionId === reorderedTemplate.curriculumVersionId)
+        .sort((left, right) => left.order - right.order)
+        .map((item) => item.id);
+      return { primary: await this.flushCommand(`/api/curricula/${reorderedTemplate.curriculumVersionId}/lessons/reorder`, "POST", { orderedTemplateIds }, "curricula", expectedRevision) };
+    }
+
+    throw new Error("Curricula resource changed without a supported domain mutation");
   }
 
   private async flushReportShares(before: EduTrackDatabase, after: EduTrackDatabase, expectedRevision: number): Promise<FlushResult> {

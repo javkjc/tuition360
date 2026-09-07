@@ -4,14 +4,24 @@ import { TIER_CURRICULUM_RECOMMENDATION } from "../lib/domain/config.ts";
 import { lessonMutationValidationError, lessonSessionTransitionError } from "../lib/domain/lesson-validation.ts";
 import { takeHomeAssignmentTransitionError, takeHomeMutationValidationError, takeHomeSourceReferenceError } from "../lib/domain/take-home-validation.ts";
 import {
+  curriculumDefinitionValidationError,
+  curriculumPublishReadinessErrors,
+  curriculumVersionValidationError,
+  lessonTemplateMutationValidationError,
+} from "../lib/domain/curriculum-validation.ts";
+import {
   TIER_PROFILES,
   type ActivityRecord,
   type AssessmentSession,
+  type CurriculumDefinition,
+  type CurriculumVersion,
   type Enrolment,
   type EnrolmentStatus,
   type Guardian,
   type LessonSession,
   type LessonSessionStatus,
+  type LessonTemplate,
+  type PlacementTier,
   type ReportDisplayType,
   type ReportShare,
   type ReportVersion,
@@ -128,6 +138,42 @@ export interface UpdateEnrolmentInput {
 
 export type RecommendationDecision = "pending" | "accepted" | "declined";
 
+// ---------------------------------------------------------------------
+// Curriculum administration
+// ---------------------------------------------------------------------
+
+export interface CreateCurriculumInput {
+  name: string;
+  code: string;
+  description: string;
+  targetTier: PlacementTier;
+  /** Which existing AssessmentDefinition scores review sessions on this curriculum. */
+  relatedAssessmentDefinitionId: string;
+  midReviewLessonNumber: number;
+  expectedDurationWeeks: number;
+  finalReviewRequirements: string;
+}
+
+export type CreateCurriculumResult = Readonly<{
+  readonly definition: CurriculumDefinition;
+  readonly version: CurriculumVersion;
+}>;
+
+export type UpdateCurriculumVersionInput = Partial<{
+  midReviewLessonNumber: number;
+  expectedDurationWeeks: number;
+  finalReviewRequirements: string;
+}>;
+
+export interface CreateLessonTemplateInput {
+  title: string;
+  overview: string;
+  objectives: string[];
+  plannedActivities: string[];
+}
+
+export type UpdateLessonTemplateInput = Partial<CreateLessonTemplateInput>;
+
 /**
  * Lets a caller pin the exact `id` a share mutation produces — purely so the
  * production remote-storage flush can look the resulting entity back up by
@@ -161,6 +207,13 @@ export class EduTrackService {
 
   private isGuardianLinked(database: EduTrackDatabase, studentId: string, guardianId: string): boolean {
     return database.studentGuardians.some((link) => link.studentId === studentId && link.guardianId === guardianId);
+  }
+
+  private requireDraftCurriculumVersion(database: EduTrackDatabase, versionId: string): CurriculumVersion {
+    const version = database.curriculumVersions.find((item) => item.id === versionId);
+    if (!version) throw new DomainError(`Unknown curriculum version: ${versionId}`);
+    if (version.status !== "draft") throw new DomainError("Only a draft curriculum version can be edited");
+    return version;
   }
 
   createStudent(input: CreateStudentInput): Student {
@@ -301,11 +354,280 @@ export class EduTrackService {
     }));
   }
 
+  // ---------------------------------------------------------------------
+  // Curriculum administration
+  // ---------------------------------------------------------------------
+
+  /** Staff action: create a new curriculum, starting life as a v1 draft. */
+  createCurriculum(input: CreateCurriculumInput): CreateCurriculumResult {
+    const database = this.repo.getSnapshot();
+    const name = input.name.trim();
+    const code = input.code.trim();
+    const description = input.description.trim();
+    const finalReviewRequirements = input.finalReviewRequirements.trim();
+    const definitionError = curriculumDefinitionValidationError({ name, code, description });
+    if (definitionError) throw new DomainError(definitionError);
+    const versionError = curriculumVersionValidationError({
+      midReviewLessonNumber: input.midReviewLessonNumber,
+      expectedDurationWeeks: input.expectedDurationWeeks,
+      finalReviewRequirements,
+    });
+    if (versionError) throw new DomainError(versionError);
+    if (!database.assessmentDefinitions.some((item) => item.id === input.relatedAssessmentDefinitionId)) {
+      throw new DomainError("Selected assessment definition not found");
+    }
+    if (database.curriculumDefinitions.some((item) => item.code.toLowerCase() === code.toLowerCase())) {
+      throw new DomainError("A curriculum with this code already exists");
+    }
+    const schoolId = database.schools[0]?.id;
+    if (!schoolId) throw new DomainError("No school context is available");
+    const definition: CurriculumDefinition = {
+      id: nextId("CUR"),
+      schoolId,
+      name,
+      code,
+      description,
+      targetTier: input.targetTier,
+      relatedAssessmentDefinitionId: input.relatedAssessmentDefinitionId,
+      currentVersionId: null,
+    };
+    const version: CurriculumVersion = {
+      id: nextId("CV"),
+      definitionId: definition.id,
+      versionNumber: 1,
+      status: "draft",
+      midReviewLessonNumber: input.midReviewLessonNumber,
+      expectedDurationWeeks: input.expectedDurationWeeks,
+      finalReviewRequirements,
+      publishedAt: null,
+      lessonTemplateIds: [],
+    };
+    this.repo.mutate((current) => ({
+      ...current,
+      curriculumDefinitions: [...current.curriculumDefinitions, definition],
+      curriculumVersions: [...current.curriculumVersions, version],
+      activityRecords: [activity("curriculum_draft_created", null, "curriculum_version", version.id, this.actorStaffId, `${definition.name} created as a draft`, "blue"), ...current.activityRecords],
+    }));
+    return { definition, version };
+  }
+
+  /**
+   * Staff action: amend a published curriculum. Clones the published version
+   * (and its lesson templates, as new rows) into a fresh draft; the published
+   * version, its templates, and every enrolment pinned to it are never
+   * touched — this is purely additive.
+   */
+  amendCurriculum(definitionId: string): CurriculumVersion {
+    const database = this.repo.getSnapshot();
+    const definition = database.curriculumDefinitions.find((item) => item.id === definitionId);
+    if (!definition) throw new DomainError(`Unknown curriculum: ${definitionId}`);
+    const versions = database.curriculumVersions.filter((item) => item.definitionId === definitionId);
+    const published = [...versions].sort((left, right) => right.versionNumber - left.versionNumber).find((item) => item.status === "published");
+    if (!published) throw new DomainError("Amend requires a published curriculum version");
+    if (versions.some((item) => item.status === "draft")) {
+      throw new DomainError("A draft already exists for this curriculum — edit or publish it before amending again");
+    }
+    const sourceTemplates = database.lessonTemplates
+      .filter((template) => template.curriculumVersionId === published.id)
+      .sort((left, right) => left.order - right.order);
+    const draftVersionId = nextId("CV");
+    const clonedTemplates: LessonTemplate[] = sourceTemplates.map((template) => ({
+      ...template,
+      id: nextId("LT"),
+      curriculumVersionId: draftVersionId,
+    }));
+    const draft: CurriculumVersion = {
+      id: draftVersionId,
+      definitionId,
+      versionNumber: Math.max(...versions.map((item) => item.versionNumber)) + 1,
+      status: "draft",
+      midReviewLessonNumber: published.midReviewLessonNumber,
+      expectedDurationWeeks: published.expectedDurationWeeks,
+      finalReviewRequirements: published.finalReviewRequirements,
+      publishedAt: null,
+      lessonTemplateIds: clonedTemplates.map((template) => template.id),
+    };
+    this.repo.mutate((current) => ({
+      ...current,
+      curriculumVersions: [...current.curriculumVersions, draft],
+      lessonTemplates: [...current.lessonTemplates, ...clonedTemplates],
+      activityRecords: [activity("curriculum_amended", null, "curriculum_version", draft.id, this.actorStaffId, `${definition.name} amended into a new draft (v${draft.versionNumber})`, "blue"), ...current.activityRecords],
+    }));
+    return draft;
+  }
+
+  /** Staff action: edit a draft's own settings (mid-review point, duration, final review requirements). */
+  updateCurriculumVersion(versionId: string, input: UpdateCurriculumVersionInput): CurriculumVersion {
+    const database = this.repo.getSnapshot();
+    const version = this.requireDraftCurriculumVersion(database, versionId);
+    const next: CurriculumVersion = {
+      ...version,
+      midReviewLessonNumber: input.midReviewLessonNumber ?? version.midReviewLessonNumber,
+      expectedDurationWeeks: input.expectedDurationWeeks ?? version.expectedDurationWeeks,
+      finalReviewRequirements: input.finalReviewRequirements !== undefined ? input.finalReviewRequirements.trim() : version.finalReviewRequirements,
+    };
+    const error = curriculumVersionValidationError(next);
+    if (error) throw new DomainError(error);
+    this.repo.mutate((current) => ({
+      ...current,
+      curriculumVersions: current.curriculumVersions.map((item) => item.id === versionId ? next : item),
+      activityRecords: [activity("curriculum_draft_updated", null, "curriculum_version", versionId, this.actorStaffId, "Curriculum draft settings updated", "blue"), ...current.activityRecords],
+    }));
+    return next;
+  }
+
+  /** Staff action: append a lesson template to the end of a draft's sequence. */
+  addLessonTemplate(versionId: string, input: CreateLessonTemplateInput): LessonTemplate {
+    const database = this.repo.getSnapshot();
+    this.requireDraftCurriculumVersion(database, versionId);
+    const title = input.title.trim();
+    const overview = input.overview.trim();
+    const objectives = input.objectives.map((item) => item.trim()).filter((item) => item.length > 0);
+    const plannedActivities = input.plannedActivities.map((item) => item.trim()).filter((item) => item.length > 0);
+    const payloadError = lessonTemplateMutationValidationError({ title, overview, objectives, plannedActivities });
+    if (payloadError) throw new DomainError(payloadError);
+    const existingCount = database.lessonTemplates.filter((item) => item.curriculumVersionId === versionId).length;
+    const template: LessonTemplate = {
+      id: nextId("LT"),
+      curriculumVersionId: versionId,
+      order: existingCount + 1,
+      title,
+      overview,
+      objectives,
+      plannedActivities,
+    };
+    this.repo.mutate((current) => {
+      const templates = [...current.lessonTemplates, template];
+      return {
+        ...current,
+        lessonTemplates: templates,
+        curriculumVersions: current.curriculumVersions.map((item) => item.id === versionId ? { ...item, lessonTemplateIds: orderedTemplateIds(templates, versionId) } : item),
+        activityRecords: [activity("curriculum_draft_updated", null, "lesson_template", template.id, this.actorStaffId, `Lesson template "${template.title}" added`, "blue"), ...current.activityRecords],
+      };
+    });
+    return template;
+  }
+
+  /** Staff action: edit a lesson template's content (title/overview/objectives/activities). Reordering is a separate action. */
+  updateLessonTemplate(templateId: string, input: UpdateLessonTemplateInput): LessonTemplate {
+    const database = this.repo.getSnapshot();
+    const template = database.lessonTemplates.find((item) => item.id === templateId);
+    if (!template) throw new DomainError(`Unknown lesson template: ${templateId}`);
+    this.requireDraftCurriculumVersion(database, template.curriculumVersionId);
+    const next: LessonTemplate = {
+      ...template,
+      title: input.title !== undefined ? input.title.trim() : template.title,
+      overview: input.overview !== undefined ? input.overview.trim() : template.overview,
+      objectives: input.objectives !== undefined ? input.objectives.map((item) => item.trim()).filter((item) => item.length > 0) : template.objectives,
+      plannedActivities: input.plannedActivities !== undefined ? input.plannedActivities.map((item) => item.trim()).filter((item) => item.length > 0) : template.plannedActivities,
+    };
+    const payloadError = lessonTemplateMutationValidationError(next);
+    if (payloadError) throw new DomainError(payloadError);
+    this.repo.mutate((current) => ({
+      ...current,
+      lessonTemplates: current.lessonTemplates.map((item) => item.id === templateId ? next : item),
+      activityRecords: [activity("curriculum_draft_updated", null, "lesson_template", templateId, this.actorStaffId, `Lesson template "${next.title}" updated`, "blue"), ...current.activityRecords],
+    }));
+    return next;
+  }
+
+  /** Staff action: remove a lesson template from a draft, closing the gap it leaves behind. */
+  removeLessonTemplate(templateId: string): void {
+    const database = this.repo.getSnapshot();
+    const template = database.lessonTemplates.find((item) => item.id === templateId);
+    if (!template) throw new DomainError(`Unknown lesson template: ${templateId}`);
+    this.requireDraftCurriculumVersion(database, template.curriculumVersionId);
+    this.repo.mutate((current) => {
+      const remaining = resequenceTemplates(current.lessonTemplates.filter((item) => item.id !== templateId), template.curriculumVersionId);
+      return {
+        ...current,
+        lessonTemplates: remaining,
+        curriculumVersions: current.curriculumVersions.map((item) => item.id === template.curriculumVersionId ? { ...item, lessonTemplateIds: orderedTemplateIds(remaining, template.curriculumVersionId) } : item),
+        activityRecords: [activity("curriculum_draft_updated", null, "lesson_template", templateId, this.actorStaffId, `Lesson template "${template.title}" removed`, "amber"), ...current.activityRecords],
+      };
+    });
+  }
+
+  /** Staff action: reorder a draft's lesson templates to an exact new sequence. */
+  reorderLessonTemplates(versionId: string, orderedIds: string[]): void {
+    const database = this.repo.getSnapshot();
+    this.requireDraftCurriculumVersion(database, versionId);
+    const existing = database.lessonTemplates.filter((item) => item.curriculumVersionId === versionId);
+    const uniqueCount = new Set(orderedIds).size;
+    if (orderedIds.length !== existing.length || uniqueCount !== existing.length || !existing.every((item) => orderedIds.includes(item.id))) {
+      throw new DomainError("Reorder must include every lesson template in this draft exactly once");
+    }
+    const positionById = new Map(orderedIds.map((id, index) => [id, index + 1]));
+    this.repo.mutate((current) => {
+      const templates = current.lessonTemplates.map((item) => item.curriculumVersionId === versionId ? { ...item, order: positionById.get(item.id) ?? item.order } : item);
+      return {
+        ...current,
+        lessonTemplates: templates,
+        curriculumVersions: current.curriculumVersions.map((item) => item.id === versionId ? { ...item, lessonTemplateIds: orderedTemplateIds(templates, versionId) } : item),
+        activityRecords: [activity("curriculum_draft_updated", null, "curriculum_version", versionId, this.actorStaffId, "Lesson sequence reordered", "blue"), ...current.activityRecords],
+      };
+    });
+  }
+
+  /**
+   * Staff action: publish a draft. See `curriculumPublishReadinessErrors` for
+   * exactly what "actually deliverable" is checked here.
+   */
+  publishCurriculumVersion(versionId: string): CurriculumVersion {
+    const database = this.repo.getSnapshot();
+    const version = this.requireDraftCurriculumVersion(database, versionId);
+    const templates = database.lessonTemplates.filter((item) => item.curriculumVersionId === versionId);
+    const errors = curriculumPublishReadinessErrors(version, templates);
+    if (errors.length > 0) throw new DomainError(errors.join("; "));
+    const next: CurriculumVersion = {
+      ...version,
+      status: "published",
+      publishedAt: nowIso(),
+      lessonTemplateIds: orderedTemplateIds(templates, versionId),
+    };
+    this.repo.mutate((current) => ({
+      ...current,
+      curriculumVersions: current.curriculumVersions.map((item) => item.id === versionId ? next : item),
+      curriculumDefinitions: current.curriculumDefinitions.map((item) => item.id === version.definitionId ? { ...item, currentVersionId: versionId } : item),
+      activityRecords: [activity("curriculum_published", null, "curriculum_version", versionId, this.actorStaffId, `Curriculum v${version.versionNumber} published`, "teal"), ...current.activityRecords],
+    }));
+    return next;
+  }
+
+  /**
+   * Staff action: archive a published version so it stops being offered for
+   * new enrolments (createEnrolment requires `status === "published"`).
+   * Existing enrolments keep pointing at this exact row, untouched.
+   */
+  archiveCurriculumVersion(versionId: string): CurriculumVersion {
+    const database = this.repo.getSnapshot();
+    const version = database.curriculumVersions.find((item) => item.id === versionId);
+    if (!version) throw new DomainError(`Unknown curriculum version: ${versionId}`);
+    if (version.status !== "published") throw new DomainError("Only a published curriculum version can be archived");
+    const next: CurriculumVersion = { ...version, status: "archived" };
+    this.repo.mutate((current) => {
+      const definition = current.curriculumDefinitions.find((item) => item.id === version.definitionId);
+      const fallbackVersionId = definition?.currentVersionId !== versionId
+        ? definition?.currentVersionId ?? null
+        : current.curriculumVersions
+          .filter((item) => item.definitionId === version.definitionId && item.id !== versionId && item.status === "published")
+          .sort((left, right) => right.versionNumber - left.versionNumber)[0]?.id ?? null;
+      return {
+        ...current,
+        curriculumVersions: current.curriculumVersions.map((item) => item.id === versionId ? next : item),
+        curriculumDefinitions: current.curriculumDefinitions.map((item) => item.id === version.definitionId ? { ...item, currentVersionId: fallbackVersionId } : item),
+        activityRecords: [activity("curriculum_archived", null, "curriculum_version", versionId, this.actorStaffId, `Curriculum v${version.versionNumber} archived`, "amber"), ...current.activityRecords],
+      };
+    });
+    return next;
+  }
+
   createEnrolment(input: CreateEnrolmentInput): Enrolment {
     const database = this.repo.getSnapshot();
     const student = this.requireStudent(database, input.studentId);
     const version = database.curriculumVersions.find((item) => item.id === input.curriculumVersionId);
     if (!version || version.definitionId !== input.curriculumId) throw new DomainError("Curriculum version does not belong to the selected curriculum");
+    if (version.status !== "published") throw new DomainError("Only a published curriculum version can be enrolled into");
     const teacherId = input.teacherId ?? student.assignedTeacherId;
     if (!database.staffUsers.some((staff) => staff.id === teacherId)) throw new DomainError("Assigned teacher not found");
     const startDate = input.startDate === null ? null : validDate(input.startDate, "Start date");
@@ -1708,6 +2030,21 @@ function promotePrimaryAfterUnlink(links: StudentGuardian[], studentId: string):
     }
     return link;
   });
+}
+
+/** The `CurriculumVersion.lessonTemplateIds` mirror, recomputed after every draft edit. */
+function orderedTemplateIds(templates: readonly LessonTemplate[], versionId: string): string[] {
+  return templates
+    .filter((template) => template.curriculumVersionId === versionId)
+    .sort((left, right) => left.order - right.order)
+    .map((template) => template.id);
+}
+
+/** Closes the gap left by a removed template so a draft's lesson order stays contiguous 1..N. */
+function resequenceTemplates(templates: readonly LessonTemplate[], versionId: string): LessonTemplate[] {
+  const inVersion = templates.filter((template) => template.curriculumVersionId === versionId).sort((left, right) => left.order - right.order);
+  const renumbered = new Map(inVersion.map((template, index) => [template.id, index + 1]));
+  return templates.map((template) => template.curriculumVersionId === versionId ? { ...template, order: renumbered.get(template.id) ?? template.order } : template);
 }
 
 function activity(type: ActivityRecord["type"], studentId: string | null, entityType: string, entityId: string, actorStaffId: string | null, summary: string, tone: ActivityRecord["tone"]): ActivityRecord {

@@ -438,6 +438,9 @@ function parseCurriculumVersion(row: StoredRow): CurriculumVersion {
     || !["draft", "published", "archived"].includes(value.status as string)
     || !isInteger(value.midReviewLessonNumber)
     || value.midReviewLessonNumber < 1
+    || !isInteger(value.expectedDurationWeeks)
+    || value.expectedDurationWeeks < 1
+    || typeof value.finalReviewRequirements !== "string"
     || !isOptionalString(value.publishedAt)
     || !isStringArray(value.lessonTemplateIds)) {
     throw new D1PayloadIntegrityError("curriculumVersions", row.id ?? "unknown");
@@ -448,6 +451,8 @@ function parseCurriculumVersion(row: StoredRow): CurriculumVersion {
     versionNumber: value.versionNumber,
     status: value.status as CurriculumVersion["status"],
     midReviewLessonNumber: value.midReviewLessonNumber,
+    expectedDurationWeeks: value.expectedDurationWeeks,
+    finalReviewRequirements: value.finalReviewRequirements,
     publishedAt: value.publishedAt ?? null,
     lessonTemplateIds: value.lessonTemplateIds,
   };
