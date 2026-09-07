@@ -205,6 +205,16 @@ async function handleUpdateCurriculumVersion(request: Request, environment: Tuit
   });
 }
 
+async function handleDiscardCurriculumDraft(request: Request, environment: Tuition360AuthEnvironment, versionId: string, authorizationOptions: CurriculumAuthorizationOptions): Promise<Response> {
+  const authorization = await authorizeManage(request, environment, authorizationOptions);
+  if (authorization instanceof Response) return authorization;
+  const body = requestRecord(await request.json().catch(() => null));
+  if (!body) return Response.json({ error: "invalid_curriculum_request" }, { status: 400 });
+  return executeCurriculumMutation(environment, authorization, body, "CURRICULUM_DRAFT_DISCARDED", { type: "curriculum_version", id: versionId }, (service) => {
+    service.discardCurriculumDraft(versionId);
+  });
+}
+
 async function handlePublishCurriculumVersion(request: Request, environment: Tuition360AuthEnvironment, versionId: string, authorizationOptions: CurriculumAuthorizationOptions): Promise<Response> {
   const authorization = await authorizeManage(request, environment, authorizationOptions);
   if (authorization instanceof Response) return authorization;
@@ -286,6 +296,7 @@ export async function handleCurriculumRequest(
   }
   const id = segments[0];
   if (segments.length === 1 && request.method === "PATCH") return handleUpdateCurriculumVersion(request, environment, id, authorizationOptions);
+  if (segments.length === 1 && request.method === "DELETE") return handleDiscardCurriculumDraft(request, environment, id, authorizationOptions);
   if (segments.length === 2 && segments[1] === "amend") return handleAmendCurriculum(request, environment, id, authorizationOptions);
   if (segments.length === 2 && segments[1] === "publish") return handlePublishCurriculumVersion(request, environment, id, authorizationOptions);
   if (segments.length === 2 && segments[1] === "archive") return handleArchiveCurriculumVersion(request, environment, id, authorizationOptions);

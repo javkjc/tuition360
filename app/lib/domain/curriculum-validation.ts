@@ -99,9 +99,11 @@ export function lessonTemplateMutationValidationError(input: LessonTemplateMutat
  *  - lesson templates form a contiguous 1..N sequence (no gaps/duplicates —
  *    reorder/add/remove are expected to already guarantee this; checked again
  *    here as the last gate before publish)
- *  - the mid-review point falls strictly before the last lesson (a review
- *    "due after" the final lesson would be indistinguishable from the final
- *    review)
+ *  - the mid-review point falls within [1, lastLessonNumber) — at least
+ *    lesson 1 and strictly before the last lesson (a review "due after" the
+ *    final lesson would be indistinguishable from the final review). A
+ *    single-lesson curriculum has no room for a mid-review distinct from the
+ *    final lesson, so mid-review is not required as part of readiness there.
  *  - final review requirements are recorded (non-empty) — there is no
  *    structured "final review requirement" concept yet, so this is the one
  *    thing that can be checked: that staff wrote something down
@@ -119,8 +121,9 @@ export function curriculumPublishReadinessErrors(
     const orders = [...templates.map((template) => template.order)].sort((left, right) => left - right);
     const contiguous = orders.every((order, index) => order === index + 1);
     if (!contiguous) errors.push("Lesson templates must form a contiguous sequence with no gaps or duplicate positions");
-    if (version.midReviewLessonNumber >= templates.length) {
-      errors.push("The mid-review point must fall before the final lesson");
+    const lastLessonNumber = templates.length;
+    if (lastLessonNumber > 1 && (version.midReviewLessonNumber < 1 || version.midReviewLessonNumber >= lastLessonNumber)) {
+      errors.push("The mid-review point must be at least lesson 1 and fall before the final lesson");
     }
   }
   if (version.finalReviewRequirements.trim().length === 0) {

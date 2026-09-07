@@ -327,14 +327,16 @@ function validateImmutableCollections(before: EduTrackDatabase, after: EduTrackD
   // Curriculum versions and their lesson templates are immutable once published or
   // archived — same as every other versioned content type here — but a *draft* version
   // is deliberately fully mutable (add/edit/reorder/remove lesson templates, tune its
-  // review points) right up until the moment it publishes. Identity fields
-  // (definitionId, versionNumber) never change even while drafting.
+  // review points), and may be discarded entirely, right up until the moment it
+  // publishes. Identity fields (definitionId, versionNumber) never change while drafting.
   for (const version of before.curriculumVersions) {
     const next = existingById(after.curriculumVersions, version.id);
-    if (!next) throw new InvalidDomainTransitionError("curriculum_version_immutable");
     if (version.status !== "draft") {
-      if (!sameJson(version, next)) throw new InvalidDomainTransitionError("curriculum_version_immutable");
-    } else if (version.definitionId !== next.definitionId || version.versionNumber !== next.versionNumber) {
+      if (!next || !sameJson(version, next)) throw new InvalidDomainTransitionError("curriculum_version_immutable");
+      continue;
+    }
+    if (!next) continue; // draft discarded outright
+    if (version.definitionId !== next.definitionId || version.versionNumber !== next.versionNumber) {
       throw new InvalidDomainTransitionError("curriculum_version_immutable");
     }
   }

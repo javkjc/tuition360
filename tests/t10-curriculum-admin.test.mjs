@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { generateKeyPair, SignJWT } from "jose";
 
 import { extractTuition360Resource } from "../app/data/api-contract.ts";
+import { curriculumPublishReadinessErrors } from "../app/lib/domain/curriculum-validation.ts";
 import { buildSeedDatabase } from "../app/data/seed.ts";
 import { EduTrackRepository } from "../app/data/repository.ts";
 import { MemoryStorageAdapter } from "../app/data/storage.ts";
@@ -143,21 +144,90 @@ test("amendCurriculum refuses a second concurrent draft and refuses a curriculum
 });
 
 // ---------------------------------------------------------------------------
+// Discard draft
+// ---------------------------------------------------------------------------
+
+test("discardCurriculumDraft deletes a draft version and its lesson templates, leaves the published version and its enrolments untouched, and frees the draft slot for another amend", () => {
+  const { service, repository } = serviceFixture();
+  const before = repository.getSnapshot();
+  const published = before.curriculumVersions.find((item) => item.id === "CV-fdp-b-v2");
+  const pinnedEnrolment = before.enrolments.find((item) => item.curriculumVersionId === published.id);
+  assert.ok(pinnedEnrolment, "fixture sanity: at least one enrolment is pinned to this published version");
+
+  const draft = service.amendCurriculum("CUR-fdp-b");
+  const draftTemplatesBefore = repository.getSnapshot().lessonTemplates.filter((item) => item.curriculumVersionId === draft.id);
+  assert.ok(draftTemplatesBefore.length > 0, "fixture sanity: the cloned draft actually has lesson templates");
+
+  service.discardCurriculumDraft(draft.id);
+
+  const after = repository.getSnapshot();
+  assert.equal(after.curriculumVersions.some((item) => item.id === draft.id), false, "the draft version row is gone");
+  assert.equal(after.lessonTemplates.some((item) => item.curriculumVersionId === draft.id), false, "the draft's lesson templates are gone");
+
+  const publishedAfter = after.curriculumVersions.find((item) => item.id === published.id);
+  assert.deepEqual(publishedAfter, published, "the published version is byte-identical after discarding an unrelated draft");
+  const enrolmentAfter = after.enrolments.find((item) => item.id === pinnedEnrolment.id);
+  assert.deepEqual(enrolmentAfter, pinnedEnrolment, "the pinned enrolment is completely untouched");
+
+  const secondDraft = service.amendCurriculum("CUR-fdp-b");
+  assert.equal(secondDraft.status, "draft", "the draft slot is free again once the first draft is discarded");
+});
+
+test("discardCurriculumDraft only accepts a draft-status version", () => {
+  const { service, repository } = serviceFixture();
+  const published = repository.getSnapshot().curriculumVersions.find((item) => item.id === "CV-fdp-b-v2");
+  assert.throws(() => service.discardCurriculumDraft(published.id), /Only a draft curriculum version/);
+
+  const archived = service.archiveCurriculumVersion(published.id);
+  assert.throws(() => service.discardCurriculumDraft(archived.id), /Only a draft curriculum version/);
+});
+
+// ---------------------------------------------------------------------------
 // Publish validation
 // ---------------------------------------------------------------------------
 
-test("publish fails closed: no lessons, mid-review at or past the final lesson, and missing final review requirements are all rejected", () => {
+test("publish fails closed: no lessons and missing final review requirements are rejected", () => {
   const { service } = serviceFixture();
   const { version } = service.createCurriculum(baseCurriculumInput({ finalReviewRequirements: "" }));
   assert.throws(() => service.publishCurriculumVersion(version.id), /At least one lesson template.*Final review requirements/s);
+});
 
+test("a single-lesson draft does not require a mid-review point as part of readiness, regardless of the configured value", () => {
+  const { service } = serviceFixture();
+  const { version } = service.createCurriculum(baseCurriculumInput({ midReviewLessonNumber: 3, finalReviewRequirements: "" }));
   service.addLessonTemplate(version.id, { title: "Only lesson", overview: "", objectives: [], plannedActivities: [] });
-  // midReviewLessonNumber (3) now sits at/after the only lesson (order 1) — still invalid,
-  // and final review requirements are still blank.
-  assert.throws(() => service.publishCurriculumVersion(version.id), /mid-review point must fall before the final lesson/);
+  // midReviewLessonNumber (3) is nowhere near the single lesson — still not required to publish.
+  assert.throws(() => service.publishCurriculumVersion(version.id), /^DomainError: Final review requirements must be recorded before publishing$/);
 
   service.updateCurriculumVersion(version.id, { finalReviewRequirements: "Complete the one lesson." });
-  assert.throws(() => service.publishCurriculumVersion(version.id), /mid-review point must fall before the final lesson/);
+  const published = service.publishCurriculumVersion(version.id);
+  assert.equal(published.status, "published");
+});
+
+test("once there is more than one lesson, publish enforces 1 <= midReviewLessonNumber < lastLessonNumber", () => {
+  const { service } = serviceFixture();
+  const { version } = service.createCurriculum(baseCurriculumInput({ midReviewLessonNumber: 2, finalReviewRequirements: "Complete both lessons." }));
+  service.addLessonTemplate(version.id, { title: "Lesson one", overview: "", objectives: [], plannedActivities: [] });
+  service.addLessonTemplate(version.id, { title: "Lesson two", overview: "", objectives: [], plannedActivities: [] });
+  // midReviewLessonNumber (2) equals lastLessonNumber (2) — must be strictly before it.
+  assert.throws(() => service.publishCurriculumVersion(version.id), /mid-review point must be at least lesson 1 and fall before the final lesson/);
+
+  service.updateCurriculumVersion(version.id, { midReviewLessonNumber: 1 });
+  const published = service.publishCurriculumVersion(version.id);
+  assert.equal(published.status, "published");
+});
+
+test("curriculumPublishReadinessErrors enforces the [1, lastLessonNumber) bound directly, including a value below 1", () => {
+  const templates = [{ order: 1 }, { order: 2 }, { order: 3 }];
+  const base = { expectedDurationWeeks: 4, finalReviewRequirements: "Done." };
+  const boundMessage = "The mid-review point must be at least lesson 1 and fall before the final lesson";
+  assert.deepEqual(curriculumPublishReadinessErrors({ ...base, midReviewLessonNumber: 0 }, templates), [boundMessage]);
+  assert.deepEqual(curriculumPublishReadinessErrors({ ...base, midReviewLessonNumber: -1 }, templates), [boundMessage]);
+  assert.deepEqual(curriculumPublishReadinessErrors({ ...base, midReviewLessonNumber: 3 }, templates), [boundMessage]);
+  assert.deepEqual(curriculumPublishReadinessErrors({ ...base, midReviewLessonNumber: 2 }, templates), []);
+  // A single-lesson curriculum is exempt from the mid-review requirement entirely.
+  assert.deepEqual(curriculumPublishReadinessErrors({ ...base, midReviewLessonNumber: 99 }, [{ order: 1 }]), []);
+  assert.deepEqual(curriculumPublishReadinessErrors({ ...base, midReviewLessonNumber: 0 }, [{ order: 1 }]), []);
 });
 
 test("publish succeeds once at least one lesson exists, the mid-review point precedes the final lesson, and requirements are recorded", () => {

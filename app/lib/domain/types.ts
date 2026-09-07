@@ -453,6 +453,7 @@ export const ACTIVITY_TYPES = [
   "curriculum_draft_updated",
   "curriculum_published",
   "curriculum_archived",
+  "curriculum_draft_discarded",
 ] as const;
 
 export type ActivityType = (typeof ACTIVITY_TYPES)[number];

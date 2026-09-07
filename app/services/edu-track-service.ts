@@ -622,6 +622,23 @@ export class EduTrackService {
     return next;
   }
 
+  /**
+   * Staff action: abandon a draft outright — deletes the draft version row
+   * and its lesson templates, with no effect on the published version (if
+   * any) or its enrolments. This is the only way to free up the "one
+   * concurrent draft per curriculum" slot without publishing.
+   */
+  discardCurriculumDraft(versionId: string): void {
+    const database = this.repo.getSnapshot();
+    const version = this.requireDraftCurriculumVersion(database, versionId);
+    this.repo.mutate((current) => ({
+      ...current,
+      curriculumVersions: current.curriculumVersions.filter((item) => item.id !== versionId),
+      lessonTemplates: current.lessonTemplates.filter((item) => item.curriculumVersionId !== versionId),
+      activityRecords: [activity("curriculum_draft_discarded", null, "curriculum_version", versionId, this.actorStaffId, `Draft v${version.versionNumber} discarded`, "amber"), ...current.activityRecords],
+    }));
+  }
+
   createEnrolment(input: CreateEnrolmentInput): Enrolment {
     const database = this.repo.getSnapshot();
     const student = this.requireStudent(database, input.studentId);

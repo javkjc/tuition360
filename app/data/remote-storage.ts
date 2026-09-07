@@ -379,9 +379,10 @@ export class RemoteStorageAdapter implements StorageAdapter {
   /**
    * Curriculum admin has more distinct commands than any other resource, so this
    * checks each in the order a single EduTrackService call could actually produce
-   * them — create/amend add a new definition or version; publish/archive flip an
-   * existing version's status; the rest touch lessonTemplates. Each user action
-   * only ever hits exactly one of these per mutate() call.
+   * them — create/amend add a new definition or version; discard removes a draft
+   * version (and its templates) outright; publish/archive flip an existing
+   * version's status; the rest touch lessonTemplates. Each user action only ever
+   * hits exactly one of these per mutate() call.
    */
   private async flushCurricula(before: EduTrackDatabase, after: EduTrackDatabase, expectedRevision: number): Promise<FlushResult> {
     const previousDefinitions = new Map(before.curriculumDefinitions.map((item) => [item.id, item]));
@@ -406,6 +407,12 @@ export class RemoteStorageAdapter implements StorageAdapter {
     const newVersion = after.curriculumVersions.find((item) => !previousVersions.has(item.id));
     if (newVersion) {
       return { primary: await this.flushCommand(`/api/curricula/${newVersion.definitionId}/amend`, "POST", {}, "curricula", expectedRevision) };
+    }
+
+    const afterVersionIds = new Set(after.curriculumVersions.map((item) => item.id));
+    const discardedVersion = before.curriculumVersions.find((item) => !afterVersionIds.has(item.id));
+    if (discardedVersion) {
+      return { primary: await this.flushCommand(`/api/curricula/${discardedVersion.id}`, "DELETE", {}, "curricula", expectedRevision) };
     }
 
     const publishedVersion = after.curriculumVersions.find((item) => previousVersions.get(item.id)?.status === "draft" && item.status === "published");

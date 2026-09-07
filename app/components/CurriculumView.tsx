@@ -168,6 +168,7 @@ export function CurriculumDetailView({ definitionId, embedded = false }: { defin
           enrolmentCount={detail.enrolmentCount}
           allVersions={detail.versions}
           onVersionSelect={setSelectedVersionId}
+          onDraftDiscarded={() => setSelectedVersionId(null)}
         />
       </>
     );
@@ -198,6 +199,7 @@ export function CurriculumDetailView({ definitionId, embedded = false }: { defin
           enrolmentCount={detail.enrolmentCount}
           allVersions={detail.versions}
           onVersionSelect={setSelectedVersionId}
+          onDraftDiscarded={() => setSelectedVersionId(null)}
         />
       </div>
     </div>
@@ -277,6 +279,7 @@ function DetailPanel({
   enrolmentCount,
   allVersions,
   onVersionSelect,
+  onDraftDiscarded,
 }: {
   definition: CurriculumDefinition;
   version: CurriculumVersion;
@@ -284,6 +287,7 @@ function DetailPanel({
   enrolmentCount: number;
   allVersions: CurriculumVersion[];
   onVersionSelect: (id: string) => void;
+  onDraftDiscarded: () => void;
 }) {
   const canManage = useTuition360Permission("curricula.manage");
   const hasDraft = allVersions.some((item) => item.status === "draft");
@@ -308,7 +312,7 @@ function DetailPanel({
         </div>
       ) : null}
       {canManage && version.status === "draft" ? (
-        <DraftEditor version={version} templates={templates} />
+        <DraftEditor version={version} templates={templates} onDiscarded={onDraftDiscarded} />
       ) : (
         <div className="lesson-sequence">
           <div className="panel-subheading"><h3>Lesson sequence</h3><span>{templates.length} lessons</span></div>
@@ -402,7 +406,7 @@ function ArchiveAction({ versionId }: { versionId: string }) {
   );
 }
 
-function DraftEditor({ version, templates }: { version: CurriculumVersion; templates: LessonTemplate[] }) {
+function DraftEditor({ version, templates, onDiscarded }: { version: CurriculumVersion; templates: LessonTemplate[]; onDiscarded: () => void }) {
   const service = useEduTrackService();
   const [midReviewLessonNumber, setMidReviewLessonNumber] = useState(String(version.midReviewLessonNumber));
   const [expectedDurationWeeks, setExpectedDurationWeeks] = useState(String(version.expectedDurationWeeks));
@@ -485,9 +489,36 @@ function DraftEditor({ version, templates }: { version: CurriculumVersion; templ
         </div>
       ) : null}
       <div className="panel-footer-action">
+        <DiscardDraftAction versionId={version.id} onDiscarded={onDiscarded} />
         <Button variant="primary" onClick={publish} disabled={busy}>Publish this draft <Icon glyph="✓" /></Button>
       </div>
     </div>
+  );
+}
+
+function DiscardDraftAction({ versionId, onDiscarded }: { versionId: string; onDiscarded: () => void }) {
+  const service = useEduTrackService();
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const discard = async () => {
+    if (busy) return;
+    if (!window.confirm("Discard this draft? Its lesson templates will be deleted. This cannot be undone.")) return;
+    setBusy(true);
+    setError(null);
+    try {
+      service.discardCurriculumDraft(versionId);
+      onDiscarded();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not discard this draft");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <Button variant="danger" onClick={discard} disabled={busy}>Discard draft</Button>
+      {error ? <span className="form-error" role="alert">{error}</span> : null}
+    </>
   );
 }
 
