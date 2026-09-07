@@ -20,8 +20,12 @@ test("progress derives partial and historical lesson state from the pinned enrol
     total: 12,
     percent: 50,
   });
-  assert.equal(progress.currentEnrolment?.journeyStage, "LESSON_DELIVERY");
-  assert.equal(progress.currentEnrolment?.readyForReview, false);
+  // ENR-j-2 has completed exactly 6 of 12 lessons, and its mid_review is due after
+  // lesson 6 (REV-j-e2-mid) — the mid-review milestone is reached, so the enrolment
+  // is ready for that review even though lesson delivery is only half complete.
+  assert.equal(progress.currentEnrolment?.journeyStage, "CURRICULUM_REVIEW");
+  assert.equal(progress.currentEnrolment?.readyForReview, true);
+  assert.equal(progress.currentEnrolment?.nextPendingReview?.review.id, "REV-j-e2-mid");
   assert.equal(progress.historicalEnrolments.length, 1);
   assert.equal(progress.historicalEnrolments[0]?.curriculumVersion.id, "CV-fcp-a-v3");
   assert.equal(progress.screening?.overallScore, 61);

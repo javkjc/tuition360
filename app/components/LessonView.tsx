@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import type { LessonCompletionInput, LessonProgressInput } from "../services/edu-track-service";
 import type { LessonSessionStatus } from "../lib/domain/types";
+import { getEnrolmentProgress } from "../data/progress";
 import { useEduTrackDatabase, useEduTrackService, useTuition360Permission } from "../hooks/edu-track";
 import { ContextualNavigation, PageHeader } from "./AppShell";
 import { NotFoundView } from "./not-found-view";
@@ -32,6 +33,9 @@ export function LessonSessionView({ studentId, enrolmentId, lessonSessionId }: {
   const canEdit = canManageLessons && isTemplateBoundToEnrolment && enrolment?.status === "in_progress" && session.status === "current";
   const nextLesson = db.lessonSessions.find((item) => item.enrolmentId === enrolmentId && item.status === "current" && item.id !== session.id) ?? null;
   const completedCount = db.lessonSessions.filter((item) => item.enrolmentId === enrolmentId && item.status === "completed").length;
+  const nextEligibleReview = !nextLesson && enrolment
+    ? getEnrolmentProgress(db, enrolment).reviewProgress.find((item) => item.review.status !== "completed" && item.eligible) ?? null
+    : null;
   return (
     <LessonSessionBody
       key={session.id}
@@ -54,6 +58,8 @@ export function LessonSessionView({ studentId, enrolmentId, lessonSessionId }: {
       resultSummary={session.resultSummary}
       canEdit={canEdit}
       nextLessonHref={nextLesson ? `/students/${studentId}/enrolments/${enrolmentId}/lessons/${nextLesson.id}` : null}
+      nextReviewHref={nextEligibleReview ? `/students/${studentId}/reviews/${nextEligibleReview.review.id}` : null}
+      nextReviewLabel={nextEligibleReview?.review.kind === "final_review" ? "Start final review" : "Start mid review"}
       backHref={`/students/${studentId}/enrolments/${enrolmentId}`}
       onSave={async (input) => {
         setError(null);
@@ -108,6 +114,8 @@ function LessonSessionBody({
   resultSummary,
   canEdit,
   nextLessonHref,
+  nextReviewHref,
+  nextReviewLabel,
   backHref,
   onSave,
   onComplete,
@@ -132,6 +140,8 @@ function LessonSessionBody({
   resultSummary: string | null;
   canEdit: boolean;
   nextLessonHref: string | null;
+  nextReviewHref: string | null;
+  nextReviewLabel: string;
   backHref: string;
   onSave: (input: LessonProgressInput) => Promise<boolean>;
   onComplete: (input: LessonCompletionInput) => Promise<boolean>;
@@ -187,7 +197,7 @@ function LessonSessionBody({
         backHref={backHref}
         backLabel="Back to curriculum"
       />
-      <PageHeader eyebrow={`${programmeCode} / Lesson ${lessonOrder} of ${totalLessons}`} title={`Lesson ${lessonOrder}: ${title}`} description={`Student ${initial} · ${programmeName}`} action={<div className="header-actions">{isCompleted && nextLessonHref ? <Link href={nextLessonHref} className="button button-secondary">Continue to next lesson <Icon glyph="→" /></Link> : null}{editable ? <Button variant="secondary" onClick={save} disabled={busy}>Save progress</Button> : null}{editable ? <Button variant="primary" onClick={complete} disabled={busy}>Complete lesson <Icon glyph="✓" /></Button> : null}</div>} />
+      <PageHeader eyebrow={`${programmeCode} / Lesson ${lessonOrder} of ${totalLessons}`} title={`Lesson ${lessonOrder}: ${title}`} description={`Student ${initial} · ${programmeName}`} action={<div className="header-actions">{isCompleted && nextLessonHref ? <Link href={nextLessonHref} className="button button-secondary">Continue to next lesson <Icon glyph="→" /></Link> : isCompleted && nextReviewHref ? <Link href={nextReviewHref} className="button button-primary">{nextReviewLabel} <Icon glyph="→" /></Link> : null}{editable ? <Button variant="secondary" onClick={save} disabled={busy}>Save progress</Button> : null}{editable ? <Button variant="primary" onClick={complete} disabled={busy}>Complete lesson <Icon glyph="✓" /></Button> : null}</div>} />
       <div className="lesson-meta-strip"><div><span>Lesson status</span><StatusPill tone={isCompleted ? "teal" : status === "current" ? "blue" : "neutral"}>{isCompleted ? "Completed" : status === "current" ? "In progress" : "Not started"}</StatusPill></div><div><span>Pinned curriculum</span><strong>{versionNumber ? `v${versionNumber}` : "—"}</strong></div><div><span>Lesson progress</span><strong>{completedCount} of {totalLessons} completed</strong></div></div>
       <div className="lesson-grid">
         <div className="lesson-main">
@@ -223,7 +233,7 @@ function LessonSessionBody({
       </div>
       <LessonTakeHomePanel lessonSessionId={lessonSessionId} />
       {error ? <p role="alert" className="form-error">{error}</p> : null}
-      <div className="lesson-save-bar"><span role="status" aria-live="polite">{isCompleted ? `Lesson completed${saved ? " · Record saved" : ""}` : saved ? "Progress saved · Lesson remains in progress" : "Save progress as you work, then complete the lesson when delivery is finished."}</span><div>{isCompleted && nextLessonHref ? <Link href={nextLessonHref} className="button button-primary">Continue to next lesson <Icon glyph="→" /></Link> : editable ? <><Button variant="secondary" onClick={save} disabled={busy}>Save progress</Button><Button variant="primary" onClick={complete} disabled={busy}>Complete lesson</Button></> : <StatusPill tone={isCompleted ? "teal" : "neutral"}>{isCompleted ? "History preserved" : "View only"}</StatusPill>}</div></div>
+      <div className="lesson-save-bar"><span role="status" aria-live="polite">{isCompleted ? `Lesson completed${saved ? " · Record saved" : ""}` : saved ? "Progress saved · Lesson remains in progress" : "Save progress as you work, then complete the lesson when delivery is finished."}</span><div>{isCompleted && nextLessonHref ? <Link href={nextLessonHref} className="button button-primary">Continue to next lesson <Icon glyph="→" /></Link> : isCompleted && nextReviewHref ? <Link href={nextReviewHref} className="button button-primary">{nextReviewLabel} <Icon glyph="→" /></Link> : editable ? <><Button variant="secondary" onClick={save} disabled={busy}>Save progress</Button><Button variant="primary" onClick={complete} disabled={busy}>Complete lesson</Button></> : <StatusPill tone={isCompleted ? "teal" : "neutral"}>{isCompleted ? "History preserved" : "View only"}</StatusPill>}</div></div>
     </div>
   );
 }

@@ -29,6 +29,7 @@ function authDatabase(permissions) {
             async first() {
               if (sql.includes("SELECT 1 AS allowed")) return permissions.includes(values.at(-1)) ? { allowed: 1 } : null;
               if (sql.includes("FROM users")) return { id: "user-1", email: "teacher@example.invalid", display_name: "Teacher", status: "ACTIVE", created_at: "2026-01-01", updated_at: "2026-01-01", last_login_at: null };
+              if (sql.includes("FROM tuition360_staff_identities")) return { staff_id: "STF-tan" };
               return null;
             },
             async all() {
@@ -55,23 +56,29 @@ function progressDatabase(permissions) {
         async first() {
           if (sql.includes("SELECT 1 AS allowed")) return permissions.includes(values.at(-1)) ? { allowed: 1 } : null;
           if (sql.includes("FROM users")) return { id: "user-1", email: "teacher@example.invalid", display_name: "Teacher", status: "ACTIVE", created_at: "2026-01-01", updated_at: "2026-01-01", last_login_at: null };
-          if (sql.includes("FROM tuition360_students")) return rows(seed.students.filter((student) => student.id === values[0]))[0] ?? null;
-          if (sql.includes("FROM tuition360_enrolments")) return rows(seed.enrolments.filter((enrolment) => enrolment.id === values[0]))[0] ?? null;
+          if (sql.includes("FROM tuition360_staff_identities")) return { staff_id: "STF-tan" };
+          // These match on the query's own primary table (anchored at the start of the
+          // SQL text) rather than a bare substring, because a caller-scoped query embeds
+          // a "visible students" subquery that itself references every one of these
+          // table names — a plain .includes() would match whichever table happens to be
+          // checked first, not the table the outer query is actually reading.
+          if (sql.startsWith("SELECT id, payload FROM tuition360_students")) return rows(seed.students.filter((student) => student.id === values[0]))[0] ?? null;
+          if (sql.startsWith("SELECT id, payload FROM tuition360_enrolments")) return rows(seed.enrolments.filter((enrolment) => enrolment.id === values[0]))[0] ?? null;
           return null;
         },
         async all() {
           if (sql.includes("FROM roles")) return { results: [{ id: "role-1", role_key: "TEACHER", name: "Teacher", description: null, is_system: 0, manifest_key: "TEACHER", source: "APPLICATION_DEFAULT", lifecycle_status: "ACTIVE", created_at: "2026-01-01", updated_at: "2026-01-01" }] };
           if (sql.includes("SELECT DISTINCT p.key")) return { results: permissions.map((key) => ({ key })) };
-          if (sql.includes("FROM tuition360_students")) return { results: rows(seed.students.filter((student) => student.id === values[0])) };
-          if (sql.includes("FROM tuition360_enrolments")) return { results: rows(seed.enrolments.filter((enrolment) => enrolment.studentId === values[0])) };
-          if (sql.includes("FROM tuition360_curriculum_versions")) return { results: byIds(seed.curriculumVersions, values) };
-          if (sql.includes("FROM tuition360_curriculum_definitions")) return { results: byIds(seed.curriculumDefinitions, values) };
-          if (sql.includes("FROM tuition360_lesson_templates")) return { results: rows(seed.lessonTemplates.filter((template) => values.includes(template.curriculumVersionId))) };
-          if (sql.includes("FROM tuition360_lesson_sessions")) return { results: rows(seed.lessonSessions.filter((lesson) => values.includes(lesson.enrolmentId))) };
-          if (sql.includes("FROM tuition360_take_home_assignments")) return { results: rows(seed.takeHomeAssignments.filter((assignment) => values.includes(assignment.enrolmentId))) };
-          if (sql.includes("FROM tuition360_assessment_sessions")) return { results: rows(seed.assessmentSessions.filter((session) => session.studentId === values[0])) };
-          if (sql.includes("FROM tuition360_reviews")) return { results: rows(seed.reviews.filter((review) => values.includes(review.enrolmentId))) };
-          if (sql.includes("FROM tuition360_activity_records")) return { results: rows(seed.activityRecords.filter((activity) => activity.studentId === values[0])) };
+          if (sql.startsWith("SELECT id, payload FROM tuition360_students")) return { results: rows(seed.students.filter((student) => student.id === values[0])) };
+          if (sql.startsWith("SELECT id, payload FROM tuition360_enrolments")) return { results: rows(seed.enrolments.filter((enrolment) => enrolment.studentId === values[0])) };
+          if (sql.startsWith("SELECT id, payload FROM tuition360_curriculum_versions")) return { results: byIds(seed.curriculumVersions, values) };
+          if (sql.startsWith("SELECT id, payload FROM tuition360_curriculum_definitions")) return { results: byIds(seed.curriculumDefinitions, values) };
+          if (sql.startsWith("SELECT id, payload FROM tuition360_lesson_templates")) return { results: rows(seed.lessonTemplates.filter((template) => values.includes(template.curriculumVersionId))) };
+          if (sql.startsWith("SELECT id, payload FROM tuition360_lesson_sessions")) return { results: rows(seed.lessonSessions.filter((lesson) => values.includes(lesson.enrolmentId))) };
+          if (sql.startsWith("SELECT id, payload FROM tuition360_take_home_assignments")) return { results: rows(seed.takeHomeAssignments.filter((assignment) => values.includes(assignment.enrolmentId))) };
+          if (sql.startsWith("SELECT id, payload FROM tuition360_assessment_sessions")) return { results: rows(seed.assessmentSessions.filter((session) => session.studentId === values[0])) };
+          if (sql.startsWith("SELECT id, payload FROM tuition360_reviews")) return { results: rows(seed.reviews.filter((review) => values.includes(review.enrolmentId))) };
+          if (sql.startsWith("SELECT id, payload FROM tuition360_activity_records")) return { results: rows(seed.activityRecords.filter((activity) => activity.studentId === values[0])) };
           return { results: [] };
         },
       });

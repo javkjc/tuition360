@@ -7,17 +7,18 @@ import type { ReactNode } from "react";
 import { formatDelta } from "../lib/domain/scoring";
 import type { CriterionResult, PlacementTier, Student } from "../lib/domain/types";
 import {
-  activeEnrolment,
   activityDisplayDate,
   buildJourneyTimeline,
   completedScreening,
   draftScreening,
   enrolmentsForStudent,
   findStudent,
+  getStudentPrimaryAction,
   guardiansForStudent,
   reportsForStudent,
   staffName,
   studentActivities,
+  type EnrolmentDetail,
 } from "../data/selectors";
 import { enrolmentStatusLabel, enrolmentStatusTone, getStudentProgress, isCurrentEnrolmentStatus } from "../data/progress";
 import { useEduTrackDatabase, useEduTrackService, useTuition360Permission } from "../hooks/edu-track";
@@ -93,19 +94,19 @@ export function Student360View({ studentId }: { studentId: string }) {
     }
   };
 
-  const lessonHref = continueLessonHref(db, studentId);
+  const primaryAction = getStudentPrimaryAction(db, studentId);
 
   const headerAction = (() => {
-    if (canManageScreenings && (draft || !screening)) {
-      return <Button variant="primary" onClick={startScreening}>{draft ? "Continue screening" : "Start screening"} <Icon glyph="→" /></Button>;
+    if (primaryAction.kind === "start_screening" || primaryAction.kind === "continue_screening") {
+      return canManageScreenings ? <Button variant="primary" onClick={startScreening}>{primaryAction.label} <Icon glyph="→" /></Button> : null;
     }
-    if (canManageEnrolments && canManageLessons && (detail?.enrolment.status === "parent_accepted" || detail?.enrolment.status === "enrolled")) {
-      return <Button variant="primary" onClick={startDelivery} disabled={startingDelivery}>Start delivery <Icon glyph="→" /></Button>;
+    if (primaryAction.kind === "start_curriculum") {
+      return canManageEnrolments && canManageLessons ? <Button variant="primary" onClick={startDelivery} disabled={startingDelivery}>{primaryAction.label} <Icon glyph="→" /></Button> : null;
     }
     return (
       <div className="header-actions">
         {share ? <Link href={`/parent/report/${share.token}`} className="button button-secondary">Open parent preview</Link> : null}
-        {lessonHref ? <Link href={lessonHref} className="button button-primary">Continue lesson <Icon glyph="→" /></Link> : null}
+        {primaryAction.href ? <Link href={primaryAction.href} className="button button-primary">{primaryAction.label} <Icon glyph="→" /></Link> : null}
       </div>
     );
   })();
@@ -151,7 +152,7 @@ export function Student360View({ studentId }: { studentId: string }) {
   );
 }
 
-function stageLabelOf(detail: ReturnType<typeof activeEnrolment>, pending: ReturnType<typeof activeEnrolment>, screened: boolean, hasDraft: boolean): string {
+function stageLabelOf(detail: EnrolmentDetail | null, pending: EnrolmentDetail | null, screened: boolean, hasDraft: boolean): string {
   const status = detail?.enrolment.status ?? pending?.enrolment.status;
   if (status) return enrolmentStatusLabel(status);
   if (hasDraft && !screened) return "Screening in progress";
@@ -159,17 +160,9 @@ function stageLabelOf(detail: ReturnType<typeof activeEnrolment>, pending: Retur
   return "Active journey";
 }
 
-function stageTone(detail: ReturnType<typeof activeEnrolment>, pending: ReturnType<typeof activeEnrolment>): "teal" | "blue" | "amber" | "neutral" {
+function stageTone(detail: EnrolmentDetail | null, pending: EnrolmentDetail | null): "teal" | "blue" | "amber" | "neutral" {
   const status = detail?.enrolment.status ?? pending?.enrolment.status;
   return status ? enrolmentStatusTone(status) : "neutral";
-}
-
-function continueLessonHref(db: ReturnType<typeof useEduTrackDatabase>, studentId: string): string | null {
-  const active = activeEnrolment(db, studentId);
-  const current = active
-    ? db.lessonSessions.find((session) => session.enrolmentId === active.enrolment.id && session.status === "current")
-    : null;
-  return current ? `/students/${studentId}/enrolments/${current.enrolmentId}/lessons/${current.id}` : null;
 }
 
 function SummaryItem({ label, value, detail }: { label: string; value: ReactNode; detail: string }) {

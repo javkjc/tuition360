@@ -13,7 +13,7 @@ async function createIdentityToken(privateKey, email) {
     .sign(privateKey);
 }
 
-function createAuthDatabase(status, permissions, role) {
+function createAuthDatabase(status, permissions, role, staffId = "STF-1") {
   return {
     prepare(sql) {
       return {
@@ -21,6 +21,7 @@ function createAuthDatabase(status, permissions, role) {
           return {
             async first() {
               if (sql.includes("SELECT 1 AS allowed")) return permissions.includes(values.at(-1)) ? { allowed: 1 } : null;
+              if (sql.includes("FROM tuition360_staff_identities")) return staffId === null ? null : { staff_id: staffId };
               if (sql.includes("FROM users")) return { id: "user-1", email: "teacher@example.invalid", display_name: "Demo Teacher", status, created_at: "2026-01-01", updated_at: "2026-01-01", last_login_at: null };
               return null;
             },
@@ -46,7 +47,31 @@ test("valid Access identity and active user permissions authorize without trusti
     { keySet: async () => publicKey },
   );
   assert.equal(result instanceof Response, false);
-  if (!(result instanceof Response)) assert.equal(result.actor.permissions.includes("students.read"), true);
+  if (!(result instanceof Response)) {
+    assert.equal(result.actor.permissions.includes("students.read"), true);
+    assert.equal(result.staffId, "STF-1");
+  }
+});
+
+test("an identity with no linked staff record is rejected with a clear, specific error", async () => {
+  const { privateKey, publicKey } = await generateKeyPair("RS256");
+  const token = await createIdentityToken(privateKey, "teacher@example.invalid");
+  const unlinked = await authorizeTuition360Request(
+    new Request("https://tuition.example.invalid/api/students", { headers: { "Cf-Access-Jwt-Assertion": token } }),
+    {
+      DB: createAuthDatabase("ACTIVE", ["students.read"], "TEACHER", null),
+      CLOUDFLARE_ACCESS_TEAM_DOMAIN: "access.example.invalid",
+      CLOUDFLARE_ACCESS_AUD: "tuition360-test-audience",
+    },
+    "students.read",
+    { keySet: async () => publicKey },
+  );
+  assert.ok(unlinked instanceof Response);
+  assert.equal(unlinked.status, 403);
+  assert.deepEqual(await unlinked.json(), {
+    error: "staff_identity_not_linked",
+    message: "This account is not linked to a Tuition360 staff record.",
+  });
 });
 
 test("inactive users and missing permissions fail closed", async () => {

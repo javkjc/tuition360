@@ -11,7 +11,7 @@ import type {
   TakeHomeAssignment,
 } from "../lib/domain/types";
 import type { EduTrackDatabase } from "./storage";
-import { exactLessonSetReadiness } from "../lib/domain/lesson-set-integrity";
+import { exactLessonSetReadiness, isReviewEligible, reviewLessonCounts as deriveReviewLessonCounts } from "../lib/domain/lesson-set-integrity";
 
 export type ProgressJourneyStage =
   | "SCREENING"
@@ -55,6 +55,8 @@ export interface ReviewProgress {
   readonly review: Review;
   readonly session: AssessmentSession | null;
   readonly report: ReportVersion | null;
+  /** Whether this specific review's own milestone (mid: dueAfterLessonOrder, final: full completion) has been reached. */
+  readonly eligible: boolean;
 }
 
 export interface EnrolmentProgress {
@@ -74,6 +76,8 @@ export interface EnrolmentProgress {
   readonly nextLesson: LessonSession | null;
   readonly recentLessonActivity: readonly ActivityRecord[];
   readonly readyForReview: boolean;
+  /** The earliest not-yet-completed review for this enrolment, if any (sorted by dueAfterLessonOrder). */
+  readonly nextPendingReview: ReviewProgress | null;
   readonly journeyStage: ProgressJourneyStage;
   readonly journeySteps: readonly ProgressJourneyStep[];
 }
@@ -240,7 +244,7 @@ export function calculateTakeHomeProgress(
   return { assigned, completed, outstanding: assigned - completed };
 }
 
-function reviewProgress(db: EduTrackDatabase, enrolment: Enrolment): ReviewProgress[] {
+function reviewProgress(db: EduTrackDatabase, enrolment: Enrolment, counts: { readonly completed: number; readonly total: number }): ReviewProgress[] {
   return db.reviews
     .filter((review) => review.enrolmentId === enrolment.id && review.studentId === enrolment.studentId)
     .sort((left, right) => left.dueAfterLessonOrder - right.dueAfterLessonOrder)
@@ -258,6 +262,7 @@ function reviewProgress(db: EduTrackDatabase, enrolment: Enrolment): ReviewProgr
       report: db.reportVersions
         .filter((report) => report.reviewId === review.id && report.studentId === enrolment.studentId && report.enrolmentId === enrolment.id && report.status === "current")
         .sort((left, right) => right.versionNumber - left.versionNumber)[0] ?? null,
+      eligible: review.status === "completed" || isReviewEligible(counts, review),
     }));
 }
 
@@ -367,15 +372,17 @@ export function getEnrolmentProgress(db: EduTrackDatabase, enrolment: Enrolment)
   }
   const lessons = scopedLessons;
   const assignments = scopedAssignments;
-  const reviews = reviewProgress(db, enrolment);
+  const reviewCounts = deriveReviewLessonCounts(lessonSet);
+  const reviews = reviewProgress(db, enrolment, reviewCounts);
   const finalReport = reviews.find((item) => item.review.kind === "final_review")?.report ?? null;
   const lessonActivity = recentLessonActivity(db, enrolment.studentId, new Set(lessons.map((lesson) => lesson.id)));
   const lessonsProgress = lessonProgress(lessons, curriculumVersion);
   const assignmentsProgress = calculateTakeHomeProgress(assignments);
-  const readyForReview = enrolment.status === "in_progress"
-    && lessonSet.valid
-    && lessonSet.expectedTotal > 0
-    && lessonSet.completed === lessonSet.expectedTotal;
+  // Ready once the *next pending review's own* milestone is reached — a mid review only
+  // needs its dueAfterLessonOrder lessons done, not the full lesson set. Reviews are sorted
+  // ascending by dueAfterLessonOrder, so the first non-completed one is the relevant one.
+  const nextPendingReview = reviews.find((item) => item.review.status !== "completed") ?? null;
+  const readyForReview = enrolment.status === "in_progress" && (nextPendingReview?.eligible ?? false);
   const screening = screeningBaseline(db, getRelevantScreeningForEnrolment(db, enrolment));
   const currentLesson = lessons.find((lesson) => lesson.status === "current") ?? null;
   const nextLesson = lessons.find((lesson) => lesson.status !== "completed") ?? null;
@@ -403,6 +410,7 @@ export function getEnrolmentProgress(db: EduTrackDatabase, enrolment: Enrolment)
     nextLesson,
     recentLessonActivity: lessonActivity,
     readyForReview,
+    nextPendingReview,
     journeyStage,
     journeySteps: journeySteps(enrolment, screening, lessonsProgress, assignmentsProgress, reviews, readyForReview),
   };

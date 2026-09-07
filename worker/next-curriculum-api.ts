@@ -96,11 +96,11 @@ export async function handleNextCurriculumRequest(
     return Response.json({ error: "invalid_next_curriculum_request" }, { status: 400 });
   }
 
-  const repository = new D1EduTrackRepository(environment.DB);
+  const repository = new D1EduTrackRepository(environment.DB, authorization.scope);
   try {
     const before = await repository.load();
     const localRepository = new EduTrackRepository(new MemoryStorageAdapter(before));
-    const service = new EduTrackService(localRepository, authorization.actor.id);
+    const service = new EduTrackService(localRepository, authorization.staffId);
     const input: CreateNextEnrolmentInput = {
       curriculumId,
       curriculumVersionId,

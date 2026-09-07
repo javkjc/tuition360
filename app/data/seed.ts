@@ -223,9 +223,9 @@ export function buildSeedDatabase(): EduTrackDatabase {
   ];
 
   const curriculumVersions: CurriculumVersion[] = [
-    { id: "CV-fcp-a-v3", definitionId: DEFINITION_IDS.curriculumFcpA, versionNumber: 3, status: "published", midReviewLessonNumber: 6, publishedAt: "2026-08-12T09:00:00.000Z", lessonTemplateIds: [] },
-    { id: "CV-fdp-b-v2", definitionId: DEFINITION_IDS.curriculumFdpB, versionNumber: 2, status: "published", midReviewLessonNumber: 6, publishedAt: "2026-08-09T09:00:00.000Z", lessonTemplateIds: [] },
-    { id: "CV-acp-c-v1", definitionId: DEFINITION_IDS.curriculumAcpC, versionNumber: 1, status: "published", midReviewLessonNumber: 8, publishedAt: "2026-08-18T09:00:00.000Z", lessonTemplateIds: [] },
+    { id: "CV-fcp-a-v3", definitionId: DEFINITION_IDS.curriculumFcpA, versionNumber: 3, status: "published", midReviewLessonNumber: 6, expectedDurationWeeks: 12, finalReviewRequirements: "All 12 lessons completed; overall score and tier recorded against the Communication Assessment.", publishedAt: "2026-08-12T09:00:00.000Z", lessonTemplateIds: [] },
+    { id: "CV-fdp-b-v2", definitionId: DEFINITION_IDS.curriculumFdpB, versionNumber: 2, status: "published", midReviewLessonNumber: 6, expectedDurationWeeks: 12, finalReviewRequirements: "All 12 lessons completed; overall score and tier recorded against the Communication Assessment.", publishedAt: "2026-08-09T09:00:00.000Z", lessonTemplateIds: [] },
+    { id: "CV-acp-c-v1", definitionId: DEFINITION_IDS.curriculumAcpC, versionNumber: 1, status: "published", midReviewLessonNumber: 8, expectedDurationWeeks: 16, finalReviewRequirements: "All 16 lessons completed; overall score and tier recorded against the Communication Assessment.", publishedAt: "2026-08-18T09:00:00.000Z", lessonTemplateIds: [] },
   ];
   const lessonTemplates: LessonTemplate[] = [
     ...buildLessonTemplates("CV-fcp-a-v3", 12),

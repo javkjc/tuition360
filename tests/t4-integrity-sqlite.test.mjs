@@ -9,6 +9,7 @@ import { buildSeedDatabase } from "../app/data/seed.ts";
 import { MemoryStorageAdapter } from "../app/data/storage.ts";
 import { EduTrackService } from "../app/services/edu-track-service.ts";
 import { D1EduTrackRepository } from "../worker/repositories/d1-edutrack-repository.ts";
+import { FULL_ACCESS_SCOPE } from "../worker/integration/access-control/access-scope.ts";
 
 const migrationFiles = [
   "0001_edutrack_snapshots.sql",
@@ -77,7 +78,7 @@ function auditStatement(database, id) {
 async function seededDatabase() {
   const database = new DatabaseSync(":memory:");
   await applyMigrations(database);
-  const repository = new D1EduTrackRepository(d1(database));
+  const repository = new D1EduTrackRepository(d1(database), FULL_ACCESS_SCOPE);
   const seed = buildSeedDatabase();
   for (const resource of ["students", "curricula", "screenings", "enrolments", "reports", "lessons"]) {
     assert.equal(await repository.replaceResource(extractTuition360Resource(seed, resource), 0), 1, resource);

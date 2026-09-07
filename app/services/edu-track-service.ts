@@ -1,18 +1,29 @@
-import { nextId, nowIso } from "../lib/domain/ids.ts";
+import { nextId, nowIso, randomToken } from "../lib/domain/ids.ts";
 import { buildCriterionResults, computeOverallScore, parseScore, resolveTier } from "../lib/domain/scoring.ts";
 import { TIER_CURRICULUM_RECOMMENDATION } from "../lib/domain/config.ts";
 import { lessonMutationValidationError, lessonSessionTransitionError } from "../lib/domain/lesson-validation.ts";
 import { takeHomeAssignmentTransitionError, takeHomeMutationValidationError, takeHomeSourceReferenceError } from "../lib/domain/take-home-validation.ts";
 import {
+  curriculumDefinitionValidationError,
+  curriculumPublishReadinessErrors,
+  curriculumVersionValidationError,
+  lessonTemplateMutationValidationError,
+} from "../lib/domain/curriculum-validation.ts";
+import {
   TIER_PROFILES,
   type ActivityRecord,
   type AssessmentSession,
+  type CurriculumDefinition,
+  type CurriculumVersion,
   type Enrolment,
   type EnrolmentStatus,
   type Guardian,
   type LessonSession,
   type LessonSessionStatus,
+  type LessonTemplate,
+  type PlacementTier,
   type ReportDisplayType,
+  type ReportShare,
   type ReportVersion,
   type ReportType,
   type Review,
@@ -24,8 +35,8 @@ import {
 } from "../lib/domain/types.ts";
 import { EduTrackRepository } from "../data/repository.ts";
 import type { EduTrackDatabase } from "../data/storage.ts";
-import { exactLessonSetReadiness } from "../lib/domain/lesson-set-integrity.ts";
-import { isActiveParentShare } from "../lib/domain/parent-share.ts";
+import { exactLessonSetReadiness, isReviewEligible, reviewLessonCounts as deriveReviewLessonCounts } from "../lib/domain/lesson-set-integrity.ts";
+import { defaultShareExpiresAt, isActiveParentShare } from "../lib/domain/parent-share.ts";
 
 /** Typed domain failure — UI surfaces message; no silent fallbacks anywhere. */
 export class DomainError extends Error {
@@ -127,6 +138,56 @@ export interface UpdateEnrolmentInput {
 
 export type RecommendationDecision = "pending" | "accepted" | "declined";
 
+// ---------------------------------------------------------------------
+// Curriculum administration
+// ---------------------------------------------------------------------
+
+export interface CreateCurriculumInput {
+  name: string;
+  code: string;
+  description: string;
+  targetTier: PlacementTier;
+  /** Which existing AssessmentDefinition scores review sessions on this curriculum. */
+  relatedAssessmentDefinitionId: string;
+  midReviewLessonNumber: number;
+  expectedDurationWeeks: number;
+  finalReviewRequirements: string;
+}
+
+export type CreateCurriculumResult = Readonly<{
+  readonly definition: CurriculumDefinition;
+  readonly version: CurriculumVersion;
+}>;
+
+export type UpdateCurriculumVersionInput = Partial<{
+  midReviewLessonNumber: number;
+  expectedDurationWeeks: number;
+  finalReviewRequirements: string;
+}>;
+
+export interface CreateLessonTemplateInput {
+  title: string;
+  overview: string;
+  objectives: string[];
+  plannedActivities: string[];
+}
+
+export type UpdateLessonTemplateInput = Partial<CreateLessonTemplateInput>;
+
+/**
+ * Lets a caller pin the exact `id` a share mutation produces — purely so the
+ * production remote-storage flush can look the resulting entity back up by
+ * id once the mutation is acknowledged (see `createReportShare`). This is
+ * NOT a security boundary: an id is not a credential. There is deliberately
+ * no equivalent for the token — it is always minted server-side by
+ * `randomToken()` inside this method and is never accepted from a caller,
+ * so a client can never generate, choose, or supply the value that ends up
+ * hashed and stored.
+ */
+export interface CreateReportShareOptions {
+  id?: string;
+}
+
 /**
  * Application service: every mutation flows through here so invariants hold
  * regardless of which screen triggered them:
@@ -146,6 +207,13 @@ export class EduTrackService {
 
   private isGuardianLinked(database: EduTrackDatabase, studentId: string, guardianId: string): boolean {
     return database.studentGuardians.some((link) => link.studentId === studentId && link.guardianId === guardianId);
+  }
+
+  private requireDraftCurriculumVersion(database: EduTrackDatabase, versionId: string): CurriculumVersion {
+    const version = database.curriculumVersions.find((item) => item.id === versionId);
+    if (!version) throw new DomainError(`Unknown curriculum version: ${versionId}`);
+    if (version.status !== "draft") throw new DomainError("Only a draft curriculum version can be edited");
+    return version;
   }
 
   createStudent(input: CreateStudentInput): Student {
@@ -286,11 +354,297 @@ export class EduTrackService {
     }));
   }
 
+  // ---------------------------------------------------------------------
+  // Curriculum administration
+  // ---------------------------------------------------------------------
+
+  /** Staff action: create a new curriculum, starting life as a v1 draft. */
+  createCurriculum(input: CreateCurriculumInput): CreateCurriculumResult {
+    const database = this.repo.getSnapshot();
+    const name = input.name.trim();
+    const code = input.code.trim();
+    const description = input.description.trim();
+    const finalReviewRequirements = input.finalReviewRequirements.trim();
+    const definitionError = curriculumDefinitionValidationError({ name, code, description });
+    if (definitionError) throw new DomainError(definitionError);
+    const versionError = curriculumVersionValidationError({
+      midReviewLessonNumber: input.midReviewLessonNumber,
+      expectedDurationWeeks: input.expectedDurationWeeks,
+      finalReviewRequirements,
+    });
+    if (versionError) throw new DomainError(versionError);
+    if (!database.assessmentDefinitions.some((item) => item.id === input.relatedAssessmentDefinitionId)) {
+      throw new DomainError("Selected assessment definition not found");
+    }
+    if (database.curriculumDefinitions.some((item) => item.code.toLowerCase() === code.toLowerCase())) {
+      throw new DomainError("A curriculum with this code already exists");
+    }
+    const schoolId = database.schools[0]?.id;
+    if (!schoolId) throw new DomainError("No school context is available");
+    const definition: CurriculumDefinition = {
+      id: nextId("CUR"),
+      schoolId,
+      name,
+      code,
+      description,
+      targetTier: input.targetTier,
+      relatedAssessmentDefinitionId: input.relatedAssessmentDefinitionId,
+      currentVersionId: null,
+    };
+    const version: CurriculumVersion = {
+      id: nextId("CV"),
+      definitionId: definition.id,
+      versionNumber: 1,
+      status: "draft",
+      midReviewLessonNumber: input.midReviewLessonNumber,
+      expectedDurationWeeks: input.expectedDurationWeeks,
+      finalReviewRequirements,
+      publishedAt: null,
+      lessonTemplateIds: [],
+    };
+    this.repo.mutate((current) => ({
+      ...current,
+      curriculumDefinitions: [...current.curriculumDefinitions, definition],
+      curriculumVersions: [...current.curriculumVersions, version],
+      activityRecords: [activity("curriculum_draft_created", null, "curriculum_version", version.id, this.actorStaffId, `${definition.name} created as a draft`, "blue"), ...current.activityRecords],
+    }));
+    return { definition, version };
+  }
+
+  /**
+   * Staff action: amend a published curriculum. Clones the published version
+   * (and its lesson templates, as new rows) into a fresh draft; the published
+   * version, its templates, and every enrolment pinned to it are never
+   * touched — this is purely additive.
+   */
+  amendCurriculum(definitionId: string): CurriculumVersion {
+    const database = this.repo.getSnapshot();
+    const definition = database.curriculumDefinitions.find((item) => item.id === definitionId);
+    if (!definition) throw new DomainError(`Unknown curriculum: ${definitionId}`);
+    const versions = database.curriculumVersions.filter((item) => item.definitionId === definitionId);
+    const published = [...versions].sort((left, right) => right.versionNumber - left.versionNumber).find((item) => item.status === "published");
+    if (!published) throw new DomainError("Amend requires a published curriculum version");
+    if (versions.some((item) => item.status === "draft")) {
+      throw new DomainError("A draft already exists for this curriculum — edit or publish it before amending again");
+    }
+    const sourceTemplates = database.lessonTemplates
+      .filter((template) => template.curriculumVersionId === published.id)
+      .sort((left, right) => left.order - right.order);
+    const draftVersionId = nextId("CV");
+    const clonedTemplates: LessonTemplate[] = sourceTemplates.map((template) => ({
+      ...template,
+      id: nextId("LT"),
+      curriculumVersionId: draftVersionId,
+    }));
+    const draft: CurriculumVersion = {
+      id: draftVersionId,
+      definitionId,
+      versionNumber: Math.max(...versions.map((item) => item.versionNumber)) + 1,
+      status: "draft",
+      midReviewLessonNumber: published.midReviewLessonNumber,
+      expectedDurationWeeks: published.expectedDurationWeeks,
+      finalReviewRequirements: published.finalReviewRequirements,
+      publishedAt: null,
+      lessonTemplateIds: clonedTemplates.map((template) => template.id),
+    };
+    this.repo.mutate((current) => ({
+      ...current,
+      curriculumVersions: [...current.curriculumVersions, draft],
+      lessonTemplates: [...current.lessonTemplates, ...clonedTemplates],
+      activityRecords: [activity("curriculum_amended", null, "curriculum_version", draft.id, this.actorStaffId, `${definition.name} amended into a new draft (v${draft.versionNumber})`, "blue"), ...current.activityRecords],
+    }));
+    return draft;
+  }
+
+  /** Staff action: edit a draft's own settings (mid-review point, duration, final review requirements). */
+  updateCurriculumVersion(versionId: string, input: UpdateCurriculumVersionInput): CurriculumVersion {
+    const database = this.repo.getSnapshot();
+    const version = this.requireDraftCurriculumVersion(database, versionId);
+    const next: CurriculumVersion = {
+      ...version,
+      midReviewLessonNumber: input.midReviewLessonNumber ?? version.midReviewLessonNumber,
+      expectedDurationWeeks: input.expectedDurationWeeks ?? version.expectedDurationWeeks,
+      finalReviewRequirements: input.finalReviewRequirements !== undefined ? input.finalReviewRequirements.trim() : version.finalReviewRequirements,
+    };
+    const error = curriculumVersionValidationError(next);
+    if (error) throw new DomainError(error);
+    this.repo.mutate((current) => ({
+      ...current,
+      curriculumVersions: current.curriculumVersions.map((item) => item.id === versionId ? next : item),
+      activityRecords: [activity("curriculum_draft_updated", null, "curriculum_version", versionId, this.actorStaffId, "Curriculum draft settings updated", "blue"), ...current.activityRecords],
+    }));
+    return next;
+  }
+
+  /** Staff action: append a lesson template to the end of a draft's sequence. */
+  addLessonTemplate(versionId: string, input: CreateLessonTemplateInput): LessonTemplate {
+    const database = this.repo.getSnapshot();
+    this.requireDraftCurriculumVersion(database, versionId);
+    const title = input.title.trim();
+    const overview = input.overview.trim();
+    const objectives = input.objectives.map((item) => item.trim()).filter((item) => item.length > 0);
+    const plannedActivities = input.plannedActivities.map((item) => item.trim()).filter((item) => item.length > 0);
+    const payloadError = lessonTemplateMutationValidationError({ title, overview, objectives, plannedActivities });
+    if (payloadError) throw new DomainError(payloadError);
+    const existingCount = database.lessonTemplates.filter((item) => item.curriculumVersionId === versionId).length;
+    const template: LessonTemplate = {
+      id: nextId("LT"),
+      curriculumVersionId: versionId,
+      order: existingCount + 1,
+      title,
+      overview,
+      objectives,
+      plannedActivities,
+    };
+    this.repo.mutate((current) => {
+      const templates = [...current.lessonTemplates, template];
+      return {
+        ...current,
+        lessonTemplates: templates,
+        curriculumVersions: current.curriculumVersions.map((item) => item.id === versionId ? { ...item, lessonTemplateIds: orderedTemplateIds(templates, versionId) } : item),
+        activityRecords: [activity("curriculum_draft_updated", null, "lesson_template", template.id, this.actorStaffId, `Lesson template "${template.title}" added`, "blue"), ...current.activityRecords],
+      };
+    });
+    return template;
+  }
+
+  /** Staff action: edit a lesson template's content (title/overview/objectives/activities). Reordering is a separate action. */
+  updateLessonTemplate(templateId: string, input: UpdateLessonTemplateInput): LessonTemplate {
+    const database = this.repo.getSnapshot();
+    const template = database.lessonTemplates.find((item) => item.id === templateId);
+    if (!template) throw new DomainError(`Unknown lesson template: ${templateId}`);
+    this.requireDraftCurriculumVersion(database, template.curriculumVersionId);
+    const next: LessonTemplate = {
+      ...template,
+      title: input.title !== undefined ? input.title.trim() : template.title,
+      overview: input.overview !== undefined ? input.overview.trim() : template.overview,
+      objectives: input.objectives !== undefined ? input.objectives.map((item) => item.trim()).filter((item) => item.length > 0) : template.objectives,
+      plannedActivities: input.plannedActivities !== undefined ? input.plannedActivities.map((item) => item.trim()).filter((item) => item.length > 0) : template.plannedActivities,
+    };
+    const payloadError = lessonTemplateMutationValidationError(next);
+    if (payloadError) throw new DomainError(payloadError);
+    this.repo.mutate((current) => ({
+      ...current,
+      lessonTemplates: current.lessonTemplates.map((item) => item.id === templateId ? next : item),
+      activityRecords: [activity("curriculum_draft_updated", null, "lesson_template", templateId, this.actorStaffId, `Lesson template "${next.title}" updated`, "blue"), ...current.activityRecords],
+    }));
+    return next;
+  }
+
+  /** Staff action: remove a lesson template from a draft, closing the gap it leaves behind. */
+  removeLessonTemplate(templateId: string): void {
+    const database = this.repo.getSnapshot();
+    const template = database.lessonTemplates.find((item) => item.id === templateId);
+    if (!template) throw new DomainError(`Unknown lesson template: ${templateId}`);
+    this.requireDraftCurriculumVersion(database, template.curriculumVersionId);
+    this.repo.mutate((current) => {
+      const remaining = resequenceTemplates(current.lessonTemplates.filter((item) => item.id !== templateId), template.curriculumVersionId);
+      return {
+        ...current,
+        lessonTemplates: remaining,
+        curriculumVersions: current.curriculumVersions.map((item) => item.id === template.curriculumVersionId ? { ...item, lessonTemplateIds: orderedTemplateIds(remaining, template.curriculumVersionId) } : item),
+        activityRecords: [activity("curriculum_draft_updated", null, "lesson_template", templateId, this.actorStaffId, `Lesson template "${template.title}" removed`, "amber"), ...current.activityRecords],
+      };
+    });
+  }
+
+  /** Staff action: reorder a draft's lesson templates to an exact new sequence. */
+  reorderLessonTemplates(versionId: string, orderedIds: string[]): void {
+    const database = this.repo.getSnapshot();
+    this.requireDraftCurriculumVersion(database, versionId);
+    const existing = database.lessonTemplates.filter((item) => item.curriculumVersionId === versionId);
+    const uniqueCount = new Set(orderedIds).size;
+    if (orderedIds.length !== existing.length || uniqueCount !== existing.length || !existing.every((item) => orderedIds.includes(item.id))) {
+      throw new DomainError("Reorder must include every lesson template in this draft exactly once");
+    }
+    const positionById = new Map(orderedIds.map((id, index) => [id, index + 1]));
+    this.repo.mutate((current) => {
+      const templates = current.lessonTemplates.map((item) => item.curriculumVersionId === versionId ? { ...item, order: positionById.get(item.id) ?? item.order } : item);
+      return {
+        ...current,
+        lessonTemplates: templates,
+        curriculumVersions: current.curriculumVersions.map((item) => item.id === versionId ? { ...item, lessonTemplateIds: orderedTemplateIds(templates, versionId) } : item),
+        activityRecords: [activity("curriculum_draft_updated", null, "curriculum_version", versionId, this.actorStaffId, "Lesson sequence reordered", "blue"), ...current.activityRecords],
+      };
+    });
+  }
+
+  /**
+   * Staff action: publish a draft. See `curriculumPublishReadinessErrors` for
+   * exactly what "actually deliverable" is checked here.
+   */
+  publishCurriculumVersion(versionId: string): CurriculumVersion {
+    const database = this.repo.getSnapshot();
+    const version = this.requireDraftCurriculumVersion(database, versionId);
+    const templates = database.lessonTemplates.filter((item) => item.curriculumVersionId === versionId);
+    const errors = curriculumPublishReadinessErrors(version, templates);
+    if (errors.length > 0) throw new DomainError(errors.join("; "));
+    const next: CurriculumVersion = {
+      ...version,
+      status: "published",
+      publishedAt: nowIso(),
+      lessonTemplateIds: orderedTemplateIds(templates, versionId),
+    };
+    this.repo.mutate((current) => ({
+      ...current,
+      curriculumVersions: current.curriculumVersions.map((item) => item.id === versionId ? next : item),
+      curriculumDefinitions: current.curriculumDefinitions.map((item) => item.id === version.definitionId ? { ...item, currentVersionId: versionId } : item),
+      activityRecords: [activity("curriculum_published", null, "curriculum_version", versionId, this.actorStaffId, `Curriculum v${version.versionNumber} published`, "teal"), ...current.activityRecords],
+    }));
+    return next;
+  }
+
+  /**
+   * Staff action: archive a published version so it stops being offered for
+   * new enrolments (createEnrolment requires `status === "published"`).
+   * Existing enrolments keep pointing at this exact row, untouched.
+   */
+  archiveCurriculumVersion(versionId: string): CurriculumVersion {
+    const database = this.repo.getSnapshot();
+    const version = database.curriculumVersions.find((item) => item.id === versionId);
+    if (!version) throw new DomainError(`Unknown curriculum version: ${versionId}`);
+    if (version.status !== "published") throw new DomainError("Only a published curriculum version can be archived");
+    const next: CurriculumVersion = { ...version, status: "archived" };
+    this.repo.mutate((current) => {
+      const definition = current.curriculumDefinitions.find((item) => item.id === version.definitionId);
+      const fallbackVersionId = definition?.currentVersionId !== versionId
+        ? definition?.currentVersionId ?? null
+        : current.curriculumVersions
+          .filter((item) => item.definitionId === version.definitionId && item.id !== versionId && item.status === "published")
+          .sort((left, right) => right.versionNumber - left.versionNumber)[0]?.id ?? null;
+      return {
+        ...current,
+        curriculumVersions: current.curriculumVersions.map((item) => item.id === versionId ? next : item),
+        curriculumDefinitions: current.curriculumDefinitions.map((item) => item.id === version.definitionId ? { ...item, currentVersionId: fallbackVersionId } : item),
+        activityRecords: [activity("curriculum_archived", null, "curriculum_version", versionId, this.actorStaffId, `Curriculum v${version.versionNumber} archived`, "amber"), ...current.activityRecords],
+      };
+    });
+    return next;
+  }
+
+  /**
+   * Staff action: abandon a draft outright — deletes the draft version row
+   * and its lesson templates, with no effect on the published version (if
+   * any) or its enrolments. This is the only way to free up the "one
+   * concurrent draft per curriculum" slot without publishing.
+   */
+  discardCurriculumDraft(versionId: string): void {
+    const database = this.repo.getSnapshot();
+    const version = this.requireDraftCurriculumVersion(database, versionId);
+    this.repo.mutate((current) => ({
+      ...current,
+      curriculumVersions: current.curriculumVersions.filter((item) => item.id !== versionId),
+      lessonTemplates: current.lessonTemplates.filter((item) => item.curriculumVersionId !== versionId),
+      activityRecords: [activity("curriculum_draft_discarded", null, "curriculum_version", versionId, this.actorStaffId, `Draft v${version.versionNumber} discarded`, "amber"), ...current.activityRecords],
+    }));
+  }
+
   createEnrolment(input: CreateEnrolmentInput): Enrolment {
     const database = this.repo.getSnapshot();
     const student = this.requireStudent(database, input.studentId);
     const version = database.curriculumVersions.find((item) => item.id === input.curriculumVersionId);
     if (!version || version.definitionId !== input.curriculumId) throw new DomainError("Curriculum version does not belong to the selected curriculum");
+    if (version.status !== "published") throw new DomainError("Only a published curriculum version can be enrolled into");
     const teacherId = input.teacherId ?? student.assignedTeacherId;
     if (!database.staffUsers.some((staff) => staff.id === teacherId)) throw new DomainError("Assigned teacher not found");
     const startDate = input.startDate === null ? null : validDate(input.startDate, "Start date");
@@ -804,6 +1158,103 @@ export class EduTrackService {
       }));
     }
     return { shareId: share.id, reportVersionId: share.reportVersionId };
+  }
+
+  private guardianForShare(database: EduTrackDatabase, report: ReportVersion, guardianId: string): Guardian {
+    const guardian = database.guardians.find((item) => item.id === guardianId);
+    // studentId/reportVersionId are never taken from the caller directly here — `report` is
+    // looked up server-side from reportVersionId, and this checks the *actual* link table
+    // rather than trusting the client's claim that this guardian belongs to this student.
+    if (!guardian || !database.studentGuardians.some((link) => link.studentId === report.studentId && link.guardianId === guardianId)) {
+      throw new DomainError("Guardian is not associated with this report's student");
+    }
+    return guardian;
+  }
+
+  private requireShareableReport(database: EduTrackDatabase, reportVersionId: string): ReportVersion {
+    const report = database.reportVersions.find((item) => item.id === reportVersionId);
+    if (!report) throw new DomainError(`Unknown report version: ${reportVersionId}`);
+    if (report.status !== "current") throw new DomainError("Only the current report version can be shared");
+    return report;
+  }
+
+  /**
+   * Staff action: issue a fresh guardian share link for a published report.
+   * The token is always minted here via `randomToken()` — never accepted from
+   * a caller (see `CreateReportShareOptions`). Under production (asynchronous)
+   * storage, the locally built `share` is never transmitted or trusted as the
+   * final answer: once the mutation is acknowledged, the actually-persisted
+   * entity is read back from the repository so the token shown to staff is
+   * guaranteed to be the one that was actually hashed and stored, not a value
+   * this call merely guessed before the round trip completed.
+   */
+  createReportShare(reportVersionId: string, guardianId: string, options: CreateReportShareOptions = {}): ReportShare | Promise<ReportShare | null> {
+    const database = this.repo.getSnapshot();
+    const report = this.requireShareableReport(database, reportVersionId);
+    const guardian = this.guardianForShare(database, report, guardianId);
+    const alreadyActive = database.reportShares.some((item) =>
+      item.reportVersionId === reportVersionId && item.guardianId === guardianId && isActiveParentShare(item),
+    );
+    if (alreadyActive) throw new DomainError("An active share already exists for this guardian — resend it instead of creating a new one");
+    const id = options.id ?? nextId("SHR");
+    const createdAt = nowIso();
+    const share: ReportShare = {
+      id,
+      reportVersionId,
+      guardianId,
+      token: randomToken(),
+      createdAt,
+      expiresAt: defaultShareExpiresAt(createdAt),
+      status: "sent",
+      firstViewedAt: null,
+      lastViewedAt: null,
+    };
+    const result = this.repo.mutate((current) => ({
+      ...current,
+      reportShares: [...current.reportShares, share],
+      activityRecords: [activity("report_shared", report.studentId, "report_version", reportVersionId, this.actorStaffId ?? guardian.id, "Report shared with guardian", "blue"), ...current.activityRecords],
+    }));
+    return result instanceof Promise
+      ? result.then((acknowledged) => acknowledged ? this.repo.getSnapshot().reportShares.find((item) => item.id === id) ?? null : null)
+      : share;
+  }
+
+  /**
+   * Staff action ("Resend link"): revokes an existing share and issues its
+   * replacement in the same mutation, so a caller never observes a state with
+   * neither an active link nor a revoked one — they either see the old share
+   * still active (mutation not yet applied) or the new one already live.
+   */
+  revokeAndReplaceReportShare(shareId: string, options: CreateReportShareOptions = {}): ReportShare | Promise<ReportShare | null> {
+    const database = this.repo.getSnapshot();
+    const existing = database.reportShares.find((item) => item.id === shareId);
+    if (!existing) throw new DomainError(`Unknown report share: ${shareId}`);
+    const report = this.requireShareableReport(database, existing.reportVersionId);
+    const guardian = this.guardianForShare(database, report, existing.guardianId);
+    const id = options.id ?? nextId("SHR");
+    const createdAt = nowIso();
+    const replacement: ReportShare = {
+      id,
+      reportVersionId: existing.reportVersionId,
+      guardianId: existing.guardianId,
+      token: randomToken(),
+      createdAt,
+      expiresAt: defaultShareExpiresAt(createdAt),
+      status: "sent",
+      firstViewedAt: null,
+      lastViewedAt: null,
+    };
+    const result = this.repo.mutate((current) => ({
+      ...current,
+      reportShares: [
+        ...current.reportShares.map((item) => item.id === shareId && item.status !== "revoked" ? { ...item, status: "revoked" as const } : item),
+        replacement,
+      ],
+      activityRecords: [activity("report_shared", report.studentId, "report_version", existing.reportVersionId, this.actorStaffId ?? guardian.id, "Report share link resent", "blue"), ...current.activityRecords],
+    }));
+    return result instanceof Promise
+      ? result.then((acknowledged) => acknowledged ? this.repo.getSnapshot().reportShares.find((item) => item.id === id) ?? null : null)
+      : replacement;
   }
 
   // ---------------------------------------------------------------------
@@ -1495,19 +1946,13 @@ function assertReviewOwnership(database: EduTrackDatabase, review: Review): Enro
 function reviewLessonCounts(database: EduTrackDatabase, enrolment: Enrolment): { completed: number; total: number } {
   const version = database.curriculumVersions.find((item) => item.id === enrolment.curriculumVersionId);
   const lessonSet = version ? exactLessonSetReadiness(database, enrolment, version) : null;
-  return {
-    completed: lessonSet?.completed ?? 0,
-    total: lessonSet?.valid ? lessonSet.expectedTotal : 0,
-  };
+  return lessonSet ? deriveReviewLessonCounts(lessonSet) : { completed: 0, total: 0 };
 }
 
 function assertReviewEligibility(database: EduTrackDatabase, review: Review, enrolment: Enrolment): void {
   if (enrolment.status !== "in_progress") throw new DomainError("Review is not available for this enrolment");
   const counts = reviewLessonCounts(database, enrolment);
-  const eligible = review.kind === "final_review"
-    ? counts.total > 0 && counts.completed === counts.total
-    : counts.total > 0 && counts.completed >= review.dueAfterLessonOrder;
-  if (!eligible) throw new DomainError("Enrolment is not ready for this review");
+  if (!isReviewEligible(counts, review)) throw new DomainError("Enrolment is not ready for this review");
 }
 
 function reviewDraftScores(rawScores: readonly string[], maximum: number, criterionCount: number): Array<number | null> {
@@ -1602,6 +2047,21 @@ function promotePrimaryAfterUnlink(links: StudentGuardian[], studentId: string):
     }
     return link;
   });
+}
+
+/** The `CurriculumVersion.lessonTemplateIds` mirror, recomputed after every draft edit. */
+function orderedTemplateIds(templates: readonly LessonTemplate[], versionId: string): string[] {
+  return templates
+    .filter((template) => template.curriculumVersionId === versionId)
+    .sort((left, right) => left.order - right.order)
+    .map((template) => template.id);
+}
+
+/** Closes the gap left by a removed template so a draft's lesson order stays contiguous 1..N. */
+function resequenceTemplates(templates: readonly LessonTemplate[], versionId: string): LessonTemplate[] {
+  const inVersion = templates.filter((template) => template.curriculumVersionId === versionId).sort((left, right) => left.order - right.order);
+  const renumbered = new Map(inVersion.map((template, index) => [template.id, index + 1]));
+  return templates.map((template) => template.curriculumVersionId === versionId ? { ...template, order: renumbered.get(template.id) ?? template.order } : template);
 }
 
 function activity(type: ActivityRecord["type"], studentId: string | null, entityType: string, entityId: string, actorStaffId: string | null, summary: string, tone: ActivityRecord["tone"]): ActivityRecord {

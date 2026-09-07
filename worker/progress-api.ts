@@ -33,7 +33,7 @@ export async function handleProgressRequest(
   if (!environment.DB) return Response.json({ error: "production_storage_unavailable" }, { status: 503 });
 
   try {
-    const repository = new D1EduTrackRepository(environment.DB);
+    const repository = new D1EduTrackRepository(environment.DB, authorization.scope);
     if (resource === "student") {
       const database = await repository.loadStudentProgressSnapshot(recordId);
       if (!database.students.some((student) => student.id === recordId)) {

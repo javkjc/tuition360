@@ -645,7 +645,10 @@ ul, ol { margin: 0; padding: 0; }
 .library-row-top strong { min-width: 0; flex: 1; font-size: 13px; }
 .library-row > span, .library-row > small { color: var(--text-secondary); font-size: 12px; }
 .library-row > small { color: var(--text-tertiary); }
-.detail-panel > .detail-summary, .detail-panel > .detail-grid, .detail-panel > .lesson-sequence, .detail-panel > .version-history { margin-left: 16px; margin-right: 16px; }
+.detail-panel > .detail-summary, .detail-panel > .detail-grid, .detail-panel > .lesson-sequence, .detail-panel > .version-history, .detail-panel > .draft-editor { margin-left: 16px; margin-right: 16px; }
+.draft-editor { padding-top: 20px; }
+.draft-editor .session-fields, .draft-editor .field-wide { padding: 0; margin: 16px 0 0; }
+.draft-editor .lesson-sequence { padding-top: 20px; }
 .detail-summary { padding-top: 16px; }
 .detail-summary p { margin-top: 10px; max-width: 680px; }
 .detail-grid { padding-top: 16px; padding-bottom: 20px; border-bottom: 1px solid var(--border-subtle); }
@@ -656,7 +659,12 @@ ul, ol { margin: 0; padding: 0; }
 .sequence-row strong { font-size: 13px; }
 .sequence-row span { color: var(--text-tertiary); font-size: 11px; }
 .sequence-number { color: var(--accent-primary); font-family: var(--font-mono); font-size: 11px; font-weight: 700; }
+.sequence-row-editing { grid-template-columns: 30px minmax(0, 1fr); align-items: start; padding-bottom: 16px; }
+.sequence-row-editing .session-fields { grid-template-columns: 1fr; padding: 0; }
+.sequence-row-editing .t1-form-actions { grid-column: 2; padding: 0; }
 .version-history { margin-bottom: 16px; }
+.version-row-button { width: 100%; border-left: 0; border-right: 0; border-bottom: 0; background: transparent; text-align: left; cursor: pointer; font: inherit; color: inherit; }
+.version-row-button:hover { background: var(--surface-blue-soft); }
 .enrolment-bar { justify-content: flex-start; }
 .enrolment-bar > div:nth-child(2) { flex: 1; }
 .enrolment-bar .status-pill { margin-left: auto; }
@@ -775,6 +783,10 @@ ul, ol { margin: 0; padding: 0; }
 .share-record-row { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border-subtle); }
 .share-record-row span { color: var(--text-secondary); font-size: 12px; }
 .share-record-row strong { text-align: right; font-size: 12px; }
+.share-link-reveal { display: grid; gap: 8px; margin: 0 16px 16px; padding: 12px; border: 1px solid var(--border-default); border-radius: var(--radius-sm); background: var(--surface-panel); }
+.share-link-reveal > span { color: var(--text-secondary); font-size: 12px; }
+.share-link-row { display: flex; gap: 8px; }
+.share-link-row input { flex: 1; min-width: 0; border: 1px solid var(--border-default); border-radius: 4px; background: var(--surface-page); color: var(--text-primary); padding: 9px 10px; font-size: 12px; }
 
 .parent-shell { min-height: 100vh; background: var(--surface-page); color: var(--text-primary); }
 .parent-header { min-height: 68px; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 0 max(24px, calc((100vw - 1120px) / 2)); background: var(--surface-panel); border-bottom: 1px solid var(--border-default); }

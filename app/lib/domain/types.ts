@@ -165,7 +165,12 @@ export interface CurriculumVersion {
   definitionId: string;
   versionNumber: number;
   status: ContentVersionStatus;
+  /** Lesson order after which the mid-curriculum review is due. */
   midReviewLessonNumber: number;
+  /** Informational planning figure; nothing derives dates from this. */
+  expectedDurationWeeks: number;
+  /** Free-text description of what the final review requires — not machine-checked. */
+  finalReviewRequirements: string;
   publishedAt: string | null;
   lessonTemplateIds: string[];
 }
@@ -443,6 +448,12 @@ export const ACTIVITY_TYPES = [
   "curriculum_completed",
   "next_curriculum_recommended",
   "next_curriculum_enrolment_created",
+  "curriculum_draft_created",
+  "curriculum_amended",
+  "curriculum_draft_updated",
+  "curriculum_published",
+  "curriculum_archived",
+  "curriculum_draft_discarded",
 ] as const;
 
 export type ActivityType = (typeof ACTIVITY_TYPES)[number];

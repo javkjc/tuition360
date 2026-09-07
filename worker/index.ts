@@ -29,6 +29,8 @@ import { handleSessionPermissions } from "./session-api";
 import { handleParentReport } from "./parent-report";
 import { handleProgressRequest, type ProgressResource } from "./progress-api";
 import { handleReviewRequest } from "./review-api";
+import { handleShareRequest } from "./share-api";
+import { handleCurriculumRequest } from "./curriculum-api";
 import { handleNextCurriculumRequest } from "./next-curriculum-api";
 import { authenticationFailure, createTuition360AuthModule } from "./integration/access-control/route-guard";
 import { TUITION360_RESOURCES, type Tuition360Resource } from "../app/data/api-contract";
@@ -128,6 +130,16 @@ async function handleApi(request: Request, env: Env): Promise<Response | null> {
   if (url.pathname.startsWith("/api/enrolments/") && url.pathname.endsWith("/next")) {
     const suffix = url.pathname.slice("/api/enrolments/".length).split("/").filter(Boolean);
     return handleNextCurriculumRequest(request, env, suffix);
+  }
+  if (url.pathname.startsWith("/api/reports/")) {
+    const suffix = url.pathname.slice("/api/reports/".length).split("/").filter(Boolean);
+    const shareResponse = await handleShareRequest(request, env, suffix);
+    if (shareResponse) return shareResponse;
+  }
+  if (url.pathname === "/api/curricula" || url.pathname.startsWith("/api/curricula/")) {
+    const suffix = url.pathname.slice("/api/curricula".length).split("/").filter(Boolean);
+    const curriculumResponse = await handleCurriculumRequest(request, env, suffix);
+    if (curriculumResponse) return curriculumResponse;
   }
   const t2Response = await handleT2Request(request, env);
   if (t2Response) return t2Response;

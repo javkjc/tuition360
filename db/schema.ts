@@ -38,6 +38,14 @@ export const tuition360StaffUsers = sqliteTable("tuition360_staff_users", {
   schoolForeignKey: foreignKey({ columns: [table.schoolId], foreignColumns: [tuition360Schools.id] }),
   statusCheck: check("tuition360_staff_users_status_check", sql`${table.status} IN ('active', 'invited')`),
 }));
+export const tuition360StaffIdentities = sqliteTable("tuition360_staff_identities", {
+  identityUserId: text("identity_user_id").primaryKey().notNull(),
+  staffId: text("staff_id").notNull(),
+  linkedAt: text("linked_at").notNull(),
+}, (table) => ({
+  staffForeignKey: foreignKey({ columns: [table.staffId], foreignColumns: [tuition360StaffUsers.id] }),
+  staffUnique: uniqueIndex("tuition360_staff_identities_staff_uq").on(table.staffId),
+}));
 export const tuition360Students = sqliteTable("tuition360_students", {
   id: text("id").primaryKey().notNull(),
   ...domainColumns(),
@@ -274,6 +282,9 @@ export const tuition360ParentReportAccess = sqliteTable("tuition360_parent_repor
   guardianId: text("guardian_id").notNull(),
   reportVersionId: text("report_version_id").notNull(),
   status: text("status").notNull(),
+  // Overrides domainColumns()'s nullable default: every share created from
+  // this migration onward carries a mandatory 30-day expiry (see 0012).
+  expiresAt: text("expires_at").notNull(),
 }, (table) => ({
   tokenIndex: index("tuition360_parent_report_access_token_idx").on(table.tokenHash),
   studentForeignKey: foreignKey({ columns: [table.studentId], foreignColumns: [tuition360Students.id] }),

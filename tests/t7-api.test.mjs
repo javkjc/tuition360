@@ -7,6 +7,7 @@ import { generateKeyPair, SignJWT } from "jose";
 import { extractTuition360Resource } from "../app/data/api-contract.ts";
 import { buildSeedDatabase } from "../app/data/seed.ts";
 import { D1EduTrackRepository } from "../worker/repositories/d1-edutrack-repository.ts";
+import { FULL_ACCESS_SCOPE } from "../worker/integration/access-control/access-scope.ts";
 import { handleLessonRequest } from "../worker/lesson-api.ts";
 import { handleNextCurriculumRequest } from "../worker/next-curriculum-api.ts";
 
@@ -18,6 +19,7 @@ const migrationFiles = [
   "0001_edutrack_snapshots.sql", "0002_tuition360_normalized.sql", "0003_student_guardian_metadata.sql",
   "0004_t2_screening_history.sql", "0005_t2_integrity_constraints.sql", "0006_t2_6_lesson_foundation.sql",
   "0007_t4_take_home_support.sql", "0008_t6_curriculum_reviews.sql", "0009_t7_next_curriculum.sql",
+  "0010_staff_identity_link.sql", "0011_student_guardian_field_limits.sql", "0012_report_share_expiry.sql",
 ];
 
 async function identityToken(privateKey) {
@@ -81,11 +83,14 @@ async function applicationDatabase() {
   for (const filename of migrationFiles) database.exec(await readFile(new URL(`../migrations/${filename}`, import.meta.url), "utf8"));
   database.exec("CREATE TABLE audit_events (id TEXT PRIMARY KEY, actor_user_id TEXT, actor_label TEXT, actor_email TEXT, action TEXT NOT NULL, category TEXT NOT NULL, source TEXT NOT NULL, outcome TEXT NOT NULL, target_type TEXT, target_id TEXT, target_label TEXT, before_state TEXT, after_state TEXT, metadata TEXT, request_id TEXT, created_at TEXT NOT NULL)");
   const applicationD1 = d1(database);
-  const repository = new D1EduTrackRepository(applicationD1);
+  const repository = new D1EduTrackRepository(applicationD1, FULL_ACCESS_SCOPE);
   const seed = buildSeedDatabase();
   for (const resource of ["students", "curricula", "screenings", "enrolments", "lessons", "reviews", "reports"]) {
     assert.equal(await repository.replaceResource(extractTuition360Resource(seed, resource), 0), 1, resource);
   }
+  database.prepare(
+    "INSERT INTO tuition360_staff_identities (identity_user_id, staff_id, linked_at) VALUES (?, ?, ?)",
+  ).run("user-1", "STF-tan", "2026-01-01T00:00:00.000Z");
   database.prepare("INSERT INTO audit_events (id, actor_user_id, actor_label, actor_email, action, category, source, outcome, target_type, target_id, target_label, before_state, after_state, metadata, request_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run("AUDIT-seed-j", "user-1", "Teacher", "teacher@example.invalid", "REVIEW_COMPLETED", "review", "seed", "success", "enrolment", "ENR-j-1", "Foundation Communication Programme", null, null, JSON.stringify({ enrolmentId: "ENR-j-1" }), "request-seed-j", "2026-07-22T10:05:00.000Z");
   return { database, applicationD1 };
 }
@@ -167,7 +172,7 @@ test("T7 API rejects an incomplete source review and does not add a child", asyn
 
 test("T7 production-shaped D1 continuation starts the next lesson delivery", async () => {
   const application = await applicationDatabase();
-  const repository = new D1EduTrackRepository(application.applicationD1);
+  const repository = new D1EduTrackRepository(application.applicationD1, FULL_ACCESS_SCOPE);
   const before = await repository.load();
   const historical = {
     enrolment: before.enrolments.find((item) => item.id === "ENR-j-1"),

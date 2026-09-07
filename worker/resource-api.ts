@@ -84,7 +84,7 @@ export async function handleResourceRequest(
   if (authorization instanceof Response) return authorization;
   if (!environment.DB) return Response.json({ error: "production_storage_unavailable" }, { status: 503 });
 
-  const repository = new D1EduTrackRepository(environment.DB);
+  const repository = new D1EduTrackRepository(environment.DB, authorization.scope);
   try {
     return Response.json(await repository.readResource(resource));
   } catch (error: unknown) {

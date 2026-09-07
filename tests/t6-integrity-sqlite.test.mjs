@@ -9,6 +9,7 @@ import { EduTrackRepository } from "../app/data/repository.ts";
 import { MemoryStorageAdapter } from "../app/data/storage.ts";
 import { EduTrackService } from "../app/services/edu-track-service.ts";
 import { D1EduTrackRepository } from "../worker/repositories/d1-edutrack-repository.ts";
+import { FULL_ACCESS_SCOPE } from "../worker/integration/access-control/access-scope.ts";
 
 const migrationFiles = [
   "0001_edutrack_snapshots.sql",
@@ -95,12 +96,12 @@ async function seededRepository(failAfter = null, stats = null) {
   const database = new DatabaseSync(":memory:");
   await applyMigrations(database);
   database.exec("CREATE TABLE audit_events (id TEXT PRIMARY KEY, actor_user_id TEXT, actor_label TEXT, actor_email TEXT, action TEXT NOT NULL, category TEXT NOT NULL, source TEXT NOT NULL, outcome TEXT NOT NULL, target_type TEXT, target_id TEXT, before_state TEXT, after_state TEXT, metadata TEXT, request_id TEXT, created_at TEXT NOT NULL)");
-  const repository = new D1EduTrackRepository(d1(database));
+  const repository = new D1EduTrackRepository(d1(database), FULL_ACCESS_SCOPE);
   const seed = buildSeedDatabase();
   for (const resource of ["students", "curricula", "screenings", "enrolments", "lessons", "reviews", "reports"]) {
     assert.equal(await repository.replaceResource(extractTuition360Resource(seed, resource), 0), 1, resource);
   }
-  return { database, repository: new D1EduTrackRepository(d1(database, failAfter, stats)) };
+  return { database, repository: new D1EduTrackRepository(d1(database, failAfter, stats), FULL_ACCESS_SCOPE) };
 }
 
 function mutationFrom(before, after, expectedRevisions) {
@@ -179,7 +180,7 @@ test("migrated SQLite reports a resource conflict when the review CAS loses a ra
   const service = new EduTrackService(local, "STF-tan");
   service.startReview("REV-r-e1-final", before.reviews.find((item) => item.id === "REV-r-e1-final")?.revision ?? 1);
   const mutation = mutationFrom(before, local.getSnapshot(), new Map([["reviews", 1]]));
-  const repository = new D1EduTrackRepository(d1ReviewRace(database));
+  const repository = new D1EduTrackRepository(d1ReviewRace(database), FULL_ACCESS_SCOPE);
   const result = await repository.persistReviewMutation(mutation, [auditStatement(d1(database), "audit-race")]);
   assert.equal(result, null);
   assert.equal(database.prepare("SELECT status FROM tuition360_reviews WHERE id = ?").get("REV-r-e1-final").status, "due");
@@ -187,7 +188,7 @@ test("migrated SQLite reports a resource conflict when the review CAS loses a ra
 
 async function completionFixture(failAfter = null, stats = null) {
   const { database, repository } = await seededRepository(failAfter, stats);
-  const setupRepository = new D1EduTrackRepository(d1(database));
+  const setupRepository = new D1EduTrackRepository(d1(database), FULL_ACCESS_SCOPE);
   const beforeStart = await setupRepository.load();
   const startLocal = new EduTrackRepository(new MemoryStorageAdapter(beforeStart));
   const startService = new EduTrackService(startLocal, "STF-tan");
