@@ -15,6 +15,8 @@ import type {
   ReviewOutcome,
   ReviewStatus,
   ShareStatus,
+  StaffRole,
+  StaffStatus,
   StudentStatus,
 } from "./types";
 import type { ProgressJourneyStage, ProgressStepStatus } from "../../data/progress";
@@ -40,6 +42,27 @@ export function enrolmentStatusTone(status: Enrolment["status"]): PillTone {
     case "recommended":
     case "parent_accepted": return "amber";
     case "cancelled": return "neutral";
+  }
+}
+
+export function staffStatusLabel(status: StaffStatus): string {
+  switch (status) {
+    case "active": return "Active";
+    case "invited": return "Invited";
+  }
+}
+
+export function staffStatusTone(status: StaffStatus): PillTone {
+  switch (status) {
+    case "active": return "teal";
+    case "invited": return "amber";
+  }
+}
+
+export function staffRoleLabel(role: StaffRole): string {
+  switch (role) {
+    case "administrator": return "Centre administrator";
+    case "teacher": return "Teacher";
   }
 }
 

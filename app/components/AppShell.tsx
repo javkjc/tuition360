@@ -23,7 +23,7 @@ export const WORKSPACE_NAV: Array<NavLinkItem> = [
   { href: "/lessons", matchPrefix: "/lessons", label: "Lessons", glyph: "▤" },
   { href: "/reviews", matchPrefix: "/reviews", label: "Reviews", glyph: "◫" },
   { href: "/reports", matchPrefix: "/reports", label: "Reports", glyph: "▱" },
-  { href: "/content", matchPrefix: "/content", label: "Communication", glyph: "▥" },
+  { href: "/content", matchPrefix: "/content", label: "Content library", glyph: "▥" },
   { href: "/administration", matchPrefix: "/administration", label: "Administration", glyph: "⚙" },
 ];
 
@@ -35,7 +35,7 @@ const SEGMENT_LABELS: Record<string, string> = {
   lessons: "Lessons",
   reviews: "Reviews",
   reports: "Reports",
-  content: "Communication",
+  content: "Content library",
   administration: "Administration",
   parent: "Parent preview",
 };

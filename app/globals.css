@@ -830,6 +830,9 @@ ul, ol { margin: 0; padding: 0; }
 .content-row strong { font-size: 13px; }
 .content-row > div span { color: var(--text-secondary); font-size: 12px; }
 .content-detail-grid { grid-template-columns: 1fr 1fr; }
+.content-curricula-summary { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); padding: var(--space-4); }
+.content-curricula-summary > p { max-width: 620px; color: var(--text-secondary); font-size: var(--font-size-body-sm); }
+.content-curricula-summary > .record-grid { width: 100%; }
 .version-control-list, .definition-list { display: grid; padding: 0 var(--space-4) var(--space-2); }
 .version-control-list > div { display: flex; gap: 10px; padding: 14px 0; border-bottom: 1px solid var(--border-subtle); }
 .control-icon { width: 28px; height: 28px; display: grid; place-items: center; flex: 0 0 auto; border: 1px solid var(--border-default); border-radius: 4px; color: var(--accent-primary); font-family: var(--font-mono); font-size: 11px; }
