@@ -8,6 +8,7 @@ import { TIER_PROFILES } from "../lib/domain/types";
 import { parseScore } from "../lib/domain/scoring";
 import { completedScreening, curriculumLabelFor } from "../data/selectors";
 import { getEnrolmentProgress } from "../data/progress";
+import { enrolmentStatusLabel, reviewStatusLabel } from "../lib/domain/status-labels";
 import { useEduTrackDatabase, useEduTrackService, useTuition360Permission } from "../hooks/edu-track";
 import { ContextualNavigation, PageHeader } from "./AppShell";
 import { NotFoundView } from "./not-found-view";
@@ -150,9 +151,9 @@ export function ReviewDetailView({ studentId, reviewId }: { studentId: string; r
       {error ? <p role="alert" className="table-secondary">{error}</p> : null}
       <Panel title="Reference / progress context" eyebrow="Read-only source records">
         <div className="record-grid">
-          <div><span>Enrolment</span><strong>{enrolment?.status.replaceAll("_", " ") ?? "—"}</strong></div>
+          <div><span>Enrolment</span><strong>{enrolment ? enrolmentStatusLabel(enrolment.status) : "—"}</strong></div>
           <div><span>Lesson progress</span><strong>{progress ? `${progress.lessonsProgress.completed} / ${progress.lessonsProgress.total}` : "—"}</strong></div>
-          <div><span>Review status</span><strong>{review.status === "in_progress" ? "In progress" : review.status}</strong></div>
+          <div><span>Review status</span><strong>{reviewStatusLabel(review.status)}</strong></div>
           <div><span>Report</span><strong>{report ? `Available · v${report.versionNumber}` : "Not finalized"}</strong></div>
           <div><span>Screening baseline</span><strong>{screening?.overallScore != null ? `${screening.overallScore} / 100` : "—"}</strong></div>
           <div><span>Take-home notes</span><strong>{progress ? progress.takeHomeNotesSummary.count : "—"}</strong></div>

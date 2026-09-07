@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import type { CurriculumDefinition, CurriculumVersion, LessonTemplate, PlacementTier } from "../lib/domain/types";
+import { contentVersionStatusLabel, contentVersionStatusTone } from "../lib/domain/status-labels";
 import { useEduTrackDatabase, useEduTrackService, useTuition360Permission } from "../hooks/edu-track";
 import { NotFoundView } from "./not-found-view";
 import { ContextualNavigation, PageHeader } from "./AppShell";
@@ -262,7 +263,7 @@ function VersionSelectorList({
             className={`library-row ${version.id === selectedVersionId ? "is-selected" : ""}`}
             onClick={() => onSelect(version.id)}
           >
-            <div className="library-row-top"><strong>{`v${version.versionNumber}`}</strong><StatusPill tone={version.status === "published" ? "teal" : version.status === "draft" ? "amber" : "neutral"}>{version.status}</StatusPill></div>
+            <div className="library-row-top"><strong>{`v${version.versionNumber}`}</strong><StatusPill tone={contentVersionStatusTone(version.status)}>{contentVersionStatusLabel(version.status)}</StatusPill></div>
             <span>{db.lessonTemplates.filter((template) => template.curriculumVersionId === version.id).length} lessons</span>
             <small>Mid review after lesson {version.midReviewLessonNumber}</small>
           </button>
@@ -294,7 +295,7 @@ function DetailPanel({
   return (
     <Panel className="detail-panel" title={definition.name} eyebrow={`${definition.code} · v${version.versionNumber}`}>
       <div className="detail-summary">
-        <StatusPill tone={version.status === "published" ? "teal" : version.status === "draft" ? "amber" : "neutral"}>{version.status}</StatusPill>
+        <StatusPill tone={contentVersionStatusTone(version.status)}>{contentVersionStatusLabel(version.status)}</StatusPill>
         <p>{definition.description}</p>
       </div>
       <div className="detail-grid">
@@ -348,7 +349,7 @@ function DetailPanel({
                     : "Archived · no longer offered for new enrolments"}
               </span>
             </div>
-            <StatusPill tone={item.status === "published" ? "teal" : item.status === "draft" ? "amber" : "neutral"}>{item.status}</StatusPill>
+            <StatusPill tone={contentVersionStatusTone(item.status)}>{contentVersionStatusLabel(item.status)}</StatusPill>
           </button>
         ))}
       </div>

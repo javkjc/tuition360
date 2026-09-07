@@ -3,16 +3,13 @@
 import Link from "next/link";
 import type { ActivityRecord, PlacementTier } from "../lib/domain/types";
 import { activityDisplayDate } from "../data/selectors";
-import { enrolmentStatusLabel, enrolmentStatusTone, getStudentProgress, type EnrolmentProgress, type ProgressJourneyStep, type ProgressStepStatus } from "../data/progress";
+import { getStudentProgress, type EnrolmentProgress, type ProgressJourneyStep } from "../data/progress";
+import { enrolmentStatusLabel, enrolmentStatusTone, progressJourneyStageLabel, progressStepStatusLabel, progressStepStatusTone, reviewStatusLabel } from "../lib/domain/status-labels";
 import { useEduTrackDatabase } from "../hooks/edu-track";
 import { Icon, Panel, ProgressBar, StatusPill } from "./ui";
 
 function tierLabel(tier: PlacementTier | null): string {
   return tier ? tier.replace("tier_", "Tier ") : "—";
-}
-
-function stepTone(status: ProgressStepStatus): "teal" | "blue" | "neutral" {
-  return status === "completed" ? "teal" : status === "current" ? "blue" : "neutral";
 }
 
 function reviewSummary(detail: EnrolmentProgress): string {
@@ -21,7 +18,7 @@ function reviewSummary(detail: EnrolmentProgress): string {
   if (detail.readyForReview) return "Ready for review";
   const nextReview = detail.reviewProgress.find((item) => item.review.status !== "completed");
   if (!nextReview) return detail.reviewProgress.length > 0 ? "Review history recorded" : "Not recorded yet";
-  return `${nextReview.review.kind === "mid_review" ? "Mid review" : "Final review"} · ${nextReview.review.status}`;
+  return `${nextReview.review.kind === "mid_review" ? "Mid review" : "Final review"} · ${reviewStatusLabel(nextReview.review.status)}`;
 }
 
 function dateLabel(value: string | null): string {
@@ -44,7 +41,7 @@ function ProgressJourney({ steps }: { steps: readonly ProgressJourneyStep[] }) {
             <strong>{step.label}</strong>
             <span>{step.detail}</span>
           </div>
-          <StatusPill tone={stepTone(step.status)}>{step.status}</StatusPill>
+          <StatusPill tone={progressStepStatusTone(step.status)}>{progressStepStatusLabel(step.status)}</StatusPill>
         </li>
       ))}
     </ol>
@@ -157,7 +154,7 @@ export function ProgressView({ studentId }: { studentId: string }) {
       </div>
 
       <div className="progress-evidence-grid">
-        <Panel title="Journey position" eyebrow={progress.journeyStage.replaceAll("_", " ")}>
+        <Panel title="Journey position" eyebrow={progressJourneyStageLabel(progress.journeyStage)}>
           <ProgressJourney steps={progress.journeySteps} />
         </Panel>
         <Panel title="Take-home support" eyebrow="Optional notes">

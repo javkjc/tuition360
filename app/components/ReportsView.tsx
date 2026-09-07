@@ -3,10 +3,11 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
-import type { Guardian, ReportShare, ReportVersion } from "../lib/domain/types";
+import type { Guardian, ReportVersion } from "../lib/domain/types";
 import { guardiansForStudent } from "../data/selectors";
 import { useEduTrackDatabase, useEduTrackService, useTuition360Permission } from "../hooks/edu-track";
 import { isActiveParentShare } from "../lib/domain/parent-share";
+import { reportVersionStatusLabel, reportVersionStatusTone, reviewOutcomeLabel, shareStatusLabel, shareStatusTone } from "../lib/domain/status-labels";
 import { ContextualNavigation, PageHeader } from "./AppShell";
 import { NotFoundView } from "./not-found-view";
 import { Button, Icon, Panel, ScoreBar, StatusPill } from "./ui";
@@ -57,7 +58,7 @@ export function ReportsIndexView() {
           <td data-label="Student"><div className="student-cell"><div className="avatar avatar-tiny">{studentInitial}</div><div><strong>Student {studentInitial}</strong><span>{`${report.id} · v${report.versionNumber}`}</span></div></div></td>
           <td data-label="Report type">{report.displayType}</td>
           <td data-label="Date">{report.publishedAt.slice(0, 10)}</td>
-          <td data-label="Status"><StatusPill tone={report.status === "current" ? "teal" : "neutral"}>{report.status === "current" ? "Current" : "Superseded"}</StatusPill></td>
+          <td data-label="Status"><StatusPill tone={reportVersionStatusTone(report.status)}>{reportVersionStatusLabel(report.status)}</StatusPill></td>
           <td data-label="Parent decision">{decisionLabel}</td>
           <td className="row-action"><Button variant="ghost" size="compact" aria-label={`Open ${report.displayType} for Student ${studentInitial}`} onClick={(event) => { event.stopPropagation(); router.push(`/reports/${report.id}`); }}><Icon glyph="›" /></Button></td>
         </tr>
@@ -113,7 +114,7 @@ export function ReportVersionDetailView({ reportVersionId }: { reportVersionId: 
               <h3>{recommendation?.name ?? "No recommendation recorded"}</h3>
               <p>{`Published ${report.publishedAt.slice(0, 10)} · values are frozen and never re-derived from live records`}</p>
               <span>{`Curriculum: ${report.curriculumVersionId ?? "Screening baseline"} · Review: ${report.reviewId ?? "Not review-linked"}`}</span>
-              <span>{`Guardian access: ${share ? share.status : report.status === "current" ? "Not shared" : "Unavailable for superseded version"}`}</span>
+              <span>{`Guardian access: ${share ? shareStatusLabel(share.status) : report.status === "current" ? "Not shared" : "Unavailable for superseded version"}`}</span>
             </div>
           </div>
           <div className="report-breakdown">
@@ -121,7 +122,7 @@ export function ReportVersionDetailView({ reportVersionId }: { reportVersionId: 
               <ScoreBar key={item.label} label={item.label} value={item.score} />
             ))}
           </div>
-          <div className="record-grid"><div><span>Lessons</span><strong>{report.lessonsCompleted !== undefined ? `${report.lessonsCompleted} / ${report.lessonsTotal ?? "—"}` : "—"}</strong></div><div><span>Take-home notes</span><strong>{report.takeHomeNotesCount ?? "—"}</strong></div><div><span>Review outcome</span><strong>{report.reviewOutcome ?? "—"}</strong></div><div><span>Recommendation</span><strong>{report.recommendation ?? recommendation?.name ?? "—"}</strong></div></div>
+          <div className="record-grid"><div><span>Lessons</span><strong>{report.lessonsCompleted !== undefined ? `${report.lessonsCompleted} / ${report.lessonsTotal ?? "—"}` : "—"}</strong></div><div><span>Take-home notes</span><strong>{report.takeHomeNotesCount ?? "—"}</strong></div><div><span>Review outcome</span><strong>{reviewOutcomeLabel(report.reviewOutcome)}</strong></div><div><span>Recommendation</span><strong>{report.recommendation ?? recommendation?.name ?? "—"}</strong></div></div>
           <div className="report-comment"><span className="overline">Teacher summary</span><p>{report.teacherSummary || "—"}</p></div>
         </Panel>
         <div id="share-record">
@@ -139,10 +140,6 @@ function shareLink(token: string): string {
 function guardianLabel(guardians: readonly Guardian[], guardianId: string): string {
   const guardian = guardians.find((item) => item.id === guardianId);
   return guardian ? `${guardian.name} · ${guardian.relationship}` : guardianId;
-}
-
-function shareStatusTone(share: ReportShare): "teal" | "amber" | "neutral" {
-  return share.status === "revoked" || share.status === "expired" ? "neutral" : share.status === "viewed" ? "teal" : "amber";
 }
 
 function ShareRecordPanel({ report }: { report: ReportVersion }) {
@@ -234,7 +231,7 @@ function ShareRecordPanel({ report }: { report: ReportVersion }) {
           <div className="share-record-row"><span>Expires</span><strong>{activeShare.expiresAt ? activeShare.expiresAt.slice(0, 10) : "—"}</strong></div>
           <div className="share-record-row"><span>First viewed</span><strong>{activeShare.firstViewedAt ? activeShare.firstViewedAt.slice(0, 10) : "Not yet viewed"}</strong></div>
           <div className="share-record-row"><span>Last viewed</span><strong>{activeShare.lastViewedAt ? activeShare.lastViewedAt.slice(0, 10) : "—"}</strong></div>
-          <div className="share-record-row"><span>Share status</span><StatusPill tone={shareStatusTone(activeShare)}>{activeShare.status}</StatusPill></div>
+          <div className="share-record-row"><span>Share status</span><StatusPill tone={shareStatusTone(activeShare.status)}>{shareStatusLabel(activeShare.status)}</StatusPill></div>
         </div>
       ) : (
         <p className="table-secondary">{!shareable ? "Superseded report versions cannot be shared." : "No active share for this report."}</p>
@@ -270,7 +267,7 @@ function ShareRecordPanel({ report }: { report: ReportVersion }) {
           {shares.map((share) => (
             <div className="share-record-row" key={share.id}>
               <span>{guardianLabel(guardians, share.guardianId)}</span>
-              <StatusPill tone={shareStatusTone(share)}>{share.status}</StatusPill>
+              <StatusPill tone={shareStatusTone(share.status)}>{shareStatusLabel(share.status)}</StatusPill>
               <small>{`${share.createdAt.slice(0, 10)}${share.expiresAt ? ` · expires ${share.expiresAt.slice(0, 10)}` : ""}`}</small>
             </div>
           ))}

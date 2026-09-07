@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import type { LessonSession } from "../lib/domain/types";
 import { curriculumLabelFor } from "../data/selectors";
+import { lessonStatusLabel, lessonStatusTone } from "../lib/domain/status-labels";
 import { useEduTrackDatabase } from "../hooks/edu-track";
 import { PageHeader } from "./AppShell";
 import { Button, Icon, Panel, StatusPill } from "./ui";
@@ -105,7 +106,7 @@ function LessonRow({ row, onOpen }: { row: LessonRowModel; onOpen: () => void })
     <td data-label="Student"><div className="student-cell"><div className="avatar avatar-small">{row.studentInitial}</div><div><strong>Student {row.studentInitial}</strong><span>{row.studentId}</span></div></div></td>
     <td data-label="Lesson"><span className="table-primary">Lesson {session.lessonOrder}</span><span className="table-secondary">{session.title}</span></td>
     <td data-label="Programme"><span className="table-primary">{row.programme}</span>{row.programmeCode ? <span className="table-secondary">{row.programmeCode}</span> : null}</td>
-    <td data-label="Status"><StatusPill tone={isCompleted ? "teal" : session.status === "current" ? "blue" : "neutral"}>{session.status === "current" ? "In progress" : session.status}</StatusPill></td>
+    <td data-label="Status"><StatusPill tone={lessonStatusTone(session.status)}>{lessonStatusLabel(session.status)}</StatusPill></td>
     <td data-label="Result">{isCompleted ? session.resultSummary ?? "Recorded" : "Not recorded"}</td>
     <td data-label="Last activity"><span className="table-secondary">{isCompleted && session.conductedAt ? session.conductedAt.slice(0, 10) : "Not started"}</span></td>
     <td className="row-action"><Button variant="ghost" size="compact" aria-label={`${actionLabel} for Student ${row.studentInitial}, Lesson ${session.lessonOrder}`} onClick={(event) => { event.stopPropagation(); onOpen(); }}><Icon glyph="›" /></Button></td>

@@ -20,7 +20,8 @@ import {
   studentActivities,
   type EnrolmentDetail,
 } from "../data/selectors";
-import { enrolmentStatusLabel, enrolmentStatusTone, getStudentProgress, isCurrentEnrolmentStatus } from "../data/progress";
+import { getStudentProgress, isCurrentEnrolmentStatus } from "../data/progress";
+import { enrolmentStatusLabel, enrolmentStatusTone, reportVersionStatusLabel, reportVersionStatusTone, reviewStatusLabel, reviewStatusTone, studentStatusLabel, type PillTone } from "../lib/domain/status-labels";
 import { useEduTrackDatabase, useEduTrackService, useTuition360Permission } from "../hooks/edu-track";
 import { ContextualNavigation, PageHeader } from "./AppShell";
 import { NotFoundView } from "./not-found-view";
@@ -128,7 +129,7 @@ export function Student360View({ studentId }: { studentId: string }) {
       <div className="student-summary-strip">
         <SummaryItem label="Current programme" value={programme?.curriculumDefinition?.name ?? (screening ? "Recommendation ready" : "Not assigned")} detail={programme ? `${programme.curriculumDefinition?.code ?? ""} · v${programme.curriculumVersion.versionNumber} · ${detail ? "Current enrolment" : "Pending enrolment"}` : "—"} />
         <SummaryItem label="Assigned teacher" value={staffName(db, student.assignedTeacherId)} detail="Lead teacher" />
-        <SummaryItem label="Current status" value={<StatusPill tone={stageTone(detail, pendingEnrolment)}>{stageLabelOf(detail, pendingEnrolment, Boolean(screening), Boolean(draft))}</StatusPill>} detail={detail ? "Current enrolment" : pendingEnrolment ? "Pending enrolment" : student.status.replace("_", " ")} />
+        <SummaryItem label="Current status" value={<StatusPill tone={stageTone(detail, pendingEnrolment)}>{stageLabelOf(detail, pendingEnrolment, Boolean(screening), Boolean(draft))}</StatusPill>} detail={detail ? "Current enrolment" : pendingEnrolment ? "Pending enrolment" : studentStatusLabel(student.status)} />
         <SummaryItem label="Guardian" value={guardian ? guardian.relationship : "None on file"} detail={guardian ? "Contact details protected" : "Add a guardian to share reports"} />
       </div>
       <div className="tab-bar" role="tablist" aria-label="Student 360 sections">
@@ -160,7 +161,7 @@ function stageLabelOf(detail: EnrolmentDetail | null, pending: EnrolmentDetail |
   return "Active journey";
 }
 
-function stageTone(detail: EnrolmentDetail | null, pending: EnrolmentDetail | null): "teal" | "blue" | "amber" | "neutral" {
+function stageTone(detail: EnrolmentDetail | null, pending: EnrolmentDetail | null): PillTone {
   const status = detail?.enrolment.status ?? pending?.enrolment.status;
   return status ? enrolmentStatusTone(status) : "neutral";
 }
@@ -500,7 +501,7 @@ function ReviewsTab({ studentId }: { studentId: string }) {
                   <strong>{review.kind === "mid_review" ? "Mid Review" : "Final Review"}</strong>
                   <span>{session?.overallScore != null ? `${session.overallScore} / 100` : `Due after lesson ${review.dueAfterLessonOrder}`}</span>
                 </div>
-                <StatusPill tone={review.status === "completed" ? "teal" : review.status === "due" ? "amber" : "neutral"}>{review.status}</StatusPill>
+                <StatusPill tone={reviewStatusTone(review.status)}>{reviewStatusLabel(review.status)}</StatusPill>
               </Link>
             );
           })}
@@ -526,7 +527,7 @@ function ReportsTab({ studentId }: { studentId: string }) {
                 <h3>Published {report.publishedAt.slice(0, 10)}</h3>
               </div>
               <div className="report-card-actions">
-                <StatusPill tone={report.status === "current" ? "teal" : "neutral"}>{report.status}</StatusPill>
+                <StatusPill tone={reportVersionStatusTone(report.status)}>{reportVersionStatusLabel(report.status)}</StatusPill>
                 <Link href={`/reports/${report.id}`} className="button button-primary button-compact">Open report</Link>
               </div>
             </div>

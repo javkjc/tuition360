@@ -8,6 +8,7 @@ import { TIER_PROFILES, type PlacementTier } from "../lib/domain/types";
 import { TIER_CURRICULUM_RECOMMENDATION } from "../lib/domain/config";
 import { computeOverallScore, parseScore, resolveTier } from "../lib/domain/scoring";
 import { completedScreening, draftScreening, staffName } from "../data/selectors";
+import { enrolmentStatusLabel, enrolmentStatusTone } from "../lib/domain/status-labels";
 import { useEduTrackDatabase, useEduTrackService, useTuition360Permission } from "../hooks/edu-track";
 import { ContextualNavigation, PageHeader } from "./AppShell";
 import { NotFoundView } from "./not-found-view";
@@ -116,7 +117,7 @@ export function ScreeningSessionView({ studentId, screeningId }: { studentId: st
           <div className="recommendation-layout"><div className="recommendation-score"><span>Placement</span><strong>{session.overallScore ?? "—"}<small>/100</small></strong><StatusPill tone="blue">{session.tierResult ? TIER_PROFILES[session.tierResult].label : "—"}</StatusPill></div><div className="recommendation-copy"><span className="overline">Recommended curriculum</span><h3>{recommendation?.name ?? "Recommendation unavailable"}</h3><p>{recommendation ? `${recommendation.code} · Curriculum version ${recommendationVersion?.versionNumber ?? "?"}` : "The pinned curriculum version could not be resolved."}</p><div className="why-recommended"><strong>Decision</strong><p>{recommendationEnrolment?.status === "parent_accepted" ? "Parent accepted · ready to start enrolment delivery." : recommendationEnrolment?.status === "cancelled" ? "Parent declined this recommendation." : "Awaiting parent decision."}</p></div></div></div>
           {decisionError ? <p role="alert" className="table-secondary">{decisionError}</p> : null}
           {canManage && recommendationEnrolment?.status === "recommended" ? <div className="panel-footer-action"><Button variant="secondary" disabled={decisionSaving} onClick={() => recordDecision("declined")}>Record declined</Button><Button variant="primary" disabled={decisionSaving} onClick={() => recordDecision("accepted")}>{decisionSaving ? "Saving…" : "Record parent acceptance"} <Icon glyph="→" /></Button></div> : null}
-          {recommendationEnrolment ? <div className="panel-footer-action"><StatusPill tone={recommendationEnrolment.status === "parent_accepted" ? "teal" : recommendationEnrolment.status === "cancelled" ? "neutral" : "amber"}>{recommendationEnrolment.status.replaceAll("_", " ")}</StatusPill><Link href={`/students/${studentId}/enrolments/${recommendationEnrolment.id}`} className="button button-ghost">Open enrolment <Icon glyph="→" /></Link></div> : null}
+          {recommendationEnrolment ? <div className="panel-footer-action"><StatusPill tone={enrolmentStatusTone(recommendationEnrolment.status)}>{enrolmentStatusLabel(recommendationEnrolment.status)}</StatusPill><Link href={`/students/${studentId}/enrolments/${recommendationEnrolment.id}`} className="button button-ghost">Open enrolment <Icon glyph="→" /></Link></div> : null}
         </Panel>
         <Panel title="Published record" eyebrow="Historical artifact">
           {report ? (

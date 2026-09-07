@@ -12,6 +12,9 @@ import type {
 } from "../lib/domain/types";
 import type { EduTrackDatabase } from "./storage";
 import { exactLessonSetReadiness, isReviewEligible, reviewLessonCounts as deriveReviewLessonCounts } from "../lib/domain/lesson-set-integrity";
+import { enrolmentStatusLabel, enrolmentStatusTone } from "../lib/domain/status-labels";
+
+export { enrolmentStatusLabel, enrolmentStatusTone };
 
 export type ProgressJourneyStage =
   | "SCREENING"
@@ -124,27 +127,6 @@ function currentStatusRank(status: Enrolment["status"]): number {
   }
 }
 
-export function enrolmentStatusLabel(status: Enrolment["status"]): string {
-  switch (status) {
-    case "recommended": return "Awaiting parent decision";
-    case "parent_accepted": return "Ready to start";
-    case "enrolled": return "Enrolled · ready to start";
-    case "in_progress": return "In progress";
-    case "completed": return "Curriculum completed";
-    case "cancelled": return "Cancelled";
-  }
-}
-
-export function enrolmentStatusTone(status: Enrolment["status"]): "teal" | "blue" | "amber" | "neutral" {
-  switch (status) {
-    case "completed": return "teal";
-    case "enrolled":
-    case "in_progress": return "blue";
-    case "recommended":
-    case "parent_accepted": return "amber";
-    case "cancelled": return "neutral";
-  }
-}
 
 function compareEnrolments(left: Enrolment, right: Enrolment): number {
   const rankDifference = currentStatusRank(right.status) - currentStatusRank(left.status);
