@@ -237,9 +237,6 @@ export function AppShell({ children }: { children: ReactNode }) {
               </ol>
             </nav>
           </div>
-          <div className="topbar-actions">
-            <Link href="/parent/report/share-token-m-scr" className="topbar-link"><Icon glyph="▱" /> Parent preview</Link>
-          </div>
         </header>
         <div className="content-scroll">
           {mode === "demo" && resetDemoData ? (

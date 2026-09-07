@@ -46,7 +46,6 @@ test("dashboard renders derived workspace figures from seed records", async () =
   assert.match(html, /aria-current="page">Dashboard/);
   assert.doesNotMatch(html, /Your site is taking shape|codex-preview|Building your site/i);
   assert.match(html, /href="\/students"/);
-  assert.match(html, /Parent preview/);
 });
 
 test("student list and student 360 render from relational records", async () => {
