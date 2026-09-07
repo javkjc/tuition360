@@ -17,6 +17,7 @@ const migrationFiles = [
   "0005_t2_integrity_constraints.sql",
   "0006_t2_6_lesson_foundation.sql",
   "0007_t4_take_home_support.sql",
+  "0013_take_home_notes.sql",
 ];
 
 async function applyMigrations(database) {
@@ -79,7 +80,7 @@ test("SQLite progress snapshot isolates a student and its enrolments", async () 
   assert.equal(snapshot.lessonSessions.length, 24);
   assert.ok(snapshot.lessonSessions.every((lesson) => lesson.studentId === "STU-0001"));
   assert.ok(snapshot.curriculumVersions.every((version) => ["CV-fcp-a-v3", "CV-fdp-b-v2", "CV-acp-c-v1"].includes(version.id)));
-  assert.equal(snapshot.takeHomeAssignments.length, 0);
+  assert.equal(snapshot.takeHomeNotes.length, 0);
   assert.equal(database.prepare("SELECT count(*) AS count FROM tuition360_lesson_sessions WHERE student_id = ?").get("STU-0002").count, 0);
 });
 
@@ -99,12 +100,12 @@ test("SQLite progress reads can use the existing ownership indexes", async () =>
   const plans = [
     database.prepare("EXPLAIN QUERY PLAN SELECT id, payload FROM tuition360_enrolments WHERE student_id IN (?)").all("STU-0001"),
     database.prepare("EXPLAIN QUERY PLAN SELECT id, payload FROM tuition360_lesson_sessions WHERE enrolment_id IN (?)").all("ENR-j-2"),
-    database.prepare("EXPLAIN QUERY PLAN SELECT id, payload FROM tuition360_take_home_assignments WHERE enrolment_id IN (?)").all("ENR-j-2"),
+    database.prepare("EXPLAIN QUERY PLAN SELECT id, payload FROM tuition360_take_home_notes WHERE enrolment_id IN (?)").all("ENR-j-2"),
   ];
   const details = plans.flat().map((row) => row.detail ?? "").join(" ");
   assert.match(details, /enrolments_student_idx/);
   assert.match(details, /lesson_sessions_enrolment_idx/);
-  assert.match(details, /take_home_assignments_enrolment_idx/);
+  assert.match(details, /take_home_notes_enrolment_idx/);
 });
 
 test("demo and migrated SQLite progress projections share the same semantics", async () => {
@@ -116,7 +117,7 @@ test("demo and migrated SQLite progress projections share the same semantics", a
     currentEnrolmentId: progress.currentEnrolment?.enrolment.id ?? null,
     currentVersionId: progress.currentEnrolment?.curriculumVersion.id ?? null,
     lessons: progress.currentEnrolment?.lessonsProgress ?? null,
-    assignments: progress.currentEnrolment?.assignmentsProgress ?? null,
+    takeHomeNotes: progress.currentEnrolment?.takeHomeNotesSummary ?? null,
     readyForReview: progress.currentEnrolment?.readyForReview ?? false,
     journeyStage: progress.journeyStage,
   });

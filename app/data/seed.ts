@@ -393,7 +393,7 @@ export function buildSeedDatabase(): EduTrackDatabase {
       ],
       tierLabel: "Tier B", recommendationCurriculumDefinitionId: null, recommendationCurriculumVersionId: null,
       teacherSummary: "Strong improvement in comprehension and vocabulary usage.", strengths: ["Consistent engagement"], developmentAreas: ["Independent sentence formation"],
-      lessonsCompleted: 12, lessonsTotal: 12, takeHomeCompleted: 0, takeHomeAssigned: 0, screeningBaselineScore: 61, reviewOutcome: "completed", recommendation: "Review next curriculum options.",
+      lessonsCompleted: 12, lessonsTotal: 12, takeHomeNotesCount: 0, screeningBaselineScore: 61, reviewOutcome: "completed", recommendation: "Review next curriculum options.",
     },
   ];
 
@@ -439,7 +439,7 @@ export function buildSeedDatabase(): EduTrackDatabase {
     lessonTemplates,
     enrolments,
     lessonSessions,
-    takeHomeAssignments: [],
+    takeHomeNotes: [],
     assessmentSessions,
     reviews,
     reportVersions,

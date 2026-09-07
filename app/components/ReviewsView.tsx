@@ -155,7 +155,7 @@ export function ReviewDetailView({ studentId, reviewId }: { studentId: string; r
           <div><span>Review status</span><strong>{review.status === "in_progress" ? "In progress" : review.status}</strong></div>
           <div><span>Report</span><strong>{report ? `Available · v${report.versionNumber}` : "Not finalized"}</strong></div>
           <div><span>Screening baseline</span><strong>{screening?.overallScore != null ? `${screening.overallScore} / 100` : "—"}</strong></div>
-          <div><span>Take-home</span><strong>{progress ? `${progress.assignmentsProgress.completed} / ${progress.assignmentsProgress.assigned}` : "—"}</strong></div>
+          <div><span>Take-home notes</span><strong>{progress ? progress.takeHomeNotesSummary.count : "—"}</strong></div>
         </div>
       </Panel>
       <Panel title="Progress comparison" eyebrow={review.status === "completed" ? "Completed review" : "Pending review"}>

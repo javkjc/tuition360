@@ -19,6 +19,7 @@ const migrationFiles = [
   "0005_t2_integrity_constraints.sql",
   "0006_t2_6_lesson_foundation.sql",
   "0007_t4_take_home_support.sql",
+  "0013_take_home_notes.sql",
 ];
 
 async function applyMigrations(database) {
@@ -72,7 +73,7 @@ function auditStatement(database, id) {
       (id, actor_user_id, actor_label, actor_email, action, category, source, outcome,
        target_type, target_id, target_label, before_state, after_state, metadata, request_id, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).bind(id, "STF-tan", "Teacher", null, "TAKE_HOME_CREATED", "APPLICATION", "tuition360", "SUCCESS", "take_home_assignment", "THA-test", null, "{}", "{}", "{}", id, "2026-01-01T00:00:00.000Z");
+  ).bind(id, "STF-tan", "Teacher", null, "TAKE_HOME_NOTE_CREATED", "APPLICATION", "tuition360", "SUCCESS", "take_home_note", "THN-test", null, "{}", "{}", "{}", id, "2026-01-01T00:00:00.000Z");
 }
 
 async function seededDatabase() {
@@ -87,57 +88,52 @@ async function seededDatabase() {
   return { database, repository, seed };
 }
 
-async function createPersistedAssignment(database, repository, lessonSessionId = "ENR-j-2-LES-06", auditId = "audit-create") {
+async function createPersistedNote(database, repository, lessonSessionId = "ENR-j-2-LES-06", auditId = "audit-create") {
   const before = await repository.loadTakeHomeCommandSnapshot(lessonSessionId);
   const local = new EduTrackRepository(new MemoryStorageAdapter(before));
-  new EduTrackService(local, "STF-tan").createTakeHomeAssignment(lessonSessionId, { title: "Home practice", instructions: "Practise the target words twice." });
+  new EduTrackService(local, "STF-tan").addTakeHomeNote(lessonSessionId, { note: "Practise the target words twice." });
   const after = local.getSnapshot();
-  const assignment = after.takeHomeAssignments[0];
+  const note = after.takeHomeNotes[0];
   const activityRecords = after.activityRecords.filter((record) => !before.activityRecords.some((item) => item.id === record.id));
-  const next = await repository.persistTakeHomeMutation({ assignment, activityRecords, expectedAssignmentRevision: 0 }, [auditStatement(database, auditId)]);
+  const next = await repository.persistTakeHomeMutation({ note, activityRecords, expectedAssignmentRevision: 0 }, [auditStatement(database, auditId)]);
   assert.equal(next?.get("assignments"), 1);
-  return assignment;
+  return note;
 }
 
-test("0007 creates relational take-home constraints and indexes", async () => {
+test("the old assignment table is gone and 0013 creates the minimal take-home notes table", async () => {
   const database = new DatabaseSync(":memory:");
   await applyMigrations(database);
   assert.equal(database.prepare("PRAGMA foreign_key_check").all().length, 0);
-  const table = database.prepare("SELECT sql FROM sqlite_master WHERE name = 'tuition360_take_home_assignments'").get().sql;
+  assert.equal(database.prepare("SELECT name FROM sqlite_master WHERE name = 'tuition360_take_home_assignments'").get(), undefined);
+  const table = database.prepare("SELECT sql FROM sqlite_master WHERE name = 'tuition360_take_home_notes'").get().sql;
   assert.match(table, /FOREIGN KEY/);
-  assert.match(table, /UNIQUE\(lesson_session_id\)/);
-  assert.throws(() => database.prepare("INSERT INTO tuition360_take_home_assignments (id, student_id, enrolment_id, lesson_session_id, instructions, status, assigned_by_staff_id, assigned_at, revision, created_at, updated_at, payload) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run("bad", "missing", "missing", "missing", "bad", "assigned", "missing", "2026-01-01", 1, "2026-01-01", "2026-01-01", "{}"), /FOREIGN KEY/);
+  assert.doesNotMatch(table, /status/);
+  assert.doesNotMatch(table, /assigned_at/);
+  assert.doesNotMatch(table, /completed_at/);
+  assert.throws(() => database.prepare("INSERT INTO tuition360_take_home_notes (id, student_id, enrolment_id, lesson_session_id, author_staff_id, note, created_at, updated_at, payload) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run("bad", "missing", "missing", "missing", "missing", "bad", "2026-01-01", "2026-01-01", "{}"), /FOREIGN KEY/);
 });
 
-test("real SQLite persists a targeted assignment with atomic activity and audit", async () => {
+test("real SQLite persists a targeted take-home note with atomic activity and audit", async () => {
   const { database, repository } = await seededDatabase();
-  const assignment = await createPersistedAssignment(database, repository);
-  const loaded = await repository.getTakeHomeAssignment(assignment.id);
-  assert.deepEqual(loaded, assignment);
-  assert.equal(database.prepare("SELECT count(*) AS count FROM tuition360_take_home_assignments").get().count, 1);
+  const note = await createPersistedNote(database, repository);
+  const loaded = await repository.getTakeHomeNote(note.id);
+  assert.deepEqual(loaded, note);
+  assert.equal(database.prepare("SELECT count(*) AS count FROM tuition360_take_home_notes").get().count, 1);
   assert.equal(database.prepare("SELECT count(*) AS count FROM audit_events").get().count, 1);
-  assert.equal(database.prepare("SELECT count(*) AS count FROM tuition360_activity_records WHERE entity_id = ?").get(assignment.id).count, 1);
+  assert.equal(database.prepare("SELECT count(*) AS count FROM tuition360_activity_records WHERE entity_id = ?").get(note.id).count, 1);
 });
 
-test("real SQLite rejects cross-student ownership, duplicate source lessons, and stale revisions", async () => {
+test("real SQLite rejects cross-student ownership and preserves note history on audit failure", async () => {
   const { database, repository } = await seededDatabase();
-  const assignment = await createPersistedAssignment(database, repository);
-  const duplicate = { ...assignment, id: "THA-duplicate" };
-  await assert.rejects(repository.persistTakeHomeMutation({ assignment: duplicate, activityRecords: [], expectedAssignmentRevision: 1 }, [auditStatement(database, "audit-duplicate")]), /Invalid Tuition360 domain transition/);
-  const swapped = { ...assignment, studentId: "STU-0002", revision: 2, updatedAt: "2026-01-01T00:00:00.001Z" };
-  await assert.rejects(repository.persistTakeHomeMutation({ assignment: swapped, activityRecords: [], expectedAssignmentRevision: 1 }, [auditStatement(database, "audit-swap")]), /Invalid Tuition360 domain transition/);
-  assert.equal(await repository.persistTakeHomeMutation({ assignment: { ...assignment, revision: 2, updatedAt: "2026-01-01T00:00:00.001Z" }, activityRecords: [], expectedAssignmentRevision: 0 }, [auditStatement(database, "audit-stale")]), null);
-});
+  const note = await createPersistedNote(database, repository);
+  const swapped = { ...note, studentId: "STU-0002", updatedAt: "2026-01-01T00:00:00.001Z" };
+  await assert.rejects(repository.persistTakeHomeMutation({ note: swapped, activityRecords: [], expectedAssignmentRevision: 1 }, [auditStatement(database, "audit-swap")]), /Invalid Tuition360 domain transition/);
 
-test("real SQLite preserves assignment history and rolls back on audit failure", async () => {
-  const { database, repository } = await seededDatabase();
-  const assignment = await createPersistedAssignment(database, repository);
-  const before = await repository.getTakeHomeAssignment(assignment.id);
-  const updated = { ...assignment, instructions: "Updated but audit must fail.", revision: 2, updatedAt: "2026-01-01T00:00:00.001Z" };
-  await assert.rejects(repository.persistTakeHomeMutation({ assignment: updated, activityRecords: [], expectedAssignmentRevision: 1 }, [auditStatement(database, "audit-create")]), /UNIQUE|constraint/i);
-  assert.deepEqual(await repository.getTakeHomeAssignment(assignment.id), before);
+  const before = await repository.getTakeHomeNote(note.id);
+  const updated = { ...note, note: "Updated but audit must fail.", updatedAt: "2026-01-01T00:00:00.001Z" };
+  await assert.rejects(repository.persistTakeHomeMutation({ note: updated, activityRecords: [], expectedAssignmentRevision: 1 }, [auditStatement(database, "audit-create")]), /UNIQUE|constraint/i);
+  assert.deepEqual(await repository.getTakeHomeNote(note.id), before);
   assert.equal((await repository.readResource("assignments")).revision, 1);
   assert.equal(database.prepare("SELECT count(*) AS count FROM audit_events").get().count, 1);
   assert.equal(database.prepare("PRAGMA foreign_key_check").all().length, 0);
 });
-

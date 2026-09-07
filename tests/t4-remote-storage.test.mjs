@@ -12,7 +12,7 @@ async function settle() {
   for (let index = 0; index < 80; index += 1) await new Promise((resolve) => setTimeout(resolve, 0));
 }
 
-test("production take-home commands acknowledge only after create, update, and complete", async () => {
+test("production take-home note commands acknowledge only after add and edit", async () => {
   const nativeRequest = globalThis.Request;
   const nativeFetch = globalThis.fetch;
   const serverRepository = new EduTrackRepository(new MemoryStorageAdapter(buildSeedDatabase()));
@@ -29,26 +29,17 @@ test("production take-home commands acknowledge only after create, update, and c
     calls.push(path);
     if (path === "/api/assignments" && request.method === "POST") {
       assert.equal(body.expectedRevision, revision);
-      serverService.createTakeHomeAssignment(body.assignment.lessonSessionId, body.assignment);
-      const assignment = serverRepository.getSnapshot().takeHomeAssignments[0];
-      return Response.json({ resource: "assignments", revision: 1, patch: { takeHomeAssignments: [assignment], activityRecords: [] } });
+      serverService.addTakeHomeNote(body.note.lessonSessionId, body.note);
+      const note = serverRepository.getSnapshot().takeHomeNotes[0];
+      return Response.json({ resource: "assignments", revision: 1, patch: { takeHomeNotes: [note], activityRecords: [] } });
     }
     const update = path.match(/^\/api\/assignments\/([^/]+)$/);
     if (update && request.method === "PATCH") {
-      const assignment = serverRepository.getSnapshot().takeHomeAssignments.find((item) => item.id === update[1]);
-      assert.ok(assignment);
-      assert.equal(body.revision, assignment.revision);
-      serverService.updateTakeHomeAssignment(update[1], { ...body.assignment, expectedRevision: body.revision });
-      const next = serverRepository.getSnapshot().takeHomeAssignments.find((item) => item.id === update[1]);
-      return Response.json({ resource: "assignments", revision: 2, patch: { takeHomeAssignments: [next], activityRecords: [] } });
-    }
-    const complete = path.match(/^\/api\/assignments\/([^/]+)\/complete$/);
-    if (complete && request.method === "POST") {
-      const assignment = serverRepository.getSnapshot().takeHomeAssignments.find((item) => item.id === complete[1]);
-      assert.ok(assignment);
-      serverService.completeTakeHomeAssignment(complete[1], body.revision);
-      const next = serverRepository.getSnapshot().takeHomeAssignments.find((item) => item.id === complete[1]);
-      return Response.json({ resource: "assignments", revision: 3, patch: { takeHomeAssignments: [next], activityRecords: [] } });
+      const note = serverRepository.getSnapshot().takeHomeNotes.find((item) => item.id === update[1]);
+      assert.ok(note);
+      serverService.editTakeHomeNote(update[1], body.note);
+      const next = serverRepository.getSnapshot().takeHomeNotes.find((item) => item.id === update[1]);
+      return Response.json({ resource: "assignments", revision: 2, patch: { takeHomeNotes: [next], activityRecords: [] } });
     }
     return new Response("Not found", { status: 404 });
   };
@@ -56,20 +47,16 @@ test("production take-home commands acknowledge only after create, update, and c
     const remote = new RemoteStorageAdapter(new MemoryStorageAdapter(buildSeedDatabase()));
     const repository = new EduTrackRepository(remote);
     const service = new EduTrackService(repository);
-    const created = await service.createTakeHomeAssignment("ENR-j-2-LES-06", { title: "Words", instructions: "Practise the words." });
+    const created = await service.addTakeHomeNote("ENR-j-2-LES-06", { note: "Practise the words." });
     assert.ok(created);
     await settle();
-    const assignment = repository.getSnapshot().takeHomeAssignments[0];
-    assert.ok(assignment);
-    const updated = await service.updateTakeHomeAssignment(assignment.id, { title: "Words twice", instructions: "Practise the words twice.", expectedRevision: assignment.revision });
+    const note = repository.getSnapshot().takeHomeNotes[0];
+    assert.ok(note);
+    const updated = await service.editTakeHomeNote(note.id, { note: "Practise the words twice." });
     assert.ok(updated);
     await settle();
-    const latest = repository.getSnapshot().takeHomeAssignments[0];
-    assert.equal(await service.completeTakeHomeAssignment(latest.id, latest.revision), true);
-    assert.equal(await service.completeTakeHomeAssignment(latest.id, latest.revision), true);
-    await settle();
-    assert.deepEqual(calls, ["/api/assignments", `/api/assignments/${assignment.id}`, `/api/assignments/${assignment.id}/complete`]);
-    assert.equal(repository.getSnapshot().takeHomeAssignments[0].status, "completed");
+    assert.deepEqual(calls, ["/api/assignments", `/api/assignments/${note.id}`]);
+    assert.equal(repository.getSnapshot().takeHomeNotes[0].note, "Practise the words twice.");
     assert.equal(repository.getSnapshot().enrolments.find((item) => item.id === "ENR-j-2").status, "in_progress");
   } finally {
     globalThis.Request = nativeRequest;
@@ -77,7 +64,7 @@ test("production take-home commands acknowledge only after create, update, and c
   }
 });
 
-async function assertRemoteAssignmentFailure(status) {
+async function assertRemoteNoteFailure(status) {
   const nativeRequest = globalThis.Request;
   const nativeFetch = globalThis.fetch;
   const authoritative = buildSeedDatabase();
@@ -97,11 +84,11 @@ async function assertRemoteAssignmentFailure(status) {
     return Response.json({ resource, revision: 9, payload: envelope.payload });
   };
   try {
-    const acknowledgement = service.createTakeHomeAssignment("ENR-j-2-LES-06", { instructions: "Unsaved work" });
+    const acknowledgement = service.addTakeHomeNote("ENR-j-2-LES-06", { note: "Unsaved work" });
     assert.equal(acknowledgement instanceof Promise, true);
     assert.equal(await acknowledgement, null);
     await settle();
-    assert.equal(repository.getSnapshot().takeHomeAssignments.length, 0);
+    assert.equal(repository.getSnapshot().takeHomeNotes.length, 0);
     assert.equal(remote.getLastError() instanceof Error, true);
   } finally {
     globalThis.Request = nativeRequest;
@@ -109,12 +96,12 @@ async function assertRemoteAssignmentFailure(status) {
   }
 }
 
-test("production take-home 409 does not acknowledge success", async () => {
-  await assertRemoteAssignmentFailure(409);
+test("production take-home note 409 does not acknowledge success", async () => {
+  await assertRemoteNoteFailure(409);
 });
 
-test("production take-home 500 does not acknowledge success", async () => {
-  await assertRemoteAssignmentFailure(500);
+test("production take-home note 500 does not acknowledge success", async () => {
+  await assertRemoteNoteFailure(500);
 });
 
 test("production review commands preserve draft state and finalize the report handoff", async () => {

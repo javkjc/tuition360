@@ -17,10 +17,10 @@ import {
   type LessonTemplate,
   type ReportVersion,
   type Review,
-  type TakeHomeAssignment,
+  type TakeHomeNote,
 } from "../../app/lib/domain/types";
 import { lessonSessionTransitionError } from "../../app/lib/domain/lesson-validation";
-import { takeHomeAssignmentTransitionError, takeHomeSourceReferenceError } from "../../app/lib/domain/take-home-validation";
+import { takeHomeNoteTransitionError, takeHomeNoteSourceReferenceError } from "../../app/lib/domain/take-home-validation";
 import { InvalidDomainTransitionError, validateResourceTransition } from "../domain-validation";
 import type { Tuition360AccessScope } from "../integration/access-control/access-scope";
 
@@ -51,7 +51,7 @@ const COLLECTION_TABLES = {
   lessonTemplates: "tuition360_lesson_templates",
   enrolments: "tuition360_enrolments",
   lessonSessions: "tuition360_lesson_sessions",
-  takeHomeAssignments: "tuition360_take_home_assignments",
+  takeHomeNotes: "tuition360_take_home_notes",
   assessmentSessions: "tuition360_assessment_sessions",
   reviews: "tuition360_reviews",
   reportVersions: "tuition360_report_versions",
@@ -63,7 +63,7 @@ const COLLECTION_TABLES = {
 const PERSISTENCE_ORDER: readonly CollectionKey[] = [
   "schools", "staffUsers", "students", "guardians", "assessmentDefinitions", "assessmentVersions",
   "rubricDefinitions", "rubricVersions", "curriculumDefinitions", "curriculumVersions",
-  "lessonTemplates", "enrolments", "lessonSessions", "takeHomeAssignments", "assessmentSessions", "reviews",
+  "lessonTemplates", "enrolments", "lessonSessions", "takeHomeNotes", "assessmentSessions", "reviews",
   "reportVersions", "reportShares", "parentDecisions",
   "studentGuardians", "activityRecords",
 ];
@@ -97,7 +97,7 @@ export type Tuition360LessonMutation = Readonly<{
 }>;
 
 export type Tuition360TakeHomeMutation = Readonly<{
-  readonly assignment: TakeHomeAssignment;
+  readonly note: TakeHomeNote;
   readonly activityRecords: readonly ActivityRecord[];
   readonly expectedAssignmentRevision: number;
 }>;
@@ -152,7 +152,7 @@ function collectionEntries(database: EduTrackDatabase, key: CollectionKey): read
     case "lessonTemplates": return database.lessonTemplates;
     case "enrolments": return database.enrolments;
     case "lessonSessions": return database.lessonSessions;
-    case "takeHomeAssignments": return database.takeHomeAssignments;
+    case "takeHomeNotes": return database.takeHomeNotes;
     case "assessmentSessions": return database.assessmentSessions;
     case "reviews": return database.reviews;
     case "reportVersions": return database.reportVersions;
@@ -170,7 +170,7 @@ function resourceCollections(resource: Tuition360Resource): readonly CollectionK
     case "enrolments": return ["enrolments", "activityRecords"];
     case "screenings": return ["assessmentSessions", "activityRecords"];
     case "lessons": return ["lessonSessions", "activityRecords"];
-    case "assignments": return ["takeHomeAssignments", "activityRecords"];
+    case "assignments": return ["takeHomeNotes", "activityRecords"];
     case "reviews": return ["reviews", "assessmentSessions", "activityRecords"];
     case "reports": return ["reportVersions", "reportShares", "parentDecisions", "activityRecords"];
   }
@@ -222,9 +222,9 @@ function insertEntityStatement(
   studentIdOverride: string | null = null,
   supportsNextProvenance = false,
 ): D1Statement {
-  if (collection === "takeHomeAssignments") {
-    if (!isTakeHomeAssignment(entity)) throw new InvalidDomainTransitionError("take_home_payload_invalid");
-    return insertTakeHomeAssignmentStatement(database, entity);
+  if (collection === "takeHomeNotes") {
+    if (!isTakeHomeNote(entity)) throw new InvalidDomainTransitionError("take_home_note_payload_invalid");
+    return insertTakeHomeNoteStatement(database, entity);
   }
   const table = COLLECTION_TABLES[collection];
   const payload = payloadForEntity(collection, entity);
@@ -268,35 +268,24 @@ function insertEntityStatement(
   ).bind(...values);
 }
 
-function insertTakeHomeAssignmentStatement(database: D1Database, assignment: TakeHomeAssignment): D1Statement {
+function insertTakeHomeNoteStatement(database: D1Database, note: TakeHomeNote): D1Statement {
   return database.prepare(
-    `INSERT INTO tuition360_take_home_assignments
-      (id, student_id, enrolment_id, lesson_session_id, title, instructions, summary,
-       attachment_ref, status, assigned_by_staff_id, assigned_at, completed_at,
-       revision, created_at, updated_at, payload)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO tuition360_take_home_notes
+      (id, student_id, enrolment_id, lesson_session_id, author_staff_id, note,
+       created_at, updated_at, payload)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET
-       title = excluded.title, instructions = excluded.instructions, summary = excluded.summary,
-       attachment_ref = excluded.attachment_ref, status = excluded.status,
-       completed_at = excluded.completed_at, revision = excluded.revision,
-       updated_at = excluded.updated_at, payload = excluded.payload`,
+       note = excluded.note, updated_at = excluded.updated_at, payload = excluded.payload`,
   ).bind(
-    assignment.id,
-    assignment.studentId,
-    assignment.enrolmentId,
-    assignment.lessonSessionId,
-    assignment.title,
-    assignment.instructions,
-    assignment.summary,
-    assignment.attachmentRef,
-    assignment.status,
-    assignment.assignedByStaffId,
-    assignment.assignedAt,
-    assignment.completedAt,
-    assignment.revision,
-    assignment.createdAt,
-    assignment.updatedAt,
-    payloadForEntity("takeHomeAssignments", assignment),
+    note.id,
+    note.studentId,
+    note.enrolmentId,
+    note.lessonSessionId,
+    note.authorStaffId,
+    note.note,
+    note.createdAt,
+    note.updatedAt,
+    payloadForEntity("takeHomeNotes", note),
   );
 }
 
@@ -518,21 +507,14 @@ function isLessonTakeHomeSuggestion(value: unknown): boolean {
     && (value.issuedAt === null || typeof value.issuedAt === "string");
 }
 
-function isTakeHomeAssignment(value: unknown): value is TakeHomeAssignment {
+function isTakeHomeNote(value: unknown): value is TakeHomeNote {
   return isRecord(value)
     && typeof value.id === "string"
     && typeof value.studentId === "string"
     && typeof value.enrolmentId === "string"
     && typeof value.lessonSessionId === "string"
-    && (value.title === null || typeof value.title === "string")
-    && typeof value.instructions === "string"
-    && (value.summary === null || typeof value.summary === "string")
-    && (value.attachmentRef === null || typeof value.attachmentRef === "string")
-    && (value.status === "assigned" || value.status === "completed")
-    && typeof value.assignedByStaffId === "string"
-    && typeof value.assignedAt === "string"
-    && (value.completedAt === null || typeof value.completedAt === "string")
-    && Number.isInteger(value.revision)
+    && typeof value.authorStaffId === "string"
+    && typeof value.note === "string"
     && typeof value.createdAt === "string"
     && typeof value.updatedAt === "string";
 }
@@ -560,9 +542,9 @@ function parseLessonSession(row: StoredRow): LessonSession {
   return value;
 }
 
-function parseTakeHomeAssignment(row: StoredRow): TakeHomeAssignment {
-  const value: unknown = parseRows([row], "takeHomeAssignments")[0];
-  if (!isTakeHomeAssignment(value)) throw new D1PayloadIntegrityError("takeHomeAssignments", row.id ?? "unknown");
+function parseTakeHomeNote(row: StoredRow): TakeHomeNote {
+  const value: unknown = parseRows([row], "takeHomeNotes")[0];
+  if (!isTakeHomeNote(value)) throw new D1PayloadIntegrityError("takeHomeNotes", row.id ?? "unknown");
   return value;
 }
 
@@ -592,7 +574,7 @@ const STUDENT_SCOPE_SUBQUERY = `(
 )`;
 
 const STUDENT_ID_SCOPED_COLLECTIONS: ReadonlySet<CollectionKey> = new Set([
-  "enrolments", "assessmentSessions", "lessonSessions", "takeHomeAssignments",
+  "enrolments", "assessmentSessions", "lessonSessions", "takeHomeNotes",
   "reviews", "reportVersions", "reportShares", "parentDecisions",
 ]);
 
@@ -816,7 +798,7 @@ export class D1EduTrackRepository {
       .first<StoredRow>();
     if (!lessonRow) return emptyDatabase();
     const lesson = parseLessonSession(lessonRow);
-    const [enrolmentRow, templateRow, assignmentRows, activityRows] = await Promise.all([
+    const [enrolmentRow, templateRow, noteRows, activityRows] = await Promise.all([
       this.database
         .prepare("SELECT id, payload FROM tuition360_enrolments WHERE id = ? LIMIT 1")
         .bind(lesson.enrolmentId)
@@ -826,7 +808,7 @@ export class D1EduTrackRepository {
         .bind(lesson.lessonTemplateId)
         .first<StoredRow>(),
       this.database
-        .prepare("SELECT id, payload FROM tuition360_take_home_assignments WHERE lesson_session_id = ?")
+        .prepare("SELECT id, payload FROM tuition360_take_home_notes WHERE lesson_session_id = ?")
         .bind(lessonSessionId)
         .all<StoredRow>(),
       this.database
@@ -840,7 +822,7 @@ export class D1EduTrackRepository {
       enrolments: [parseEnrolment(enrolmentRow)],
       lessonTemplates: templateRow ? [parseLessonTemplate(templateRow)] : [],
       lessonSessions: [lesson],
-      takeHomeAssignments: assignmentRows.results.map(parseTakeHomeAssignment),
+      takeHomeNotes: noteRows.results.map(parseTakeHomeNote),
       activityRecords: activityRows.results.map(parseActivityRecord),
     };
   }
@@ -884,10 +866,10 @@ export class D1EduTrackRepository {
   ): Promise<EduTrackDatabase> {
     const enrolmentIds = enrolments.map((enrolment) => enrolment.id);
     const curriculumVersionIds = enrolments.map((enrolment) => enrolment.curriculumVersionId);
-    const [versionRows, lessonRows, assignmentRows, screeningRows, reviewRows, reportRows, activityRows] = await Promise.all([
+    const [versionRows, lessonRows, noteRows, screeningRows, reviewRows, reportRows, activityRows] = await Promise.all([
       this.rowsForValues("tuition360_curriculum_versions", "id", curriculumVersionIds),
       this.rowsForValues("tuition360_lesson_sessions", "enrolment_id", enrolmentIds, "json_extract(payload, '$.lessonOrder'), id"),
-      this.rowsForValues("tuition360_take_home_assignments", "enrolment_id", enrolmentIds, "json_extract(payload, '$.assignedAt') DESC, id"),
+      this.rowsForValues("tuition360_take_home_notes", "enrolment_id", enrolmentIds, "json_extract(payload, '$.createdAt') DESC, id"),
       this.rowsForValues("tuition360_assessment_sessions", "student_id", [studentId]),
       this.rowsForValues("tuition360_reviews", "enrolment_id", enrolmentIds),
       this.rowsForValues("tuition360_report_versions", "enrolment_id", enrolmentIds),
@@ -905,7 +887,7 @@ export class D1EduTrackRepository {
       lessonTemplates: lessonTemplateRows.map(parseLessonTemplate),
       enrolments,
       lessonSessions: lessonRows.map(parseLessonSession),
-      takeHomeAssignments: assignmentRows.map(parseTakeHomeAssignment),
+      takeHomeNotes: noteRows.map(parseTakeHomeNote),
       assessmentSessions: parseRows(screeningRows, "assessmentSessions"),
       reviews: parseRows(reviewRows, "reviews"),
       reportVersions: parseRows(reportRows, "reportVersions"),
@@ -930,22 +912,22 @@ export class D1EduTrackRepository {
     return rows.results;
   }
 
-  async getTakeHomeAssignment(id: string): Promise<TakeHomeAssignment | null> {
-    const { sql, params } = scopeCondition("takeHomeAssignments", this.scope);
+  async getTakeHomeNote(id: string): Promise<TakeHomeNote | null> {
+    const { sql, params } = scopeCondition("takeHomeNotes", this.scope);
     const row = await this.database
-      .prepare(`SELECT id, payload FROM tuition360_take_home_assignments WHERE id = ? AND (${sql}) LIMIT 1`)
+      .prepare(`SELECT id, payload FROM tuition360_take_home_notes WHERE id = ? AND (${sql}) LIMIT 1`)
       .bind(id, ...params)
       .first<StoredRow>();
-    return row ? parseTakeHomeAssignment(row) : null;
+    return row ? parseTakeHomeNote(row) : null;
   }
 
-  async listTakeHomeAssignments(): Promise<readonly TakeHomeAssignment[]> {
-    const { sql, params } = scopeCondition("takeHomeAssignments", this.scope);
+  async listTakeHomeNotes(): Promise<readonly TakeHomeNote[]> {
+    const { sql, params } = scopeCondition("takeHomeNotes", this.scope);
     const rows = await this.database
-      .prepare(`SELECT id, payload FROM tuition360_take_home_assignments WHERE ${sql} ORDER BY assigned_at DESC, id`)
+      .prepare(`SELECT id, payload FROM tuition360_take_home_notes WHERE ${sql} ORDER BY created_at DESC, id`)
       .bind(...params)
       .all<StoredRow>();
-    return rows.results.map(parseTakeHomeAssignment);
+    return rows.results.map(parseTakeHomeNote);
   }
 
   async persistTakeHomeMutation(
@@ -958,7 +940,7 @@ export class D1EduTrackRepository {
     const sourceLessonScope = scopeCondition("lessonSessions", this.scope);
     const sourceLessonRow = await this.database
       .prepare(`SELECT id, payload FROM tuition360_lesson_sessions WHERE id = ? AND (${sourceLessonScope.sql}) LIMIT 1`)
-      .bind(mutation.assignment.lessonSessionId, ...sourceLessonScope.params)
+      .bind(mutation.note.lessonSessionId, ...sourceLessonScope.params)
       .first<StoredRow>();
     if (!sourceLessonRow) throw new InvalidDomainTransitionError("take_home_lesson_missing");
     const sourceLesson = parseLessonSession(sourceLessonRow);
@@ -972,34 +954,24 @@ export class D1EduTrackRepository {
       .prepare("SELECT id, payload FROM tuition360_lesson_templates WHERE id = ? LIMIT 1")
       .bind(sourceLesson.lessonTemplateId)
       .first<StoredRow>();
-    const sourceError = takeHomeSourceReferenceError(sourceEnrolment, sourceLesson, sourceTemplateRow ? parseLessonTemplate(sourceTemplateRow) : null);
+    const sourceError = takeHomeNoteSourceReferenceError(sourceEnrolment, sourceLesson, sourceTemplateRow ? parseLessonTemplate(sourceTemplateRow) : null);
     if (sourceError
-      || mutation.assignment.studentId !== sourceLesson.studentId
-      || mutation.assignment.enrolmentId !== sourceLesson.enrolmentId) {
+      || mutation.note.studentId !== sourceLesson.studentId
+      || mutation.note.enrolmentId !== sourceLesson.enrolmentId) {
       throw new InvalidDomainTransitionError("take_home_reference");
     }
     const staff = await this.database
       .prepare("SELECT id FROM tuition360_staff_users WHERE id = ? LIMIT 1")
-      .bind(mutation.assignment.assignedByStaffId)
+      .bind(mutation.note.authorStaffId)
       .first<{ readonly id: string }>();
     if (!staff) throw new InvalidDomainTransitionError("take_home_actor_missing");
     const existingRow = await this.database
-      .prepare("SELECT id, payload FROM tuition360_take_home_assignments WHERE id = ? LIMIT 1")
-      .bind(mutation.assignment.id)
+      .prepare("SELECT id, payload FROM tuition360_take_home_notes WHERE id = ? LIMIT 1")
+      .bind(mutation.note.id)
       .first<StoredRow>();
-    const existing = existingRow ? parseTakeHomeAssignment(existingRow) : null;
-    if (existing === null) {
-      const duplicate = await this.database
-        .prepare("SELECT id FROM tuition360_take_home_assignments WHERE lesson_session_id = ? LIMIT 1")
-        .bind(mutation.assignment.lessonSessionId)
-        .first<{ readonly id: string }>();
-      if (duplicate) throw new InvalidDomainTransitionError("take_home_duplicate_lesson");
-    }
-    const transitionError = takeHomeAssignmentTransitionError(existing, mutation.assignment);
+    const existing = existingRow ? parseTakeHomeNote(existingRow) : null;
+    const transitionError = takeHomeNoteTransitionError(existing, mutation.note);
     if (transitionError) throw new InvalidDomainTransitionError("take_home_transition_invalid");
-    if (existing && existing.revision !== mutation.assignment.revision - 1) {
-      throw new InvalidDomainTransitionError("take_home_revision_invalid");
-    }
 
     const activityIds = [...new Set(mutation.activityRecords.map((record) => record.id))];
     const currentActivityRows = activityIds.length === 0
@@ -1020,7 +992,7 @@ export class D1EduTrackRepository {
     const now = new Date().toISOString();
     const statements: D1Statement[] = [
       ...this.revisionStatements("assignments", mutation.expectedAssignmentRevision, assignmentRevision + 1, now),
-      insertTakeHomeAssignmentStatement(this.database, mutation.assignment),
+      insertTakeHomeNoteStatement(this.database, mutation.note),
       ...newActivities.map((record) => insertEntityStatement(this.database, "activityRecords", record, now, null)),
       ...auditStatements,
     ];
@@ -1363,8 +1335,8 @@ export class D1EduTrackRepository {
         if (isMissingTableError(error)) return [collection, []] as const;
         throw error;
       }
-      const parsed = collection === "takeHomeAssignments"
-        ? rows.results.map(parseTakeHomeAssignment)
+      const parsed = collection === "takeHomeNotes"
+        ? rows.results.map(parseTakeHomeNote)
         : parseRows(rows.results, collection);
       return [collection, parsed] as const;
     }));

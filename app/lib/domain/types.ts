@@ -265,22 +265,14 @@ export interface LessonTakeHomeSuggestion {
   issuedAt: string | null;
 }
 
-export type TakeHomeAssignmentStatus = "assigned" | "completed";
-
-export interface TakeHomeAssignment {
+/** A free-text note a teacher attaches to a delivered lesson session — no status or tracking. */
+export interface TakeHomeNote {
   id: string;
   studentId: string;
   enrolmentId: string;
   lessonSessionId: string;
-  title: string | null;
-  instructions: string;
-  summary: string | null;
-  attachmentRef: string | null;
-  status: TakeHomeAssignmentStatus;
-  assignedByStaffId: string;
-  assignedAt: string;
-  completedAt: string | null;
-  revision: number;
+  authorStaffId: string;
+  note: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -378,8 +370,7 @@ export interface ReportVersion {
   developmentAreas: string[];
   lessonsCompleted?: number;
   lessonsTotal?: number;
-  takeHomeCompleted?: number;
-  takeHomeAssigned?: number;
+  takeHomeNotesCount?: number;
   screeningBaselineScore?: number | null;
   reviewOutcome?: ReviewOutcome | null;
   recommendation?: string | null;
@@ -437,9 +428,8 @@ export const ACTIVITY_TYPES = [
   "lesson_updated",
   "lesson_completed",
   "take_home_issued",
-  "take_home_created",
-  "take_home_updated",
-  "take_home_completed",
+  "take_home_note_created",
+  "take_home_note_updated",
   "review_completed",
   "review_created",
   "review_updated",

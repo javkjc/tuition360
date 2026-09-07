@@ -75,7 +75,7 @@ function progressDatabase(permissions) {
           if (sql.startsWith("SELECT id, payload FROM tuition360_curriculum_definitions")) return { results: byIds(seed.curriculumDefinitions, values) };
           if (sql.startsWith("SELECT id, payload FROM tuition360_lesson_templates")) return { results: rows(seed.lessonTemplates.filter((template) => values.includes(template.curriculumVersionId))) };
           if (sql.startsWith("SELECT id, payload FROM tuition360_lesson_sessions")) return { results: rows(seed.lessonSessions.filter((lesson) => values.includes(lesson.enrolmentId))) };
-          if (sql.startsWith("SELECT id, payload FROM tuition360_take_home_assignments")) return { results: rows(seed.takeHomeAssignments.filter((assignment) => values.includes(assignment.enrolmentId))) };
+          if (sql.startsWith("SELECT id, payload FROM tuition360_take_home_notes")) return { results: rows(seed.takeHomeNotes.filter((note) => values.includes(note.enrolmentId))) };
           if (sql.startsWith("SELECT id, payload FROM tuition360_assessment_sessions")) return { results: rows(seed.assessmentSessions.filter((session) => session.studentId === values[0])) };
           if (sql.startsWith("SELECT id, payload FROM tuition360_reviews")) return { results: rows(seed.reviews.filter((review) => values.includes(review.enrolmentId))) };
           if (sql.startsWith("SELECT id, payload FROM tuition360_activity_records")) return { results: rows(seed.activityRecords.filter((activity) => activity.studentId === values[0])) };

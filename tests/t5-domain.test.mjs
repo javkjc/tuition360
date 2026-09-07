@@ -4,7 +4,7 @@ import test from "node:test";
 import { buildSeedDatabase } from "../app/data/seed.ts";
 import {
   calculateLessonProgress,
-  calculateTakeHomeProgress,
+  calculateTakeHomeNotesSummary,
   getEnrolmentProgress,
   getStudentProgress,
 } from "../app/data/progress.ts";
@@ -151,7 +151,7 @@ test("100% lesson progress is review readiness, not enrolment completion", () =>
   assert.equal(progress.enrolment.completedAt, null);
 });
 
-test("zero lessons and no take-home assignments stay valid zero states", () => {
+test("zero lessons and no take-home notes stay valid zero states", () => {
   const database = buildSeedDatabase();
   const enrolment = database.enrolments.find((item) => item.id === "ENR-k-2");
   assert.ok(enrolment);
@@ -162,24 +162,24 @@ test("zero lessons and no take-home assignments stay valid zero states", () => {
     lessonSessions: database.lessonSessions.filter((item) => item.enrolmentId !== enrolment.id),
   };
   const enrolmentProgress = getEnrolmentProgress(emptyDatabase, enrolment);
-  const assignmentsProgress = calculateTakeHomeProgress([]);
+  const takeHomeNotesSummary = calculateTakeHomeNotesSummary([]);
 
   assert.deepEqual(enrolmentProgress.lessonsProgress, { completed: 0, total: 0, percent: 0 });
   assert.equal(enrolmentProgress.readyForReview, false);
-  assert.deepEqual(assignmentsProgress, { assigned: 0, completed: 0, outstanding: 0 });
+  assert.deepEqual(takeHomeNotesSummary, { count: 0 });
   assert.equal(enrolmentProgress.journeyStage, "ENROLMENT");
 });
 
-test("take-home progress distinguishes completed work from outstanding work", () => {
+test("take-home notes summary counts every note attached to the enrolment", () => {
   const database = buildSeedDatabase();
   const enrolment = database.enrolments.find((item) => item.id === "ENR-j-2");
   assert.ok(enrolment);
-  const assignments = [
-    { id: "THA-t5-completed", studentId: "STU-0001", enrolmentId: "ENR-j-2", lessonSessionId: "ENR-j-2-LES-05", title: "Practice words", instructions: "Read the words twice.", summary: null, attachmentRef: null, status: "completed", assignedByStaffId: "STF-tan", assignedAt: "2026-08-12T09:00:00.000Z", completedAt: "2026-08-13T09:00:00.000Z", revision: 2, createdAt: "2026-08-12T09:00:00.000Z", updatedAt: "2026-08-13T09:00:00.000Z" },
-    { id: "THA-t5-assigned", studentId: "STU-0001", enrolmentId: "ENR-j-2", lessonSessionId: "ENR-j-2-LES-06", title: "Build sentences", instructions: "Build three sentences.", summary: null, attachmentRef: null, status: "assigned", assignedByStaffId: "STF-tan", assignedAt: "2026-08-18T09:00:00.000Z", completedAt: null, revision: 1, createdAt: "2026-08-18T09:00:00.000Z", updatedAt: "2026-08-18T09:00:00.000Z" },
+  const notes = [
+    { id: "THN-t5-05", studentId: "STU-0001", enrolmentId: "ENR-j-2", lessonSessionId: "ENR-j-2-LES-05", authorStaffId: "STF-tan", note: "Read the words twice.", createdAt: "2026-08-12T09:00:00.000Z", updatedAt: "2026-08-12T09:00:00.000Z" },
+    { id: "THN-t5-06", studentId: "STU-0001", enrolmentId: "ENR-j-2", lessonSessionId: "ENR-j-2-LES-06", authorStaffId: "STF-tan", note: "Build three sentences.", createdAt: "2026-08-18T09:00:00.000Z", updatedAt: "2026-08-18T09:00:00.000Z" },
   ];
-  const progress = getEnrolmentProgress({ ...database, takeHomeAssignments: assignments }, enrolment);
-  assert.deepEqual(progress.assignmentsProgress, { assigned: 2, completed: 1, outstanding: 1 });
+  const progress = getEnrolmentProgress({ ...database, takeHomeNotes: notes }, enrolment);
+  assert.deepEqual(progress.takeHomeNotesSummary, { count: 2 });
 });
 
 test("partial initialization cannot report complete and remains isolated to its enrolment", () => {
@@ -196,10 +196,10 @@ test("partial initialization cannot report complete and remains isolated to its 
   assert.equal(progress.readyForReview, false);
   assert.equal(progress.lessons.length, 2);
   assert.equal(calculateLessonProgress(partial, progress.curriculumVersion), 8);
-  assert.equal(progress.assignmentsProgress.outstanding, 0);
+  assert.equal(progress.takeHomeNotesSummary.count, 0);
 });
 
-test("malformed foreign-version lesson sessions and assignments fail closed", () => {
+test("malformed foreign-version lesson sessions and take-home notes fail closed", () => {
   const database = buildSeedDatabase();
   const enrolment = database.enrolments.find((item) => item.id === "ENR-j-2");
   const sourceLesson = database.lessonSessions.find((item) => item.id === "ENR-j-2-LES-07");
@@ -214,26 +214,19 @@ test("malformed foreign-version lesson sessions and assignments fail closed", ()
     /lesson_reference/,
   );
 
-  const malformedAssignment = {
-    id: "THA-t5-foreign-lesson",
+  const malformedNote = {
+    id: "THN-t5-foreign-lesson",
     studentId: "STU-0001",
     enrolmentId: "ENR-j-2",
     lessonSessionId: "ENR-k-2-LES-01",
-    title: "Foreign lesson",
-    instructions: "Do not count this.",
-    summary: null,
-    attachmentRef: null,
-    status: "completed",
-    assignedByStaffId: "STF-tan",
-    assignedAt: "2026-08-20T09:00:00.000Z",
-    completedAt: "2026-08-21T09:00:00.000Z",
-    revision: 2,
+    authorStaffId: "STF-tan",
+    note: "Do not count this.",
     createdAt: "2026-08-20T09:00:00.000Z",
     updatedAt: "2026-08-21T09:00:00.000Z",
   };
   assert.throws(
-    () => getEnrolmentProgress({ ...database, takeHomeAssignments: [malformedAssignment] }, enrolment),
-    /assignment_reference/,
+    () => getEnrolmentProgress({ ...database, takeHomeNotes: [malformedNote] }, enrolment),
+    /take_home_note_reference/,
   );
 });
 
@@ -245,7 +238,7 @@ test("an enrolment projection cannot read lessons belonging to another student",
   const progress = getEnrolmentProgress(database, mismatchedEnrolment);
 
   assert.equal(progress.lessons.length, 0);
-  assert.equal(progress.assignments.length, 0);
+  assert.equal(progress.takeHomeNotes.length, 0);
   assert.equal(progress.screening, null);
 });
 

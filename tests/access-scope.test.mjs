@@ -13,7 +13,7 @@ import { D1EduTrackRepository } from "../worker/repositories/d1-edutrack-reposit
 import { FULL_ACCESS_SCOPE } from "../worker/integration/access-control/access-scope.ts";
 import { handleT1Request } from "../worker/t1-api.ts";
 import { handleLessonRequest } from "../worker/lesson-api.ts";
-import { handleAssignmentRequest } from "../worker/assignment-api.ts";
+import { handleTakeHomeNoteRequest } from "../worker/take-home-note-api.ts";
 import { handleReviewRequest } from "../worker/review-api.ts";
 
 // Seed fixtures used throughout (see app/data/seed.ts):
@@ -31,6 +31,7 @@ const migrationFiles = [
   "0004_t2_screening_history.sql", "0005_t2_integrity_constraints.sql", "0006_t2_6_lesson_foundation.sql",
   "0007_t4_take_home_support.sql", "0008_t6_curriculum_reviews.sql", "0009_t7_next_curriculum.sql",
   "0010_staff_identity_link.sql", "0011_student_guardian_field_limits.sql", "0012_report_share_expiry.sql",
+  "0013_take_home_notes.sql",
 ];
 
 const baseEnvironment = {
@@ -293,28 +294,28 @@ test("a teacher can complete their own student's lesson, but not another teacher
   assert.equal(application.database.prepare("SELECT status FROM tuition360_lesson_sessions WHERE id = ?").get("ENR-k-2-LES-01").status, "current", "the other teacher's lesson is untouched");
 });
 
-test("a teacher can create a take-home assignment for their own student, but not another teacher's", async () => {
+test("a teacher can add a take-home note for their own student, but not another teacher's", async () => {
   const application = await endToEndApplication();
   const { privateKey, publicKey } = await generateKeyPair("RS256");
   const options = { keySet: async () => publicKey };
   const environment = { ...baseEnvironment, DB: compositeDatabase(application, ["assignments.manage"], "TEACHER", "user-tan", "tan@example.invalid") };
 
-  const own = await handleAssignmentRequest(
-    await requestFor(privateKey, "tan@example.invalid", "POST", "/api/assignments", { assignment: { lessonSessionId: "ENR-j-2-LES-06", instructions: "Read the words aloud." }, expectedRevision: 0 }),
+  const own = await handleTakeHomeNoteRequest(
+    await requestFor(privateKey, "tan@example.invalid", "POST", "/api/assignments", { note: { lessonSessionId: "ENR-j-2-LES-06", note: "Read the words aloud." }, expectedRevision: 0 }),
     environment,
     [],
     options,
   );
   assert.equal(own.status, 200, JSON.stringify(await own.clone().json().catch(() => null)));
 
-  const other = await handleAssignmentRequest(
-    await requestFor(privateKey, "tan@example.invalid", "POST", "/api/assignments", { assignment: { lessonSessionId: "ENR-k-1-LES-01", instructions: "Not yours to assign." }, expectedRevision: 0 }),
+  const other = await handleTakeHomeNoteRequest(
+    await requestFor(privateKey, "tan@example.invalid", "POST", "/api/assignments", { note: { lessonSessionId: "ENR-k-1-LES-01", note: "Not yours to note." }, expectedRevision: 0 }),
     environment,
     [],
     options,
   );
   assert.equal(other.status, 400, "a lesson session belonging to another teacher's student must not be reachable");
-  assert.equal(application.database.prepare("SELECT count(*) AS count FROM tuition360_take_home_assignments WHERE lesson_session_id = ?").get("ENR-k-1-LES-01").count, 0);
+  assert.equal(application.database.prepare("SELECT count(*) AS count FROM tuition360_take_home_notes WHERE lesson_session_id = ?").get("ENR-k-1-LES-01").count, 0);
 });
 
 test("a teacher can update their own student's review, but not another teacher's", async () => {

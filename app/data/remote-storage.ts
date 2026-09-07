@@ -9,7 +9,7 @@ import {
   type Tuition360Resource,
   type Tuition360ResourceEnvelope,
 } from "./api-contract";
-import type { AssessmentSession, Enrolment, LessonSession, ParentDecision, ReportShare, ReportVersion, Review, TakeHomeAssignment } from "../lib/domain/types";
+import type { AssessmentSession, Enrolment, LessonSession, ParentDecision, ReportShare, ReportVersion, Review, TakeHomeNote } from "../lib/domain/types";
 import type { EduTrackDatabase, StorageAdapter } from "./storage";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -69,21 +69,14 @@ function isEnrolment(value: unknown): value is Enrolment {
     && (value.sourceReviewId === undefined || value.sourceReviewId === null || typeof value.sourceReviewId === "string");
 }
 
-function isTakeHomeAssignment(value: unknown): value is TakeHomeAssignment {
+function isTakeHomeNote(value: unknown): value is TakeHomeNote {
   return isRecord(value)
     && typeof value.id === "string"
     && typeof value.studentId === "string"
     && typeof value.enrolmentId === "string"
     && typeof value.lessonSessionId === "string"
-    && (value.title === null || typeof value.title === "string")
-    && typeof value.instructions === "string"
-    && (value.summary === null || typeof value.summary === "string")
-    && (value.attachmentRef === null || typeof value.attachmentRef === "string")
-    && (value.status === "assigned" || value.status === "completed")
-    && typeof value.assignedByStaffId === "string"
-    && typeof value.assignedAt === "string"
-    && (value.completedAt === null || typeof value.completedAt === "string")
-    && Number.isInteger(value.revision)
+    && typeof value.authorStaffId === "string"
+    && typeof value.note === "string"
     && typeof value.createdAt === "string"
     && typeof value.updatedAt === "string";
 }
@@ -188,8 +181,8 @@ function parseResourceCommandResponse(resource: Tuition360Resource, value: unkno
   if (resource === "enrolments" && isPatchArray(patch.enrolments, isEnrolment)) {
     return { resource, revision, patch: { enrolments: patch.enrolments, activityRecords } };
   }
-  if (resource === "assignments" && isPatchArray(patch.takeHomeAssignments, isTakeHomeAssignment)) {
-    return { resource, revision, patch: { takeHomeAssignments: patch.takeHomeAssignments, activityRecords } };
+  if (resource === "assignments" && isPatchArray(patch.takeHomeNotes, isTakeHomeNote)) {
+    return { resource, revision, patch: { takeHomeNotes: patch.takeHomeNotes, activityRecords } };
   }
   if (resource === "reviews" && isPatchArray(patch.reviews, isReview) && isPatchArray(patch.assessmentSessions, isAssessmentSession)) {
     return { resource, revision, patch: { reviews: patch.reviews, assessmentSessions: patch.assessmentSessions, activityRecords } };
@@ -227,7 +220,7 @@ function mergeResourcePatch(database: EduTrackDatabase, response: ResourceRespon
   if (response.resource === "assignments") {
     return {
       ...database,
-      takeHomeAssignments: mergeById(database.takeHomeAssignments, patch.takeHomeAssignments ?? []),
+      takeHomeNotes: mergeById(database.takeHomeNotes, patch.takeHomeNotes ?? []),
       activityRecords,
     };
   }
@@ -724,39 +717,26 @@ export class RemoteStorageAdapter implements StorageAdapter {
   }
 
   private async flushAssignments(before: EduTrackDatabase, after: EduTrackDatabase, expectedRevision: number): Promise<FlushResult> {
-    const previous = new Map(before.takeHomeAssignments.map((assignment) => [assignment.id, assignment]));
-    const nextAssignment = after.takeHomeAssignments.find((assignment) => !previous.has(assignment.id));
-    if (nextAssignment) {
+    const previous = new Map(before.takeHomeNotes.map((note) => [note.id, note]));
+    const nextNote = after.takeHomeNotes.find((note) => !previous.has(note.id));
+    if (nextNote) {
       return {
         primary: await this.flushCommand(
           "/api/assignments",
           "POST",
-          { assignment: { lessonSessionId: nextAssignment.lessonSessionId, title: nextAssignment.title, instructions: nextAssignment.instructions, summary: nextAssignment.summary, attachmentRef: nextAssignment.attachmentRef } },
+          { note: { lessonSessionId: nextNote.lessonSessionId, note: nextNote.note } },
           "assignments",
           expectedRevision,
         ),
       };
     }
-    const changedAssignment = after.takeHomeAssignments.find((assignment) => JSON.stringify(previous.get(assignment.id)) !== JSON.stringify(assignment));
-    if (!changedAssignment) throw new Error("Assignment resource changed without a supported domain mutation");
-    const previousAssignment = previous.get(changedAssignment.id);
-    if (!previousAssignment) throw new Error("Assignment update has no previous record");
-    if (changedAssignment.status === "completed") {
-      return {
-        primary: await this.flushCommand(
-          `/api/assignments/${changedAssignment.id}/complete`,
-          "POST",
-          { revision: previousAssignment.revision },
-          "assignments",
-          expectedRevision,
-        ),
-      };
-    }
+    const changedNote = after.takeHomeNotes.find((note) => JSON.stringify(previous.get(note.id)) !== JSON.stringify(note));
+    if (!changedNote) throw new Error("Take-home note resource changed without a supported domain mutation");
     return {
       primary: await this.flushCommand(
-        `/api/assignments/${changedAssignment.id}`,
+        `/api/assignments/${changedNote.id}`,
         "PATCH",
-        { revision: previousAssignment.revision, assignment: { title: changedAssignment.title, instructions: changedAssignment.instructions, summary: changedAssignment.summary, attachmentRef: changedAssignment.attachmentRef } },
+        { note: { note: changedNote.note } },
         "assignments",
         expectedRevision,
       ),

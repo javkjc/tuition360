@@ -1,6 +1,6 @@
 import type { ParentDecision, ReportVersion, Student } from "../lib/domain/types";
 
-export type ParentReportData = Pick<ReportVersion, "id" | "studentId" | "enrolmentId" | "sessionId" | "type" | "displayType" | "versionNumber" | "status" | "publishedAt" | "overallScore" | "criterionBreakdown" | "tierLabel" | "recommendationCurriculumDefinitionId" | "recommendationCurriculumVersionId" | "teacherSummary" | "strengths" | "developmentAreas" | "reviewId" | "curriculumVersionId" | "lessonsCompleted" | "lessonsTotal" | "takeHomeCompleted" | "takeHomeAssigned" | "screeningBaselineScore" | "reviewOutcome" | "recommendation">;
+export type ParentReportData = Pick<ReportVersion, "id" | "studentId" | "enrolmentId" | "sessionId" | "type" | "displayType" | "versionNumber" | "status" | "publishedAt" | "overallScore" | "criterionBreakdown" | "tierLabel" | "recommendationCurriculumDefinitionId" | "recommendationCurriculumVersionId" | "teacherSummary" | "strengths" | "developmentAreas" | "reviewId" | "curriculumVersionId" | "lessonsCompleted" | "lessonsTotal" | "takeHomeNotesCount" | "screeningBaselineScore" | "reviewOutcome" | "recommendation">;
 
 export type ParentReportResponse = Readonly<{
   readonly report: ParentReportData;
@@ -54,8 +54,7 @@ function parseReport(value: unknown): ParentReportData | null {
   if (value.curriculumVersionId !== undefined && !isNullableString(value.curriculumVersionId)) return null;
   if (value.lessonsCompleted !== undefined && typeof value.lessonsCompleted !== "number") return null;
   if (value.lessonsTotal !== undefined && typeof value.lessonsTotal !== "number") return null;
-  if (value.takeHomeCompleted !== undefined && typeof value.takeHomeCompleted !== "number") return null;
-  if (value.takeHomeAssigned !== undefined && typeof value.takeHomeAssigned !== "number") return null;
+  if (value.takeHomeNotesCount !== undefined && typeof value.takeHomeNotesCount !== "number") return null;
   if (value.screeningBaselineScore !== undefined && !isNullableNumber(value.screeningBaselineScore)) return null;
   if (value.reviewOutcome !== undefined && value.reviewOutcome !== null && !["progressing", "needs_support", "completed"].includes(value.reviewOutcome as string)) return null;
   if (value.recommendation !== undefined && !isNullableString(value.recommendation)) return null;

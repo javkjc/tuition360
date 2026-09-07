@@ -20,7 +20,7 @@ import type {
   StaffUser,
   Student,
   StudentGuardian,
-  TakeHomeAssignment,
+  TakeHomeNote,
 } from "../lib/domain/types";
 import { emptyDatabase, isEduTrackDatabase, type EduTrackDatabase } from "./storage";
 
@@ -62,7 +62,7 @@ export type CurriculaResource = Readonly<{
 export type EnrolmentsResource = Readonly<{ readonly enrolments: Enrolment[]; readonly activityRecords: ActivityRecord[] }>;
 export type ScreeningsResource = Readonly<{ readonly assessmentSessions: AssessmentSession[]; readonly activityRecords: ActivityRecord[] }>;
 export type LessonsResource = Readonly<{ readonly lessonSessions: LessonSession[]; readonly activityRecords: ActivityRecord[] }>;
-export type AssignmentsResource = Readonly<{ readonly takeHomeAssignments: TakeHomeAssignment[]; readonly activityRecords: ActivityRecord[] }>;
+export type AssignmentsResource = Readonly<{ readonly takeHomeNotes: TakeHomeNote[]; readonly activityRecords: ActivityRecord[] }>;
 export type ReviewsResource = Readonly<{
   readonly reviews: Review[];
   readonly assessmentSessions: AssessmentSession[];
@@ -116,7 +116,7 @@ export type Tuition360ResourcePatchResponse = Readonly<{
   readonly patch: Readonly<{
     readonly lessonSessions?: LessonSession[];
     readonly enrolments?: Enrolment[];
-    readonly takeHomeAssignments?: TakeHomeAssignment[];
+    readonly takeHomeNotes?: TakeHomeNote[];
     readonly reviews?: Review[];
     readonly assessmentSessions?: AssessmentSession[];
     readonly reportVersions?: ReportVersion[];
@@ -177,7 +177,7 @@ function requiredCollections(resource: Tuition360Resource): readonly DatabaseCol
     case "enrolments": return ["enrolments"];
     case "screenings": return ["assessmentSessions"];
     case "lessons": return ["lessonSessions"];
-    case "assignments": return ["takeHomeAssignments"];
+    case "assignments": return ["takeHomeNotes"];
     case "reviews": return ["reviews", "assessmentSessions"];
     case "reports": return ["reportVersions", "reportShares", "parentDecisions"];
   }
@@ -210,7 +210,7 @@ export function extractTuition360Resource(
     case "lessons":
       return { resource, payload: { lessonSessions: database.lessonSessions, activityRecords: database.activityRecords } };
     case "assignments":
-      return { resource, payload: { takeHomeAssignments: database.takeHomeAssignments, activityRecords: database.activityRecords } };
+      return { resource, payload: { takeHomeNotes: database.takeHomeNotes, activityRecords: database.activityRecords } };
     case "reviews":
       return { resource, payload: {
         reviews: database.reviews,
@@ -252,7 +252,7 @@ export function mergeTuition360Resource(
     case "lessons":
       return { ...database, lessonSessions: envelope.payload.lessonSessions, activityRecords: envelope.payload.activityRecords };
     case "assignments":
-      return { ...database, takeHomeAssignments: envelope.payload.takeHomeAssignments, activityRecords: envelope.payload.activityRecords };
+      return { ...database, takeHomeNotes: envelope.payload.takeHomeNotes, activityRecords: envelope.payload.activityRecords };
     case "reviews":
       return {
         ...database,

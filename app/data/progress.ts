@@ -8,7 +8,7 @@ import type {
   PlacementTier,
   ReportVersion,
   Review,
-  TakeHomeAssignment,
+  TakeHomeNote,
 } from "../lib/domain/types";
 import type { EduTrackDatabase } from "./storage";
 import { exactLessonSetReadiness, isReviewEligible, reviewLessonCounts as deriveReviewLessonCounts } from "../lib/domain/lesson-set-integrity";
@@ -29,10 +29,8 @@ export interface LessonsProgress {
   readonly percent: number;
 }
 
-export interface TakeHomeProgress {
-  readonly assigned: number;
-  readonly completed: number;
-  readonly outstanding: number;
+export interface TakeHomeNotesSummary {
+  readonly count: number;
 }
 
 export interface ProgressJourneyStep {
@@ -64,14 +62,14 @@ export interface EnrolmentProgress {
   readonly curriculumDefinition: CurriculumDefinition | null;
   readonly curriculumVersion: CurriculumVersion;
   readonly lessons: readonly LessonSession[];
-  readonly assignments: readonly TakeHomeAssignment[];
+  readonly takeHomeNotes: readonly TakeHomeNote[];
   readonly reviews: readonly Review[];
   readonly reviewProgress: readonly ReviewProgress[];
   readonly finalReport: ReportVersion | null;
   readonly screening: ScreeningBaseline | null;
   readonly lessonsProgress: LessonsProgress;
   readonly progressPercent: number;
-  readonly assignmentsProgress: TakeHomeProgress;
+  readonly takeHomeNotesSummary: TakeHomeNotesSummary;
   readonly currentLesson: LessonSession | null;
   readonly nextLesson: LessonSession | null;
   readonly recentLessonActivity: readonly ActivityRecord[];
@@ -93,7 +91,7 @@ export interface StudentProgress {
   readonly journeySteps: readonly ProgressJourneyStep[];
 }
 
-export type ProgressIntegrityReason = "lesson_reference" | "assignment_reference";
+export type ProgressIntegrityReason = "lesson_reference" | "take_home_note_reference";
 
 export class ProgressIntegrityError extends Error {
   readonly reason: ProgressIntegrityReason;
@@ -236,12 +234,10 @@ export function lessonProgress(
   };
 }
 
-export function calculateTakeHomeProgress(
-  assignments: readonly TakeHomeAssignment[],
-): TakeHomeProgress {
-  const completed = assignments.filter((assignment) => assignment.status === "completed").length;
-  const assigned = assignments.length;
-  return { assigned, completed, outstanding: assigned - completed };
+export function calculateTakeHomeNotesSummary(
+  notes: readonly TakeHomeNote[],
+): TakeHomeNotesSummary {
+  return { count: notes.length };
 }
 
 function reviewProgress(db: EduTrackDatabase, enrolment: Enrolment, counts: { readonly completed: number; readonly total: number }): ReviewProgress[] {
@@ -297,7 +293,7 @@ function journeySteps(
   enrolment: Enrolment,
   screening: ScreeningBaseline | null,
   lessons: LessonsProgress,
-  assignments: TakeHomeProgress,
+  takeHomeNotes: TakeHomeNotesSummary,
   reviews: readonly ReviewProgress[],
   readyForReview: boolean,
 ): ProgressJourneyStep[] {
@@ -312,11 +308,7 @@ function journeySteps(
     : isCurrentEnrolmentStatus(enrolment.status)
       ? "current"
       : "upcoming";
-  const takeHomeStatus: ProgressStepStatus = assignments.assigned > 0 && assignments.outstanding === 0
-    ? "completed"
-    : assignments.assigned > 0
-      ? "current"
-      : "upcoming";
+  const takeHomeStatus: ProgressStepStatus = takeHomeNotes.count > 0 ? "completed" : "upcoming";
   const steps: ProgressJourneyStep[] = [
     {
       key: "screening",
@@ -340,9 +332,9 @@ function journeySteps(
       key: "take-home-support",
       label: "Take-home Support",
       status: takeHomeStatus,
-      detail: assignments.assigned === 0
-        ? "Optional support · none assigned"
-        : `${assignments.completed} / ${assignments.assigned} completed · ${assignments.outstanding} outstanding`,
+      detail: takeHomeNotes.count === 0
+        ? "Optional support · no notes yet"
+        : `${takeHomeNotes.count} note${takeHomeNotes.count === 1 ? "" : "s"} recorded`,
     },
     reviewStep(enrolment, reviews, readyForReview),
   ];
@@ -364,20 +356,20 @@ export function getEnrolmentProgress(db: EduTrackDatabase, enrolment: Enrolment)
   }
   const scopedLessons = lessonSet.lessons;
   const lessonIds = new Set(scopedLessons.map((lesson) => lesson.id));
-  const scopedAssignments = db.takeHomeAssignments
-    .filter((assignment) => assignment.enrolmentId === enrolment.id && assignment.studentId === enrolment.studentId)
-    .sort((left, right) => right.assignedAt.localeCompare(left.assignedAt));
-  if (scopedAssignments.some((assignment) => !lessonIds.has(assignment.lessonSessionId))) {
-    throw new ProgressIntegrityError("assignment_reference");
+  const scopedTakeHomeNotes = db.takeHomeNotes
+    .filter((note) => note.enrolmentId === enrolment.id && note.studentId === enrolment.studentId)
+    .sort((left, right) => right.createdAt.localeCompare(left.createdAt));
+  if (scopedTakeHomeNotes.some((note) => !lessonIds.has(note.lessonSessionId))) {
+    throw new ProgressIntegrityError("take_home_note_reference");
   }
   const lessons = scopedLessons;
-  const assignments = scopedAssignments;
+  const takeHomeNotes = scopedTakeHomeNotes;
   const reviewCounts = deriveReviewLessonCounts(lessonSet);
   const reviews = reviewProgress(db, enrolment, reviewCounts);
   const finalReport = reviews.find((item) => item.review.kind === "final_review")?.report ?? null;
   const lessonActivity = recentLessonActivity(db, enrolment.studentId, new Set(lessons.map((lesson) => lesson.id)));
   const lessonsProgress = lessonProgress(lessons, curriculumVersion);
-  const assignmentsProgress = calculateTakeHomeProgress(assignments);
+  const takeHomeNotesSummary = calculateTakeHomeNotesSummary(takeHomeNotes);
   // Ready once the *next pending review's own* milestone is reached — a mid review only
   // needs its dueAfterLessonOrder lessons done, not the full lesson set. Reviews are sorted
   // ascending by dueAfterLessonOrder, so the first non-completed one is the relevant one.
@@ -398,21 +390,21 @@ export function getEnrolmentProgress(db: EduTrackDatabase, enrolment: Enrolment)
     curriculumDefinition,
     curriculumVersion,
     lessons,
-    assignments,
+    takeHomeNotes,
     reviews: reviews.map((item) => item.review),
     reviewProgress: reviews,
     finalReport,
     screening,
     lessonsProgress,
     progressPercent: lessonsProgress.percent,
-    assignmentsProgress,
+    takeHomeNotesSummary,
     currentLesson,
     nextLesson,
     recentLessonActivity: lessonActivity,
     readyForReview,
     nextPendingReview,
     journeyStage,
-    journeySteps: journeySteps(enrolment, screening, lessonsProgress, assignmentsProgress, reviews, readyForReview),
+    journeySteps: journeySteps(enrolment, screening, lessonsProgress, takeHomeNotesSummary, reviews, readyForReview),
   };
 }
 
