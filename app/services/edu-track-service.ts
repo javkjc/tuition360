@@ -1,4 +1,4 @@
-import { nextId, nowIso } from "../lib/domain/ids.ts";
+import { nextId, nowIso, randomToken } from "../lib/domain/ids.ts";
 import { buildCriterionResults, computeOverallScore, parseScore, resolveTier } from "../lib/domain/scoring.ts";
 import { TIER_CURRICULUM_RECOMMENDATION } from "../lib/domain/config.ts";
 import { lessonMutationValidationError, lessonSessionTransitionError } from "../lib/domain/lesson-validation.ts";
@@ -13,6 +13,7 @@ import {
   type LessonSession,
   type LessonSessionStatus,
   type ReportDisplayType,
+  type ReportShare,
   type ReportVersion,
   type ReportType,
   type Review,
@@ -25,7 +26,7 @@ import {
 import { EduTrackRepository } from "../data/repository.ts";
 import type { EduTrackDatabase } from "../data/storage.ts";
 import { exactLessonSetReadiness, isReviewEligible, reviewLessonCounts as deriveReviewLessonCounts } from "../lib/domain/lesson-set-integrity.ts";
-import { isActiveParentShare } from "../lib/domain/parent-share.ts";
+import { defaultShareExpiresAt, isActiveParentShare } from "../lib/domain/parent-share.ts";
 
 /** Typed domain failure — UI surfaces message; no silent fallbacks anywhere. */
 export class DomainError extends Error {
@@ -126,6 +127,20 @@ export interface UpdateEnrolmentInput {
 }
 
 export type RecommendationDecision = "pending" | "accepted" | "declined";
+
+/**
+ * Lets a caller pin the exact `id`/`token` a share mutation produces. Used so
+ * the production remote-storage flush can hand the server the same id/token
+ * the client optimistically generated, so the server's authoritative replay
+ * (a fresh `EduTrackService` call, not a re-use of the client's instance)
+ * produces byte-identical output the client can trust once acknowledged —
+ * without it, the server would mint its own independent random token and the
+ * teacher would see a link that was never the one actually persisted.
+ */
+export interface CreateReportShareOptions {
+  id?: string;
+  token?: string;
+}
 
 /**
  * Application service: every mutation flows through here so invariants hold
@@ -804,6 +819,88 @@ export class EduTrackService {
       }));
     }
     return { shareId: share.id, reportVersionId: share.reportVersionId };
+  }
+
+  private guardianForShare(database: EduTrackDatabase, report: ReportVersion, guardianId: string): Guardian {
+    const guardian = database.guardians.find((item) => item.id === guardianId);
+    // studentId/reportVersionId are never taken from the caller directly here — `report` is
+    // looked up server-side from reportVersionId, and this checks the *actual* link table
+    // rather than trusting the client's claim that this guardian belongs to this student.
+    if (!guardian || !database.studentGuardians.some((link) => link.studentId === report.studentId && link.guardianId === guardianId)) {
+      throw new DomainError("Guardian is not associated with this report's student");
+    }
+    return guardian;
+  }
+
+  private requireShareableReport(database: EduTrackDatabase, reportVersionId: string): ReportVersion {
+    const report = database.reportVersions.find((item) => item.id === reportVersionId);
+    if (!report) throw new DomainError(`Unknown report version: ${reportVersionId}`);
+    if (report.status !== "current") throw new DomainError("Only the current report version can be shared");
+    return report;
+  }
+
+  /** Staff action: issue a fresh guardian share link for a published report. */
+  createReportShare(reportVersionId: string, guardianId: string, options: CreateReportShareOptions = {}): ReportShare | Promise<ReportShare | null> {
+    const database = this.repo.getSnapshot();
+    const report = this.requireShareableReport(database, reportVersionId);
+    const guardian = this.guardianForShare(database, report, guardianId);
+    const alreadyActive = database.reportShares.some((item) =>
+      item.reportVersionId === reportVersionId && item.guardianId === guardianId && isActiveParentShare(item),
+    );
+    if (alreadyActive) throw new DomainError("An active share already exists for this guardian — resend it instead of creating a new one");
+    const createdAt = nowIso();
+    const share: ReportShare = {
+      id: options.id ?? nextId("SHR"),
+      reportVersionId,
+      guardianId,
+      token: options.token ?? randomToken(),
+      createdAt,
+      expiresAt: defaultShareExpiresAt(createdAt),
+      status: "sent",
+      firstViewedAt: null,
+      lastViewedAt: null,
+    };
+    const result = this.repo.mutate((current) => ({
+      ...current,
+      reportShares: [...current.reportShares, share],
+      activityRecords: [activity("report_shared", report.studentId, "report_version", reportVersionId, this.actorStaffId ?? guardian.id, "Report shared with guardian", "blue"), ...current.activityRecords],
+    }));
+    return result instanceof Promise ? result.then((acknowledged) => acknowledged ? share : null) : share;
+  }
+
+  /**
+   * Staff action ("Resend link"): revokes an existing share and issues its
+   * replacement in the same mutation, so a caller never observes a state with
+   * neither an active link nor a revoked one — they either see the old share
+   * still active (mutation not yet applied) or the new one already live.
+   */
+  revokeAndReplaceReportShare(shareId: string, options: CreateReportShareOptions = {}): ReportShare | Promise<ReportShare | null> {
+    const database = this.repo.getSnapshot();
+    const existing = database.reportShares.find((item) => item.id === shareId);
+    if (!existing) throw new DomainError(`Unknown report share: ${shareId}`);
+    const report = this.requireShareableReport(database, existing.reportVersionId);
+    const guardian = this.guardianForShare(database, report, existing.guardianId);
+    const createdAt = nowIso();
+    const replacement: ReportShare = {
+      id: options.id ?? nextId("SHR"),
+      reportVersionId: existing.reportVersionId,
+      guardianId: existing.guardianId,
+      token: options.token ?? randomToken(),
+      createdAt,
+      expiresAt: defaultShareExpiresAt(createdAt),
+      status: "sent",
+      firstViewedAt: null,
+      lastViewedAt: null,
+    };
+    const result = this.repo.mutate((current) => ({
+      ...current,
+      reportShares: [
+        ...current.reportShares.map((item) => item.id === shareId && item.status !== "revoked" ? { ...item, status: "revoked" as const } : item),
+        replacement,
+      ],
+      activityRecords: [activity("report_shared", report.studentId, "report_version", existing.reportVersionId, this.actorStaffId ?? guardian.id, "Report share link resent", "blue"), ...current.activityRecords],
+    }));
+    return result instanceof Promise ? result.then((acknowledged) => acknowledged ? replacement : null) : replacement;
   }
 
   // ---------------------------------------------------------------------

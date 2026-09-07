@@ -282,6 +282,9 @@ export const tuition360ParentReportAccess = sqliteTable("tuition360_parent_repor
   guardianId: text("guardian_id").notNull(),
   reportVersionId: text("report_version_id").notNull(),
   status: text("status").notNull(),
+  // Overrides domainColumns()'s nullable default: every share created from
+  // this migration onward carries a mandatory 30-day expiry (see 0012).
+  expiresAt: text("expires_at").notNull(),
 }, (table) => ({
   tokenIndex: index("tuition360_parent_report_access_token_idx").on(table.tokenHash),
   studentForeignKey: foreignKey({ columns: [table.studentId], foreignColumns: [tuition360Students.id] }),

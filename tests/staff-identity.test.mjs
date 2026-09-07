@@ -21,7 +21,7 @@ const migrations = [
   "0007_t4_take_home_support.sql",
   "0008_t6_curriculum_reviews.sql",
   "0009_t7_next_curriculum.sql",
-  "0010_staff_identity_link.sql", "0011_student_guardian_field_limits.sql",
+  "0010_staff_identity_link.sql", "0011_student_guardian_field_limits.sql", "0012_report_share_expiry.sql",
 ];
 
 async function applyMigrations(database) {

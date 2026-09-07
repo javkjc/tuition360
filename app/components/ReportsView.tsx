@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
-import { useEduTrackDatabase } from "../hooks/edu-track";
+import type { Guardian, ReportShare, ReportVersion } from "../lib/domain/types";
+import { guardiansForStudent } from "../data/selectors";
+import { useEduTrackDatabase, useEduTrackService, useTuition360Permission } from "../hooks/edu-track";
 import { isActiveParentShare } from "../lib/domain/parent-share";
 import { ContextualNavigation, PageHeader } from "./AppShell";
 import { NotFoundView } from "./not-found-view";
@@ -81,7 +83,6 @@ export function ReportVersionDetailView({ reportVersionId }: { reportVersionId: 
   const share = report.status === "current" ? db.reportShares.find(
     (item) => item.reportVersionId === report.id && isActiveParentShare(item),
   ) : undefined;
-  const guardian = share ? db.guardians.find((item) => item.id === share.guardianId) : null;
 
   return (
     <div className="page-stack">
@@ -95,7 +96,7 @@ export function ReportVersionDetailView({ reportVersionId }: { reportVersionId: 
         title={`${report.displayType} · Student ${student.initial}`}
         description={`${report.id} · v${report.versionNumber}`}
         action={
-          share ? (
+          share?.token ? (
             <Link href={`/parent/report/${share.token}`} className="button button-secondary"><Icon glyph="↗" /> Parent preview</Link>
           ) : undefined
         }
@@ -124,22 +125,157 @@ export function ReportVersionDetailView({ reportVersionId }: { reportVersionId: 
           <div className="report-comment"><span className="overline">Teacher summary</span><p>{report.teacherSummary || "—"}</p></div>
         </Panel>
         <div id="share-record">
-          <Panel title="Share record" eyebrow="Parent access">
-            <div className="share-record">
-              <div className="share-record-row"><span>Guardian</span><strong>{guardian?.email ?? "—"}</strong></div>
-              <div className="share-record-row"><span>Sent</span><strong>{share ? share.createdAt.slice(0, 10) : "—"}</strong></div>
-              <div className="share-record-row"><span>First viewed</span><strong>{share?.firstViewedAt ? share.firstViewedAt.slice(0, 10) : "Not yet viewed"}</strong></div>
-              <div className="share-record-row"><span>Last viewed</span><strong>{share?.lastViewedAt ? share.lastViewedAt.slice(0, 10) : "—"}</strong></div>
-              <div className="share-record-row"><span>Share status</span><StatusPill tone={share ? (share.status === "viewed" ? "teal" : "amber") : "neutral"}>{share ? share.status : "not shared"}</StatusPill></div>
-            </div>
-            {share ? (
-              <div className="panel-footer-action">
-                <Link href={`/parent/report/${share.token}`} className="button button-secondary">Simulate parent access</Link>
-              </div>
-            ) : null}
-          </Panel>
+          <ShareRecordPanel report={report} />
         </div>
       </div>
     </div>
+  );
+}
+
+function shareLink(token: string): string {
+  return `${typeof window !== "undefined" ? window.location.origin : ""}/parent/report/${token}`;
+}
+
+function guardianLabel(guardians: readonly Guardian[], guardianId: string): string {
+  const guardian = guardians.find((item) => item.id === guardianId);
+  return guardian ? `${guardian.name} · ${guardian.relationship}` : guardianId;
+}
+
+function shareStatusTone(share: ReportShare): "teal" | "amber" | "neutral" {
+  return share.status === "revoked" || share.status === "expired" ? "neutral" : share.status === "viewed" ? "teal" : "amber";
+}
+
+function ShareRecordPanel({ report }: { report: ReportVersion }) {
+  const db = useEduTrackDatabase();
+  const service = useEduTrackService();
+  const canManageShares = useTuition360Permission("parent_reports.manage");
+  const [selectedGuardianId, setSelectedGuardianId] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [revealedUrl, setRevealedUrl] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  const guardians = guardiansForStudent(db, report.studentId);
+  const shares = [...db.reportShares]
+    .filter((item) => item.reportVersionId === report.id)
+    .sort((left, right) => right.createdAt.localeCompare(left.createdAt));
+  const shareable = report.status === "current";
+  const activeShare = shareable ? shares.find((item) => isActiveParentShare(item)) ?? null : null;
+
+  const createShare = async () => {
+    if (!selectedGuardianId || busy) return;
+    setBusy(true);
+    setError(null);
+    setRevealedUrl(null);
+    setCopied(false);
+    try {
+      const result = service.createReportShare(report.id, selectedGuardianId);
+      const share = result instanceof Promise ? await result : result;
+      if (!share) {
+        setError("Share was not acknowledged by production storage");
+        return;
+      }
+      setRevealedUrl(shareLink(share.token));
+      setSelectedGuardianId("");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not create the share");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const resendShare = async (shareId: string) => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    setRevealedUrl(null);
+    setCopied(false);
+    try {
+      const result = service.revokeAndReplaceReportShare(shareId);
+      const share = result instanceof Promise ? await result : result;
+      if (!share) {
+        setError("Resend was not acknowledged by production storage");
+        return;
+      }
+      setRevealedUrl(shareLink(share.token));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not resend the share");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const copyLink = async (url: string) => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+    } catch {
+      // Clipboard access can be unavailable (permissions, insecure context); the
+      // link remains selectable in the read-only field either way.
+    }
+  };
+
+  return (
+    <Panel title="Share record" eyebrow="Parent access">
+      {error ? <p className="form-error" role="alert">{error}</p> : null}
+      {revealedUrl ? (
+        <div className="share-link-reveal">
+          <span>Share link — copy it now, it will not be shown again</span>
+          <div className="share-link-row">
+            <input readOnly value={revealedUrl} onFocus={(event) => event.currentTarget.select()} aria-label="Guardian share link" />
+            <Button variant="secondary" size="compact" onClick={() => copyLink(revealedUrl)}>{copied ? "Copied" : "Copy link"}</Button>
+          </div>
+        </div>
+      ) : null}
+      {activeShare ? (
+        <div className="share-record">
+          <div className="share-record-row"><span>Guardian</span><strong>{guardianLabel(guardians, activeShare.guardianId)}</strong></div>
+          <div className="share-record-row"><span>Sent</span><strong>{activeShare.createdAt.slice(0, 10)}</strong></div>
+          <div className="share-record-row"><span>Expires</span><strong>{activeShare.expiresAt ? activeShare.expiresAt.slice(0, 10) : "—"}</strong></div>
+          <div className="share-record-row"><span>First viewed</span><strong>{activeShare.firstViewedAt ? activeShare.firstViewedAt.slice(0, 10) : "Not yet viewed"}</strong></div>
+          <div className="share-record-row"><span>Last viewed</span><strong>{activeShare.lastViewedAt ? activeShare.lastViewedAt.slice(0, 10) : "—"}</strong></div>
+          <div className="share-record-row"><span>Share status</span><StatusPill tone={shareStatusTone(activeShare)}>{activeShare.status}</StatusPill></div>
+        </div>
+      ) : (
+        <p className="table-secondary">{!shareable ? "Superseded report versions cannot be shared." : "No active share for this report."}</p>
+      )}
+      {shareable && canManageShares ? (
+        <div className="panel-footer-action next-curriculum-action">
+          {activeShare ? (
+            <Button variant="secondary" onClick={() => resendShare(activeShare.id)} disabled={busy}>Resend link <Icon glyph="↻" /></Button>
+          ) : guardians.length === 0 ? (
+            <span className="helper-text">Add a guardian to this student before sharing.</span>
+          ) : (
+            <>
+              <label className="field">
+                <span>Guardian</span>
+                <select value={selectedGuardianId} onChange={(event) => setSelectedGuardianId(event.target.value)} disabled={busy}>
+                  <option value="">Select a guardian</option>
+                  {guardians.map((guardian) => <option key={guardian.id} value={guardian.id}>{guardian.name} · {guardian.relationship}</option>)}
+                </select>
+              </label>
+              <Button variant="primary" onClick={createShare} disabled={!selectedGuardianId || busy}>Create share <Icon glyph="→" /></Button>
+            </>
+          )}
+        </div>
+      ) : null}
+      {activeShare?.token ? (
+        <div className="panel-footer-action">
+          <Link href={`/parent/report/${activeShare.token}`} className="button button-secondary">Simulate parent access</Link>
+        </div>
+      ) : null}
+      {shares.length > 0 ? (
+        <div className="share-record">
+          <span className="overline">Share history</span>
+          {shares.map((share) => (
+            <div className="share-record-row" key={share.id}>
+              <span>{guardianLabel(guardians, share.guardianId)}</span>
+              <StatusPill tone={shareStatusTone(share)}>{share.status}</StatusPill>
+              <small>{`${share.createdAt.slice(0, 10)}${share.expiresAt ? ` · expires ${share.expiresAt.slice(0, 10)}` : ""}`}</small>
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </Panel>
   );
 }

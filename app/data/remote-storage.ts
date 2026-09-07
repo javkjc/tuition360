@@ -371,7 +371,32 @@ export class RemoteStorageAdapter implements StorageAdapter {
     if (resource === "lessons") return this.flushLessons(before, database);
     if (resource === "assignments") return this.flushAssignments(before, database, expectedRevision);
     if (resource === "reviews") return this.flushReviews(before, database);
+    if (resource === "reports") return this.flushReportShares(before, database, expectedRevision);
     throw new Error(`Production mutation for ${resource} requires a typed command`);
+  }
+
+  private async flushReportShares(before: EduTrackDatabase, after: EduTrackDatabase, expectedRevision: number): Promise<FlushResult> {
+    const previousShares = new Map(before.reportShares.map((share) => [share.id, share]));
+    const newShare = after.reportShares.find((share) => !previousShares.has(share.id));
+    if (!newShare) throw new Error("Reports resource changed without a supported domain mutation");
+    // A create-only mutation adds one share. A "resend" (revoke-and-replace) adds one share
+    // *and* flips an existing share for the same guardian/report to revoked in the same
+    // transform — that combination is what distinguishes the two client-side calls.
+    const revokedSibling = after.reportShares.find((share) => {
+      const previous = previousShares.get(share.id);
+      return previous !== undefined
+        && previous.status !== "revoked"
+        && share.status === "revoked"
+        && share.reportVersionId === newShare.reportVersionId
+        && share.guardianId === newShare.guardianId;
+    });
+    const path = revokedSibling
+      ? `/api/reports/${newShare.reportVersionId}/shares/${revokedSibling.id}/resend`
+      : `/api/reports/${newShare.reportVersionId}/share`;
+    const body = revokedSibling
+      ? { nextShareId: newShare.id, token: newShare.token }
+      : { guardianId: newShare.guardianId, shareId: newShare.id, token: newShare.token };
+    return { primary: await this.flushCommand(path, "POST", body, "reports", expectedRevision) };
   }
 
   private async flushReviews(before: EduTrackDatabase, after: EduTrackDatabase): Promise<FlushResult> {

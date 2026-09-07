@@ -775,6 +775,10 @@ ul, ol { margin: 0; padding: 0; }
 .share-record-row { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border-subtle); }
 .share-record-row span { color: var(--text-secondary); font-size: 12px; }
 .share-record-row strong { text-align: right; font-size: 12px; }
+.share-link-reveal { display: grid; gap: 8px; margin: 0 16px 16px; padding: 12px; border: 1px solid var(--border-default); border-radius: var(--radius-sm); background: var(--surface-panel); }
+.share-link-reveal > span { color: var(--text-secondary); font-size: 12px; }
+.share-link-row { display: flex; gap: 8px; }
+.share-link-row input { flex: 1; min-width: 0; border: 1px solid var(--border-default); border-radius: 4px; background: var(--surface-page); color: var(--text-primary); padding: 9px 10px; font-size: 12px; }
 
 .parent-shell { min-height: 100vh; background: var(--surface-page); color: var(--text-primary); }
 .parent-header { min-height: 68px; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 0 max(24px, calc((100vw - 1120px) / 2)); background: var(--surface-panel); border-bottom: 1px solid var(--border-default); }
