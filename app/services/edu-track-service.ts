@@ -1329,7 +1329,17 @@ export class EduTrackService {
         updatedAt: enrolmentNeedsUpdate ? nextTimestamp(nextEnrolment.updatedAt) : nextEnrolment.updatedAt,
       };
       const enrolmentChanged = JSON.stringify(updatedEnrolment) !== JSON.stringify(nextEnrolment);
-      if (!sessionsChanged && !enrolmentChanged) return database;
+      // Belt-and-suspenders: createEnrolment/createNextEnrolment already scaffold
+      // reviews at creation time, but an enrolment can also reach here having
+      // been created directly elsewhere (e.g. completeScreening's recommendation
+      // enrolment, which is created at "recommended" and never passes through
+      // createEnrolment). startEnrolment is the one choke point every enrolment
+      // passes through before lesson delivery begins, so it's the last safe place
+      // to guarantee reviews exist — idempotent, so it never duplicates for the
+      // paths that already have them.
+      const missingReviews = !database.reviews.some((review) => review.enrolmentId === enrolmentId);
+      const scaffoldedReviews = missingReviews ? scaffoldReviewsForEnrolment(updatedEnrolment, version, updatedEnrolment.updatedAt) : [];
+      if (!sessionsChanged && !enrolmentChanged && !missingReviews) return database;
 
       return {
         ...database,
@@ -1340,6 +1350,7 @@ export class EduTrackService {
           ...database.lessonSessions.filter((session) => session.enrolmentId !== enrolmentId),
           ...repairedSessions,
         ],
+        reviews: missingReviews ? [...database.reviews, ...scaffoldedReviews] : database.reviews,
         activityRecords: [
           {
             id: nextId("ACT"),

@@ -668,15 +668,21 @@ export class RemoteStorageAdapter implements StorageAdapter {
     if (isLessonStart(before, after)) {
       const enrolment = after.enrolments.find((item) => item.status === "in_progress" && ["parent_accepted", "enrolled"].includes(before.enrolments.find((previous) => previous.id === item.id)?.status ?? ""));
       if (!enrolment) throw new Error("Lesson start has no transitioned enrolment");
+      // startEnrolment() can also backfill review scaffolding (see
+      // scaffoldReviewsForEnrolment in edu-track-service.ts) for an enrolment
+      // that reached delivery without any -- almost always a no-op patch, but
+      // "reviews" must still come back as its own resource with real,
+      // server-assigned ids rather than being inferred from this client's own
+      // (differently-id'd) optimistic local computation.
       const responses = await this.flushCommandMulti(
         "/api/lessons/start",
         "POST",
         { enrolmentId: enrolment.id, expectedRevisions },
-        ["lessons", "enrolments"],
+        ["lessons", "enrolments", "reviews"],
       );
       const primary = responses[0];
       if (!primary) throw new Error("Lesson start returned no primary response");
-      return { primary, sideEffects: responses.slice(1), handledResources: ["lessons", "enrolments"] };
+      return { primary, sideEffects: responses.slice(1), handledResources: ["lessons", "enrolments", "reviews"] };
     }
     const previousSessions = new Map(before.lessonSessions.map((session) => [session.id, session]));
     const changedSession = after.lessonSessions.find((session) => JSON.stringify(previousSessions.get(session.id)) !== JSON.stringify(session));

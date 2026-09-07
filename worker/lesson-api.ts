@@ -13,7 +13,7 @@ import { authorizeTuition360Request, type Tuition360AuthEnvironment, type Tuitio
 import { applicationAuditStatement } from "./t1-api";
 import { D1EduTrackRepository, payloadIntegrityLogFields } from "./repositories/d1-edutrack-repository";
 import { InvalidDomainTransitionError } from "./domain-validation";
-import type { ActivityRecord, Enrolment, LessonSession } from "../app/lib/domain/types";
+import type { ActivityRecord, Enrolment, LessonSession, Review } from "../app/lib/domain/types";
 import { lessonMutationValidationError } from "../app/lib/domain/lesson-validation";
 
 type JsonRecord = Record<string, unknown>;
@@ -123,6 +123,13 @@ function enrolmentPatchResponse(
   return { resource: "enrolments", revision, patch: { enrolments, activityRecords: [] } };
 }
 
+function reviewsPatchResponse(
+  revision: number,
+  reviews: readonly Review[],
+): Readonly<Record<string, unknown>> {
+  return { resource: "reviews", revision, patch: { reviews, assessmentSessions: [], activityRecords: [] } };
+}
+
 async function currentRevisions(database: D1EduTrackRepository): Promise<ReadonlyMap<Tuition360Resource, number>> {
   const resources: readonly Tuition360Resource[] = ["lessons", "enrolments"];
   const entries = await Promise.all(resources.map(async (resource) => [resource, (await database.readResource(resource)).revision] as const));
@@ -148,12 +155,20 @@ async function startLesson(
     const changedEnrolment = beforeEnrolment && JSON.stringify(beforeEnrolment) !== JSON.stringify(enrolment) ? enrolment : null;
     const changedSessions = changedEntities(before.lessonSessions, after.lessonSessions);
     const changedActivities = changedEntities(before.activityRecords, after.activityRecords);
-    if (!changedEnrolment && changedSessions.length === 0 && changedActivities.length === 0) {
+    // Almost always empty: startEnrolment() only produces new reviews the first
+    // time an enrolment reaches delivery without any (see scaffoldReviewsForEnrolment
+    // in edu-track-service.ts) -- a backstop for enrolments created outside
+    // createEnrolment/createNextEnrolment, e.g. via completeScreening's
+    // recommendation path.
+    const newReviews = changedEntities(before.reviews, after.reviews);
+    if (!changedEnrolment && changedSessions.length === 0 && changedActivities.length === 0 && newReviews.length === 0) {
       const current = await currentRevisions(repository);
+      const reviewsRevision = (await repository.readResource("reviews")).revision;
       return Response.json({
         responses: [
           lessonPatchResponse(current.get("lessons") ?? 0, [], []),
           enrolmentPatchResponse(current.get("enrolments") ?? 0, []),
+          reviewsPatchResponse(reviewsRevision, []),
         ],
       });
     }
@@ -171,15 +186,18 @@ async function startLesson(
     const next = await repository.persistLessonMutation({
       enrolment: changedEnrolment,
       lessonSessions: changedSessions,
+      reviews: newReviews,
       activityRecords: changedActivities,
       expectedLessonRevision: revisions.get("lessons") ?? 0,
       expectedEnrolmentRevision: revisions.get("enrolments") ?? 0,
     }, [applicationAuditStatement(environment, authorization, audit)]);
     if (next === null) return conflict(await currentRevisions(repository));
+    const reviewsRevision = next.get("reviews") ?? (await repository.readResource("reviews")).revision;
     return Response.json({
       responses: [
         lessonPatchResponse(next.get("lessons") ?? 0, changedSessions, changedActivities),
         enrolmentPatchResponse(next.get("enrolments") ?? 0, changedEnrolment ? [changedEnrolment] : []),
+        reviewsPatchResponse(reviewsRevision, newReviews),
       ],
     });
   } catch (error: unknown) {
@@ -239,6 +257,7 @@ async function completeLesson(
     const next = await repository.persistLessonMutation({
       enrolment: changedEnrolment,
       lessonSessions: changedSessions,
+      reviews: [],
       activityRecords: changedActivities,
       expectedLessonRevision: revisions.get("lessons") ?? 0,
       expectedEnrolmentRevision: revisions.get("enrolments") ?? 0,
@@ -301,6 +320,7 @@ async function saveLessonProgress(
     const next = await repository.persistLessonMutation({
       enrolment: null,
       lessonSessions: changedSessions,
+      reviews: [],
       activityRecords: changedActivities,
       expectedLessonRevision: revisions.get("lessons") ?? 0,
       expectedEnrolmentRevision: revisions.get("enrolments") ?? 0,

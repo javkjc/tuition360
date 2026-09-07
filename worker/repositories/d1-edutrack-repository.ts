@@ -91,6 +91,14 @@ type StudentGuardianRow = Readonly<{
 export type Tuition360LessonMutation = Readonly<{
   readonly enrolment: Enrolment | null;
   readonly lessonSessions: readonly LessonSession[];
+  /**
+   * Review scaffolding startEnrolment() backfills when an enrolment reaches
+   * delivery without any (e.g. one created via completeScreening's
+   * recommendation path rather than createEnrolment/createNextEnrolment).
+   * Almost always empty — only non-empty the first time a given enrolment
+   * starts delivery with no reviews yet.
+   */
+  readonly reviews: readonly Review[];
   readonly activityRecords: readonly ActivityRecord[];
   readonly expectedLessonRevision: number;
   readonly expectedEnrolmentRevision: number;
@@ -760,7 +768,7 @@ export class D1EduTrackRepository {
       .first<StoredRow>();
     if (!enrolmentRow) return emptyDatabase();
     const enrolment = parseEnrolment(enrolmentRow);
-    const [versionRow, templateRows, lessonRows, activityRows] = await Promise.all([
+    const [versionRow, templateRows, lessonRows, reviewRows, activityRows] = await Promise.all([
       this.database
         .prepare("SELECT id, payload FROM tuition360_curriculum_versions WHERE id = ? LIMIT 1")
         .bind(enrolment.curriculumVersionId)
@@ -773,6 +781,13 @@ export class D1EduTrackRepository {
         .prepare("SELECT id, payload FROM tuition360_lesson_sessions WHERE enrolment_id = ? ORDER BY json_extract(payload, '$.lessonOrder'), id")
         .bind(enrolmentId)
         .all<StoredRow>(),
+      // startEnrolment() checks for existing reviews to decide whether it needs
+      // to scaffold them — without this, the snapshot would always look
+      // review-less and it would re-scaffold duplicates on every call.
+      this.database
+        .prepare("SELECT id, payload FROM tuition360_reviews WHERE enrolment_id = ?")
+        .bind(enrolmentId)
+        .all<StoredRow>(),
       this.database
         .prepare(`SELECT id, payload FROM tuition360_activity_records
           WHERE entity_id = ? OR entity_id IN (
@@ -781,14 +796,16 @@ export class D1EduTrackRepository {
         .bind(enrolmentId, enrolmentId)
         .all<StoredRow>(),
     ]);
-    return {
+    const candidate = {
       ...emptyDatabase(),
       enrolments: [enrolment],
       curriculumVersions: versionRow ? [parseCurriculumVersion(versionRow)] : [],
       lessonTemplates: templateRows.results.map(parseLessonTemplate),
       lessonSessions: lessonRows.results.map(parseLessonSession),
+      reviews: parseRows(reviewRows.results, "reviews"),
       activityRecords: activityRows.results.map(parseActivityRecord),
     };
+    return isEduTrackDatabase(candidate) ? candidate : emptyDatabase();
   }
 
   async loadTakeHomeCommandSnapshot(lessonSessionId: string): Promise<EduTrackDatabase> {
@@ -1204,7 +1221,7 @@ export class D1EduTrackRepository {
       this.readRevision("enrolments"),
     ]);
     if (lessonRevision !== mutation.expectedLessonRevision || enrolmentRevision !== mutation.expectedEnrolmentRevision) return null;
-    if (mutation.enrolment === null && mutation.lessonSessions.length === 0 && mutation.activityRecords.length === 0) {
+    if (mutation.enrolment === null && mutation.lessonSessions.length === 0 && mutation.activityRecords.length === 0 && mutation.reviews.length === 0) {
       return new Map([["lessons", lessonRevision], ["enrolments", enrolmentRevision]]);
     }
 
@@ -1277,6 +1294,11 @@ export class D1EduTrackRepository {
       }
       if (!current || JSON.stringify(current) !== JSON.stringify(lesson)) changedLessons.set(lesson.id, lesson);
     }
+    for (const review of mutation.reviews) {
+      if (review.enrolmentId !== enrolmentId || review.studentId !== currentEnrolment.studentId) {
+        throw new InvalidDomainTransitionError("review_reference");
+      }
+    }
 
     const activityIds = [...new Set(mutation.activityRecords.map((record) => record.id))];
     const currentActivityRows = activityIds.length === 0
@@ -1296,24 +1318,33 @@ export class D1EduTrackRepository {
       }
       return !current;
     });
-    if (mutation.enrolment === null && changedLessons.size === 0 && newActivities.length === 0) {
+    if (mutation.enrolment === null && changedLessons.size === 0 && newActivities.length === 0 && mutation.reviews.length === 0) {
       return new Map([["lessons", lessonRevision], ["enrolments", enrolmentRevision]]);
     }
 
     const now = new Date().toISOString();
+    // Brand-new review rows tied to an enrolment only just reaching delivery
+    // for the first time — nothing else can be racing to write them, so this
+    // reads its own fresh revision rather than requiring the caller to track
+    // and supply a "reviews" expected revision for what is almost always a
+    // pure lesson-start operation.
+    const reviewRevisionBefore = mutation.reviews.length > 0 ? await this.readRevision("reviews") : 0;
     const statements: D1Statement[] = [
       ...this.revisionStatements("lessons", mutation.expectedLessonRevision, lessonRevision + 1, now),
       ...(mutation.enrolment ? [insertEntityStatement(this.database, "enrolments", mutation.enrolment, now, null)] : []),
       ...[...changedLessons.values()].map((lesson) => insertEntityStatement(this.database, "lessonSessions", lesson, now, null)),
+      ...mutation.reviews.map((review) => insertReviewStatement(this.database, review, now)),
       ...newActivities.map((activity) => insertEntityStatement(this.database, "activityRecords", activity, now, null)),
       ...auditStatements,
     ];
+    if (mutation.reviews.length > 0) statements.push(...this.revisionStatements("reviews", reviewRevisionBefore, reviewRevisionBefore + 1, now));
     if (mutation.enrolment) statements.unshift(...this.revisionStatements("enrolments", mutation.expectedEnrolmentRevision, enrolmentRevision + 1, now));
     const results = await this.database.batch(statements);
     if (results.some((result) => !result.success)) throw new Error("Tuition360 Lesson persistence failed");
     return new Map([
       ["lessons", lessonRevision + 1],
       ["enrolments", mutation.enrolment ? enrolmentRevision + 1 : enrolmentRevision],
+      ...(mutation.reviews.length > 0 ? [["reviews", reviewRevisionBefore + 1] as const] : []),
     ]);
   }
 

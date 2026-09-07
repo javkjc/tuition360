@@ -20,6 +20,7 @@ import { extractTuition360Resource } from "../app/data/api-contract.ts";
 import { D1EduTrackRepository } from "../worker/repositories/d1-edutrack-repository.ts";
 import { FULL_ACCESS_SCOPE } from "../worker/integration/access-control/access-scope.ts";
 import { handleT1Request } from "../worker/t1-api.ts";
+import { handleLessonRequest } from "../worker/lesson-api.ts";
 
 function serviceFixture() {
   const seed = buildSeedDatabase();
@@ -139,6 +140,113 @@ test("organic enrolment creation scaffolds review rows, and the full journey thr
   const nextReviews = repository.getSnapshot().reviews.filter((review) => review.enrolmentId === next.id);
   assert.equal(nextReviews.length, 2);
   assert.ok(nextReviews.every((review) => review.status === "due"));
+});
+
+// ---------------------------------------------------------------------------
+// In-memory / demo path: the screening -> recommendation -> parent-accept ->
+// start-enrolment journey -- a THIRD way an Enrolment row gets created,
+// entirely bypassing createEnrolment/createNextEnrolment. completeScreening()
+// creates the recommendation enrolment directly (status "recommended"); it
+// never gets review scaffolding at creation, so startEnrolment() must
+// backfill it idempotently once delivery actually begins.
+// ---------------------------------------------------------------------------
+
+test("screening -> recommendation -> parent-accept -> start-enrolment backfills reviews with no seeded review fixtures", async () => {
+  const { repository, service } = serviceFixture();
+
+  const student = service.createStudent({
+    name: "Screening Flow Student",
+    dateOfBirth: "2017-06-01",
+    schoolLevel: "Primary 2",
+    assignedTeacherId: "STF-tan",
+    notes: "",
+  });
+
+  const screeningId = service.startScreening(student.id, "STF-tan");
+  // Score high enough to land in tier_a -> CUR-acp-c (CV-acp-c-v1: published, 16 lessons, midReviewLessonNumber 8).
+  service.completeScreening(screeningId, ["90", "90", "90", "90"], "Strong baseline across every category.");
+
+  const recommended = repository.getSnapshot().enrolments.find((item) => item.studentId === student.id && item.sourceScreeningId === screeningId);
+  assert.ok(recommended, "completeScreening must create the recommendation enrolment");
+  assert.equal(recommended.status, "recommended");
+  assert.equal(recommended.curriculumVersionId, "CV-acp-c-v1");
+
+  // This is the gap itself, made explicit: completeScreening creates the
+  // enrolment directly, bypassing createEnrolment entirely, so nothing has
+  // scaffolded reviews for it yet.
+  assert.equal(
+    repository.getSnapshot().reviews.filter((review) => review.enrolmentId === recommended.id).length,
+    0,
+    "the recommendation enrolment must not have reviews yet -- it hasn't started delivery",
+  );
+
+  service.recordRecommendationDecision(screeningId, "accepted");
+  const accepted = repository.getSnapshot().enrolments.find((item) => item.id === recommended.id);
+  assert.equal(accepted.status, "parent_accepted");
+  assert.equal(
+    repository.getSnapshot().reviews.filter((review) => review.enrolmentId === recommended.id).length,
+    0,
+    "accepting the recommendation still must not scaffold reviews -- delivery hasn't started",
+  );
+
+  // --- startEnrolment is the code path under test: it must backfill review rows. ---
+  service.startEnrolment(recommended.id);
+  const scaffolded = repository.getSnapshot().reviews.filter((review) => review.enrolmentId === recommended.id);
+  assert.equal(scaffolded.length, 2, "starting delivery must backfill exactly a mid and a final review");
+  const midReview = scaffolded.find((review) => review.kind === "mid_review");
+  const finalReview = scaffolded.find((review) => review.kind === "final_review");
+  assert.equal(midReview.dueAfterLessonOrder, 8, "mid review due-after must match CV-acp-c-v1's midReviewLessonNumber");
+  assert.equal(finalReview.dueAfterLessonOrder, 16, "final review due-after must match CV-acp-c-v1's lesson count");
+  assert.equal(midReview.status, "due");
+  assert.equal(finalReview.status, "due");
+
+  // Calling startEnrolment again (idempotent re-entry, e.g. a page refresh
+  // mid-delivery) must not duplicate the scaffolding.
+  service.startEnrolment(recommended.id);
+  assert.equal(
+    repository.getSnapshot().reviews.filter((review) => review.enrolmentId === recommended.id).length,
+    2,
+    "calling startEnrolment again must not create duplicate reviews",
+  );
+
+  // --- Deliver all 16 lessons, driving both reviews through their real lifecycle. ---
+  const lessons = () => repository.getSnapshot().lessonSessions
+    .filter((lesson) => lesson.enrolmentId === recommended.id)
+    .sort((left, right) => left.lessonOrder - right.lessonOrder);
+  assert.equal(lessons().length, 16);
+
+  for (let order = 1; order <= 8; order += 1) {
+    const lesson = lessons().find((item) => item.lessonOrder === order);
+    service.completeLesson(lesson.id, { activitiesConducted: ["Delivered"], teacherObservations: `Lesson ${order} complete.` });
+  }
+
+  const midSessionId = service.startReview(midReview.id, 1);
+  assert.ok(midSessionId);
+  const midInProgress = repository.getSnapshot().reviews.find((review) => review.id === midReview.id);
+  assert.equal(midInProgress.status, "in_progress");
+  service.completeReview(midReview.id, ["82", "82", "82", "82"], "Halfway checkpoint looks strong.", {
+    outcome: "progressing",
+    recommendation: null,
+    expectedRevision: midInProgress.revision,
+  });
+  assert.equal(repository.getSnapshot().reviews.find((review) => review.id === midReview.id).status, "completed");
+
+  for (let order = 9; order <= 16; order += 1) {
+    const lesson = lessons().find((item) => item.lessonOrder === order);
+    service.completeLesson(lesson.id, { activitiesConducted: ["Delivered"], teacherObservations: `Lesson ${order} complete.` });
+  }
+
+  const finalSessionId = service.startReview(finalReview.id, 1);
+  assert.ok(finalSessionId);
+  const finalInProgress = repository.getSnapshot().reviews.find((review) => review.id === finalReview.id);
+  service.completeReview(finalReview.id, ["88", "88", "88", "88"], "Ready to graduate this curriculum.", {
+    outcome: "completed",
+    recommendation: "Consider the next tier.",
+    expectedRevision: finalInProgress.revision,
+  });
+  assert.equal(repository.getSnapshot().reviews.find((review) => review.id === finalReview.id).status, "completed");
+  const finalEnrolment = repository.getSnapshot().enrolments.find((item) => item.id === recommended.id);
+  assert.equal(finalEnrolment.status, "completed", "completing the final review must complete the enrolment");
 });
 
 // ---------------------------------------------------------------------------
@@ -319,6 +427,152 @@ test("D1 path: a failure anywhere in the batch rolls back the enrolment AND its 
     );
     assert.equal(
       fixture.database.prepare("SELECT count(*) AS count FROM tuition360_reviews").get().count,
+      beforeReviewCount,
+      `failAfter=${failAfter}: no orphaned review row must be left behind either`,
+    );
+  }
+});
+
+// ---------------------------------------------------------------------------
+// D1 / production path for startEnrolment's backfill: the screening ->
+// recommendation -> parent-accept portion goes through the real domain
+// service against a real D1-loaded snapshot (worker/t2-api.ts's screening
+// routes don't accept the test-injectable authorizationOptions the other
+// worker routes do, so there's no way to drive them through the full JWT/
+// HTTP layer here) -- but startEnrolment itself, which is what this fix
+// actually changed, goes through the real handleLessonRequest HTTP route.
+// ---------------------------------------------------------------------------
+
+async function seedRecommendedEnrolment(application) {
+  const setup = new D1EduTrackRepository(application.applicationD1, FULL_ACCESS_SCOPE);
+  const before = await setup.load();
+  // Mirrors real request boundaries: a screening session is created and
+  // persisted (POST /api/screenings) before it's ever completed (POST
+  // .../complete) -- completing it in the same D1 write as creating it
+  // trips the enrolment's compound (source_screening_id, student_id) FK,
+  // since assessment_sessions persists after enrolments in PERSISTENCE_ORDER
+  // and production never needs it to, because the screening already exists
+  // in D1 by the time completion happens.
+  const stageOne = new EduTrackRepository(new MemoryStorageAdapter(before));
+  const stageOneService = new EduTrackService(stageOne, "STF-tan");
+  const student = stageOneService.createStudent({
+    name: "HTTP Screening Flow Student",
+    dateOfBirth: "2017-08-01",
+    schoolLevel: "Primary 2",
+    assignedTeacherId: "STF-tan",
+    notes: "",
+  });
+  const screeningId = stageOneService.startScreening(student.id, "STF-tan");
+  const afterStart = stageOne.getSnapshot();
+  const studentsRevisionBefore = (await setup.readResource("students")).revision;
+  const screeningsRevisionBefore = (await setup.readResource("screenings")).revision;
+  const startRevisions = await setup.replaceResources([
+    { envelope: extractTuition360Resource(afterStart, "students"), expectedRevision: studentsRevisionBefore },
+    { envelope: extractTuition360Resource(afterStart, "screenings"), expectedRevision: screeningsRevisionBefore },
+  ]);
+  assert.ok(startRevisions, "seeding the student and started screening must succeed");
+
+  const stageTwoBefore = await setup.load();
+  const stageTwo = new EduTrackRepository(new MemoryStorageAdapter(stageTwoBefore));
+  const stageTwoService = new EduTrackService(stageTwo, "STF-tan");
+  stageTwoService.completeScreening(screeningId, ["90", "90", "90", "90"], "Strong baseline across every category.");
+  const afterScreening = stageTwo.getSnapshot();
+  const recommended = afterScreening.enrolments.find((item) => item.studentId === student.id && item.sourceScreeningId === screeningId);
+  assert.ok(recommended, "completeScreening must create the recommendation enrolment");
+  stageTwoService.recordRecommendationDecision(screeningId, "accepted");
+  const after = stageTwo.getSnapshot();
+  assert.equal(after.reviews.filter((review) => review.enrolmentId === recommended.id).length, 0, "no reviews yet -- delivery hasn't started");
+
+  const resources = ["students", "screenings", "enrolments", "reports"];
+  const currentRevisions = await Promise.all(resources.map(async (resource) => (await setup.readResource(resource)).revision));
+  const revisions = await setup.replaceResources(
+    resources.map((resource, index) => ({ envelope: extractTuition360Resource(after, resource), expectedRevision: currentRevisions[index] })),
+  );
+  assert.ok(revisions, "seeding the recommended, accepted enrolment must succeed");
+
+  const [lessonsRevision, enrolmentsRevision] = await Promise.all([
+    setup.readResource("lessons").then((resource) => resource.revision),
+    setup.readResource("enrolments").then((resource) => resource.revision),
+  ]);
+  return { enrolmentId: recommended.id, lessonsRevision, enrolmentsRevision };
+}
+
+test("D1 path: starting an enrolment with no reviews through the real worker route backfills them", async () => {
+  const application = await applicationDatabase();
+  const { enrolmentId, lessonsRevision, enrolmentsRevision } = await seedRecommendedEnrolment(application);
+  assert.equal(
+    application.database.prepare("SELECT count(*) AS count FROM tuition360_reviews WHERE enrolment_id = ?").get(enrolmentId).count,
+    0,
+  );
+
+  const { privateKey, publicKey } = await generateKeyPair("RS256");
+  const options = { keySet: async () => publicKey };
+  const environment = { ...baseEnvironment, DB: compositeDatabase(application, ["lessons.manage", "enrolments.manage"]) };
+  const body = { enrolmentId, expectedRevisions: { lessons: lessonsRevision, enrolments: enrolmentsRevision } };
+  const started = await handleLessonRequest(await postJson(privateKey, "/api/lessons/start", body), environment, ["start"], options);
+  assert.equal(started?.status, 200);
+  const startedJson = await started.json();
+  const reviewsResponse = startedJson.responses.find((item) => item.resource === "reviews");
+  assert.ok(reviewsResponse, "the response must include a reviews resource entry");
+  assert.equal(reviewsResponse.patch.reviews.length, 2, "the response must carry the two newly backfilled reviews");
+
+  const reviewRows = application.database.prepare(
+    "SELECT kind, status, json_extract(payload, '$.dueAfterLessonOrder') AS dueAfterLessonOrder FROM tuition360_reviews WHERE enrolment_id = ? ORDER BY kind",
+  ).all(enrolmentId);
+  assert.equal(reviewRows.length, 2, "both review rows must actually be persisted to D1");
+  assert.equal(reviewRows.find((row) => row.kind === "mid_review").dueAfterLessonOrder, 8);
+  assert.equal(reviewRows.find((row) => row.kind === "final_review").dueAfterLessonOrder, 16);
+
+  const reviewsRevisionRow = application.database.prepare(
+    "SELECT revision FROM tuition360_resource_revisions WHERE resource_key = ?",
+  ).get("tuition360:reviews");
+  assert.ok(reviewsRevisionRow, "the reviews resource revision counter must exist after the backfill");
+});
+
+test("D1 path: a failure anywhere in the start-enrolment batch rolls back lessons, enrolment, AND the review backfill together", async () => {
+  const probeStats = {};
+  const probeApplication = await applicationDatabase(null, probeStats);
+  const probeSeed = await seedRecommendedEnrolment(probeApplication);
+  {
+    const { privateKey, publicKey } = await generateKeyPair("RS256");
+    const options = { keySet: async () => publicKey };
+    const environment = { ...baseEnvironment, DB: compositeDatabase(probeApplication, ["lessons.manage", "enrolments.manage"]) };
+    const body = { enrolmentId: probeSeed.enrolmentId, expectedRevisions: { lessons: probeSeed.lessonsRevision, enrolments: probeSeed.enrolmentsRevision } };
+    const started = await handleLessonRequest(await postJson(privateKey, "/api/lessons/start", body), environment, ["start"], options);
+    assert.equal(started?.status, 200);
+  }
+  assert.ok(probeStats.lastBatchLength > 0);
+
+  for (let failAfter = 1; failAfter <= probeStats.lastBatchLength; failAfter += 1) {
+    const fixture = await applicationDatabase(null);
+    const seeded = await seedRecommendedEnrolment(fixture);
+    // Re-open the same underlying database with a failure-injecting D1 wrapper
+    // for the operation under test, mirroring seedRecommendedEnrolment's own
+    // non-failing setup/operation split.
+    fixture.applicationD1 = d1(fixture.database, failAfter);
+
+    const { privateKey, publicKey } = await generateKeyPair("RS256");
+    const options = { keySet: async () => publicKey };
+    const environment = { ...baseEnvironment, DB: compositeDatabase(fixture, ["lessons.manage", "enrolments.manage"]) };
+    const beforeLessonCount = fixture.database.prepare("SELECT count(*) AS count FROM tuition360_lesson_sessions WHERE enrolment_id = ?").get(seeded.enrolmentId).count;
+    const beforeReviewCount = fixture.database.prepare("SELECT count(*) AS count FROM tuition360_reviews WHERE enrolment_id = ?").get(seeded.enrolmentId).count;
+    assert.equal(beforeLessonCount, 0);
+    assert.equal(beforeReviewCount, 0);
+    const body = { enrolmentId: seeded.enrolmentId, expectedRevisions: { lessons: seeded.lessonsRevision, enrolments: seeded.enrolmentsRevision } };
+    const response = await handleLessonRequest(await postJson(privateKey, "/api/lessons/start", body), environment, ["start"], options);
+    assert.equal(response?.status, 500, `failAfter=${failAfter} must surface as a failure, not a silent partial write`);
+    assert.equal(
+      fixture.database.prepare("SELECT count(*) AS count FROM tuition360_lesson_sessions WHERE enrolment_id = ?").get(seeded.enrolmentId).count,
+      beforeLessonCount,
+      `failAfter=${failAfter}: no lesson session must be left behind`,
+    );
+    assert.equal(
+      fixture.database.prepare("SELECT status FROM tuition360_enrolments WHERE id = ?").get(seeded.enrolmentId).status,
+      "parent_accepted",
+      `failAfter=${failAfter}: the enrolment must not be left half-started`,
+    );
+    assert.equal(
+      fixture.database.prepare("SELECT count(*) AS count FROM tuition360_reviews WHERE enrolment_id = ?").get(seeded.enrolmentId).count,
       beforeReviewCount,
       `failAfter=${failAfter}: no orphaned review row must be left behind either`,
     );

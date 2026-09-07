@@ -274,6 +274,7 @@ test("targeted production Lesson persistence preserves history and makes start/c
   const started = await repository.persistLessonMutation({
     enrolment: startedEnrolment,
     lessonSessions: startedSessions,
+    reviews: [],
     activityRecords: startedActivities,
     expectedLessonRevision: 1,
     expectedEnrolmentRevision: 1,
@@ -284,6 +285,7 @@ test("targeted production Lesson persistence preserves history and makes start/c
   const repeatedStart = await repository.persistLessonMutation({
     enrolment: null,
     lessonSessions: [],
+    reviews: [],
     activityRecords: [],
     expectedLessonRevision: 2,
     expectedEnrolmentRevision: 2,
@@ -307,6 +309,7 @@ test("targeted production Lesson persistence preserves history and makes start/c
   const completed = await repository.persistLessonMutation({
     enrolment: null,
     lessonSessions: completedSessions,
+    reviews: [],
     activityRecords: completedActivities,
     expectedLessonRevision: 2,
     expectedEnrolmentRevision: 2,
@@ -318,6 +321,7 @@ test("targeted production Lesson persistence preserves history and makes start/c
   const repeatedComplete = await repository.persistLessonMutation({
     enrolment: null,
     lessonSessions: [],
+    reviews: [],
     activityRecords: [],
     expectedLessonRevision: 3,
     expectedEnrolmentRevision: 2,
@@ -355,6 +359,7 @@ test("targeted production Lesson progress persists its audit activity and remain
   const next = await repository.persistLessonMutation({
     enrolment: null,
     lessonSessions: [changedLesson],
+    reviews: [],
     activityRecords: [changedActivity],
     expectedLessonRevision: 1,
     expectedEnrolmentRevision: 1,
@@ -382,6 +387,7 @@ test("real Lesson persistence rejects stale revisions and cross-enrolment sessio
   assert.equal(await repository.persistLessonMutation({
     enrolment: null,
     lessonSessions: [original],
+    reviews: [],
     activityRecords: [],
     expectedLessonRevision: 0,
     expectedEnrolmentRevision: 1,
@@ -396,6 +402,7 @@ test("real Lesson persistence rejects stale revisions and cross-enrolment sessio
   await assert.rejects(repository.persistLessonMutation({
     enrolment: null,
     lessonSessions: [swapped],
+    reviews: [],
     activityRecords: [],
     expectedLessonRevision: 1,
     expectedEnrolmentRevision: 1,
@@ -406,6 +413,7 @@ test("real Lesson persistence rejects stale revisions and cross-enrolment sessio
   await assert.rejects(repository.persistLessonMutation({
     enrolment: null,
     lessonSessions: [{ ...original, enrolmentId: "ENR-k-2", studentId: "STU-0004", lessonTemplateId: "CV-fcp-a-v3-TPL-07" }],
+    reviews: [],
     activityRecords: [],
     expectedLessonRevision: 1,
     expectedEnrolmentRevision: 1,
@@ -430,6 +438,7 @@ test("real Lesson persistence rejects an upcoming session promoted directly to c
   await assert.rejects(repository.persistLessonMutation({
     enrolment: null,
     lessonSessions: [{ ...upcoming, status: "completed", conductedAt: "2026-01-01T00:00:00.000Z" }],
+    reviews: [],
     activityRecords: [],
     expectedLessonRevision: 1,
     expectedEnrolmentRevision: 1,
