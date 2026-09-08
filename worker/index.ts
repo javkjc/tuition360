@@ -24,7 +24,7 @@ import { handleResourceRequest } from "./resource-api";
 import { handleT1Request } from "./t1-api";
 import { handleT2Request } from "./t2-api";
 import { handleLessonRequest } from "./lesson-api";
-import { handleAssignmentRequest } from "./assignment-api";
+import { handleTakeHomeNoteRequest } from "./take-home-note-api";
 import { handleSessionPermissions } from "./session-api";
 import { handleParentReport } from "./parent-report";
 import { handleProgressRequest, type ProgressResource } from "./progress-api";
@@ -119,9 +119,9 @@ async function handleApi(request: Request, env: Env): Promise<Response | null> {
     const suffix = url.pathname.slice("/api/lessons".length).split("/").filter(Boolean);
     return handleLessonRequest(request, env, suffix);
   }
-  if (url.pathname === "/api/assignments" || url.pathname.startsWith("/api/assignments/")) {
-    const suffix = url.pathname.slice("/api/assignments".length).split("/").filter(Boolean);
-    return handleAssignmentRequest(request, env, suffix);
+  if (url.pathname === "/api/take-home-notes" || url.pathname.startsWith("/api/take-home-notes/")) {
+    const suffix = url.pathname.slice("/api/take-home-notes".length).split("/").filter(Boolean);
+    return handleTakeHomeNoteRequest(request, env, suffix);
   }
   if (url.pathname === "/api/reviews" || url.pathname.startsWith("/api/reviews/")) {
     const suffix = url.pathname.slice("/api/reviews".length).split("/").filter(Boolean);

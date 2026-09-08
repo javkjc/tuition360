@@ -21,9 +21,9 @@ manage permission plus the reusable same-origin check.
 | `/api/lessons` | `lessons.read` | `lessons.manage` |
 | `/api/lessons/:lessonSessionId` | `lessons.read` | `PATCH` progress: `lessons.manage`; `POST /complete`: `lessons.manage` |
 | `/api/lessons/start` | none | `lessons.manage` + `enrolments.manage` |
-| `/api/assignments` | `assignments.read` | `POST` `assignments.manage` |
-| `/api/assignments/:assignmentId` | `assignments.read` | `PATCH` `assignments.manage` |
-| `/api/assignments/:assignmentId/complete` | none | `POST` `assignments.manage` |
+| `/api/take-home-notes` | `take_home_notes.read` | `POST` `take_home_notes.manage` |
+| `/api/take-home-notes/:noteId` | `take_home_notes.read` | `PATCH` `take_home_notes.manage` |
+| `/api/take-home-notes/:noteId/complete` | none | `POST` `take_home_notes.manage` |
 | `/api/reviews` | `reviews.read` | `reviews.manage` |
 | `/api/reports` | `reports.read` | `reports.manage`; new `current` report versions additionally require `reports.publish` |
 | `/api/session/permissions` | active authenticated user | none |
@@ -40,8 +40,8 @@ domain service against a D1-loaded snapshot, and persist only the relevant
 resource envelope with its expected revision. They never accept actor identity,
 roles, permissions, or student ownership from the request body.
 
-`assignments.read`, `assignments.manage`, and `parent_reports.manage` are
-registered for the existing application capability surface. Take-home assignment
+`take_home_notes.read`, `take_home_notes.manage`, and `parent_reports.manage` are
+registered for the existing application capability surface. Take-home note
 reads and commands use the typed routes above. Parent-report links are public token
 routes and are not authorized by `parent_reports.manage`; that permission
 protects internal share/decision administration.

@@ -11,9 +11,10 @@ import {
   getDashboardStats,
   latestActivities,
 } from "../data/selectors";
+import { reviewStatusLabel, reviewStatusTone } from "../lib/domain/status-labels";
 import { useEduTrackDatabase } from "../hooks/edu-track";
 import { PageHeader } from "./AppShell";
-import { Icon, Panel } from "./ui";
+import { Icon, Panel, StatusPill } from "./ui";
 
 /** Dashboard — every figure derives from domain records; no demo constants. */
 export function DashboardView({ staffName }: { staffName: string }) {
@@ -142,7 +143,7 @@ function ReviewRow({ review }: { review: Review & { studentInitial: string } }) 
     <Link href={`/students/${review.studentId}/reviews/${review.id}`} className="review-row">
       <div className="review-icon icon-blue">◫</div>
       <div className="row-copy"><strong>Student {review.studentInitial}</strong><span>{review.kind === "mid_review" ? "Mid Review" : "Final Review"}</span></div>
-      <span className="status-pill">{review.status === "due" ? "Due" : "Scheduled"}</span>
+      <StatusPill tone={reviewStatusTone(review.status)}>{reviewStatusLabel(review.status)}</StatusPill>
       <Icon glyph="›" />
     </Link>
   );

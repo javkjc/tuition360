@@ -3,13 +3,15 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
-import type { Guardian, ReportShare, ReportVersion } from "../lib/domain/types";
+import type { Guardian, ReportVersion } from "../lib/domain/types";
 import { guardiansForStudent } from "../data/selectors";
 import { useEduTrackDatabase, useEduTrackService, useTuition360Permission } from "../hooks/edu-track";
 import { isActiveParentShare } from "../lib/domain/parent-share";
+import { reportVersionStatusLabel, reportVersionStatusTone, reviewOutcomeLabel, shareStatusLabel, shareStatusTone } from "../lib/domain/status-labels";
+import { usePagination } from "../hooks/use-pagination";
 import { ContextualNavigation, PageHeader } from "./AppShell";
 import { NotFoundView } from "./not-found-view";
-import { Button, Icon, Panel, ScoreBar, StatusPill } from "./ui";
+import { Button, Icon, Pagination, Panel, ScoreBar, StatusPill } from "./ui";
 
 export function ReportsIndexView() {
   const db = useEduTrackDatabase();
@@ -47,22 +49,24 @@ export function ReportsIndexView() {
     const matchesFilter = reportType === "All report types" || report.displayType === reportType;
     return matchesQuery && matchesFilter;
   });
+  const { page, pageCount, pageRows, goToPage } = usePagination(visibleRows, `${query}|${reportType}`);
 
   return (
     <div className="page-stack">
       <PageHeader eyebrow="Workspace / Reports" title="Reports" description="Published reports are immutable snapshots of a student's record at that moment." />
       <div className="filter-bar filter-bar-panel"><label className="search-field"><Icon glyph="⌕" /><span className="sr-only">Search reports</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search student or report" /></label><label className="select-field"><span className="sr-only">Report type</span><select value={reportType} onChange={(event) => setReportType(event.target.value)}><option>All report types</option><option>Screening Evaluation</option><option>Mid-Curriculum Progress</option><option>Curriculum Completion</option></select><Icon glyph="⌄" /></label></div>
-      <Panel className="table-panel"><div className="responsive-table-wrap"><table className="data-table"><caption className="sr-only">Reports and parent decisions</caption><thead><tr><th>Student</th><th>Report type</th><th>Date</th><th>Status</th><th>Parent decision</th><th /></tr></thead><tbody>{visibleRows.map(({ report, studentInitial, decisionLabel }) => (
+      <Panel className="table-panel"><div className="responsive-table-wrap"><table className="data-table"><caption className="sr-only">Reports and parent decisions</caption><thead><tr><th>Student</th><th>Report type</th><th>Date</th><th>Status</th><th>Parent decision</th><th /></tr></thead><tbody>{pageRows.map(({ report, studentInitial, decisionLabel }) => (
         <tr className={`clickable-row`} key={report.id} tabIndex={0} onClick={() => router.push(`/reports/${report.id}`)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); router.push(`/reports/${report.id}`); } }}>
           <td data-label="Student"><div className="student-cell"><div className="avatar avatar-tiny">{studentInitial}</div><div><strong>Student {studentInitial}</strong><span>{`${report.id} · v${report.versionNumber}`}</span></div></div></td>
           <td data-label="Report type">{report.displayType}</td>
           <td data-label="Date">{report.publishedAt.slice(0, 10)}</td>
-          <td data-label="Status"><StatusPill tone={report.status === "current" ? "teal" : "neutral"}>{report.status === "current" ? "Current" : "Superseded"}</StatusPill></td>
+          <td data-label="Status"><StatusPill tone={reportVersionStatusTone(report.status)}>{reportVersionStatusLabel(report.status)}</StatusPill></td>
           <td data-label="Parent decision">{decisionLabel}</td>
           <td className="row-action"><Button variant="ghost" size="compact" aria-label={`Open ${report.displayType} for Student ${studentInitial}`} onClick={(event) => { event.stopPropagation(); router.push(`/reports/${report.id}`); }}><Icon glyph="›" /></Button></td>
         </tr>
-      ))}</tbody></table></div></Panel>
-      {visibleRows.length === 0 ? <p className="table-secondary">No reports match your filters.</p> : null}
+      ))}</tbody></table></div>
+      {visibleRows.length === 0 ? <p className="table-secondary">No reports match your filters.</p> : <div className="table-footer"><span>Showing {pageRows.length} of {visibleRows.length} records</span><Pagination page={page} pageCount={pageCount} onPageChange={goToPage} /></div>}
+      </Panel>
     </div>
   );
 }
@@ -87,9 +91,13 @@ export function ReportVersionDetailView({ reportVersionId }: { reportVersionId: 
   return (
     <div className="page-stack">
       <ContextualNavigation
-        items={[{ label: "Reports", href: "/reports" }, { label: report.displayType }]}
-        backHref="/reports"
-        backLabel="Back to reports"
+        items={[
+          { label: "Students", href: "/students" },
+          { label: `Student ${student.initial}`, href: `/students/${student.id}` },
+          { label: report.displayType },
+        ]}
+        backHref={`/students/${student.id}`}
+        backLabel="Back to student"
       />
       <PageHeader
         eyebrow="Workspace / Reports"
@@ -113,7 +121,7 @@ export function ReportVersionDetailView({ reportVersionId }: { reportVersionId: 
               <h3>{recommendation?.name ?? "No recommendation recorded"}</h3>
               <p>{`Published ${report.publishedAt.slice(0, 10)} · values are frozen and never re-derived from live records`}</p>
               <span>{`Curriculum: ${report.curriculumVersionId ?? "Screening baseline"} · Review: ${report.reviewId ?? "Not review-linked"}`}</span>
-              <span>{`Guardian access: ${share ? share.status : report.status === "current" ? "Not shared" : "Unavailable for superseded version"}`}</span>
+              <span>{`Guardian access: ${share ? shareStatusLabel(share.status) : report.status === "current" ? "Not shared" : "Unavailable for superseded version"}`}</span>
             </div>
           </div>
           <div className="report-breakdown">
@@ -121,7 +129,7 @@ export function ReportVersionDetailView({ reportVersionId }: { reportVersionId: 
               <ScoreBar key={item.label} label={item.label} value={item.score} />
             ))}
           </div>
-          <div className="record-grid"><div><span>Lessons</span><strong>{report.lessonsCompleted !== undefined ? `${report.lessonsCompleted} / ${report.lessonsTotal ?? "—"}` : "—"}</strong></div><div><span>Take-home</span><strong>{report.takeHomeCompleted !== undefined ? `${report.takeHomeCompleted} / ${report.takeHomeAssigned ?? "—"}` : "—"}</strong></div><div><span>Review outcome</span><strong>{report.reviewOutcome ?? "—"}</strong></div><div><span>Recommendation</span><strong>{report.recommendation ?? recommendation?.name ?? "—"}</strong></div></div>
+          <div className="record-grid"><div><span>Lessons</span><strong>{report.lessonsCompleted !== undefined ? `${report.lessonsCompleted} / ${report.lessonsTotal ?? "—"}` : "—"}</strong></div><div><span>Take-home notes</span><strong>{report.takeHomeNotesCount ?? "—"}</strong></div><div><span>Review outcome</span><strong>{reviewOutcomeLabel(report.reviewOutcome)}</strong></div><div><span>Recommendation</span><strong>{report.recommendation ?? recommendation?.name ?? "—"}</strong></div></div>
           <div className="report-comment"><span className="overline">Teacher summary</span><p>{report.teacherSummary || "—"}</p></div>
         </Panel>
         <div id="share-record">
@@ -139,10 +147,6 @@ function shareLink(token: string): string {
 function guardianLabel(guardians: readonly Guardian[], guardianId: string): string {
   const guardian = guardians.find((item) => item.id === guardianId);
   return guardian ? `${guardian.name} · ${guardian.relationship}` : guardianId;
-}
-
-function shareStatusTone(share: ReportShare): "teal" | "amber" | "neutral" {
-  return share.status === "revoked" || share.status === "expired" ? "neutral" : share.status === "viewed" ? "teal" : "amber";
 }
 
 function ShareRecordPanel({ report }: { report: ReportVersion }) {
@@ -172,7 +176,7 @@ function ShareRecordPanel({ report }: { report: ReportVersion }) {
       const result = service.createReportShare(report.id, selectedGuardianId);
       const share = result instanceof Promise ? await result : result;
       if (!share) {
-        setError("Share was not acknowledged by production storage");
+        setError("The share could not be created. Please try again.");
         return;
       }
       setRevealedUrl(shareLink(share.token));
@@ -194,7 +198,7 @@ function ShareRecordPanel({ report }: { report: ReportVersion }) {
       const result = service.revokeAndReplaceReportShare(shareId);
       const share = result instanceof Promise ? await result : result;
       if (!share) {
-        setError("Resend was not acknowledged by production storage");
+        setError("The link could not be resent. Please try again.");
         return;
       }
       setRevealedUrl(shareLink(share.token));
@@ -234,7 +238,7 @@ function ShareRecordPanel({ report }: { report: ReportVersion }) {
           <div className="share-record-row"><span>Expires</span><strong>{activeShare.expiresAt ? activeShare.expiresAt.slice(0, 10) : "—"}</strong></div>
           <div className="share-record-row"><span>First viewed</span><strong>{activeShare.firstViewedAt ? activeShare.firstViewedAt.slice(0, 10) : "Not yet viewed"}</strong></div>
           <div className="share-record-row"><span>Last viewed</span><strong>{activeShare.lastViewedAt ? activeShare.lastViewedAt.slice(0, 10) : "—"}</strong></div>
-          <div className="share-record-row"><span>Share status</span><StatusPill tone={shareStatusTone(activeShare)}>{activeShare.status}</StatusPill></div>
+          <div className="share-record-row"><span>Share status</span><StatusPill tone={shareStatusTone(activeShare.status)}>{shareStatusLabel(activeShare.status)}</StatusPill></div>
         </div>
       ) : (
         <p className="table-secondary">{!shareable ? "Superseded report versions cannot be shared." : "No active share for this report."}</p>
@@ -270,7 +274,7 @@ function ShareRecordPanel({ report }: { report: ReportVersion }) {
           {shares.map((share) => (
             <div className="share-record-row" key={share.id}>
               <span>{guardianLabel(guardians, share.guardianId)}</span>
-              <StatusPill tone={shareStatusTone(share)}>{share.status}</StatusPill>
+              <StatusPill tone={shareStatusTone(share.status)}>{shareStatusLabel(share.status)}</StatusPill>
               <small>{`${share.createdAt.slice(0, 10)}${share.expiresAt ? ` · expires ${share.expiresAt.slice(0, 10)}` : ""}`}</small>
             </div>
           ))}

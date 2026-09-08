@@ -4,9 +4,11 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import type { LessonSession } from "../lib/domain/types";
 import { curriculumLabelFor } from "../data/selectors";
+import { lessonStatusLabel, lessonStatusTone } from "../lib/domain/status-labels";
 import { useEduTrackDatabase } from "../hooks/edu-track";
+import { usePagination } from "../hooks/use-pagination";
 import { PageHeader } from "./AppShell";
-import { Button, Icon, Panel, StatusPill } from "./ui";
+import { Button, Icon, Pagination, Panel, StatusPill } from "./ui";
 
 interface LessonRowModel {
   session: LessonSession;
@@ -55,6 +57,7 @@ export function LessonsView() {
       return matchesQuery && matchesFilter;
     });
   }, [allLessons, filter, query]);
+  const { page, pageCount, pageRows, goToPage } = usePagination(visibleLessons, `${query}|${filter}`);
 
   const nextLesson = allLessons.find(({ session }) => session.status === "current");
   const completedCount = allLessons.filter(({ session }) => session.status === "completed").length;
@@ -87,11 +90,11 @@ export function LessonsView() {
           <table className="data-table lessons-table">
             <caption className="sr-only">Lessons across the student cohort</caption>
             <thead><tr><th>Student</th><th>Lesson</th><th>Programme</th><th>Status</th><th>Result</th><th>Last activity</th><th><span className="sr-only">Actions</span></th></tr></thead>
-            <tbody>{visibleLessons.map((row) => <LessonRow key={row.session.id} row={row} onOpen={() => openLesson(row)} />)}</tbody>
+            <tbody>{pageRows.map((row) => <LessonRow key={row.session.id} row={row} onOpen={() => openLesson(row)} />)}</tbody>
           </table>
         </div>
         {visibleLessons.length === 0 ? <div className="empty-table"><div className="empty-mark">—</div><strong>No lessons match your filters.</strong><span>Try a different student, lesson, or status.</span></div> : null}
-        <div className="table-footer"><span>Showing {visibleLessons.length} records</span><div className="pagination"><Button variant="secondary" size="compact" disabled aria-label="Previous page"><Icon glyph="‹" /></Button><span className="page-number is-current">1</span><Button variant="secondary" size="compact" disabled aria-label="Next page"><Icon glyph="›" /></Button></div></div>
+        {visibleLessons.length > 0 ? <div className="table-footer"><span>Showing {pageRows.length} of {visibleLessons.length} records</span><Pagination page={page} pageCount={pageCount} onPageChange={goToPage} /></div> : null}
       </Panel>
     </div>
   );
@@ -105,7 +108,7 @@ function LessonRow({ row, onOpen }: { row: LessonRowModel; onOpen: () => void })
     <td data-label="Student"><div className="student-cell"><div className="avatar avatar-small">{row.studentInitial}</div><div><strong>Student {row.studentInitial}</strong><span>{row.studentId}</span></div></div></td>
     <td data-label="Lesson"><span className="table-primary">Lesson {session.lessonOrder}</span><span className="table-secondary">{session.title}</span></td>
     <td data-label="Programme"><span className="table-primary">{row.programme}</span>{row.programmeCode ? <span className="table-secondary">{row.programmeCode}</span> : null}</td>
-    <td data-label="Status"><StatusPill tone={isCompleted ? "teal" : session.status === "current" ? "blue" : "neutral"}>{session.status === "current" ? "In progress" : session.status}</StatusPill></td>
+    <td data-label="Status"><StatusPill tone={lessonStatusTone(session.status)}>{lessonStatusLabel(session.status)}</StatusPill></td>
     <td data-label="Result">{isCompleted ? session.resultSummary ?? "Recorded" : "Not recorded"}</td>
     <td data-label="Last activity"><span className="table-secondary">{isCompleted && session.conductedAt ? session.conductedAt.slice(0, 10) : "Not started"}</span></td>
     <td className="row-action"><Button variant="ghost" size="compact" aria-label={`${actionLabel} for Student ${row.studentInitial}, Lesson ${session.lessonOrder}`} onClick={(event) => { event.stopPropagation(); onOpen(); }}><Icon glyph="›" /></Button></td>

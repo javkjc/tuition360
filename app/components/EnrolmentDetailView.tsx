@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { enrolmentDetail, findStudent, staffName } from "../data/selectors";
-import { enrolmentStatusLabel, enrolmentStatusTone } from "../data/progress";
+import { enrolmentStatusLabel, enrolmentStatusTone, lessonStatusLabel, lessonStatusTone } from "../lib/domain/status-labels";
 import { useEduTrackDatabase, useEduTrackService, useTuition360Permission } from "../hooks/edu-track";
 import { ContextualNavigation, PageHeader } from "./AppShell";
 import { NotFoundView } from "./not-found-view";
@@ -40,7 +40,7 @@ export function EnrolmentDetailView({ studentId, enrolmentId }: { studentId: str
     setStartingDelivery(true);
     try {
       if (!(await service.startEnrolment(enrolmentId))) {
-        setLessonError("Lesson delivery was not acknowledged by production storage");
+        setLessonError("Lesson delivery could not be saved. Please try again.");
       }
     } catch (cause) {
       setLessonError(cause instanceof Error ? cause.message : "Lesson delivery could not be started");
@@ -138,8 +138,8 @@ export function EnrolmentDetailView({ studentId, enrolmentId }: { studentId: str
                       : "Upcoming"}
                 </span>
               </div>
-              <StatusPill tone={lesson.status === "completed" ? "teal" : lesson.status === "current" ? "blue" : "neutral"}>
-                {lesson.status}
+              <StatusPill tone={lessonStatusTone(lesson.status)}>
+                {lessonStatusLabel(lesson.status)}
               </StatusPill>
             </Link>
           ))}

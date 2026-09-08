@@ -92,10 +92,13 @@ test("production remote storage uses typed Lesson commands without replacing his
     calls.push(path);
     if (path === "/api/lessons/start" && request.method === "POST") {
       assert.deepEqual(body.expectedRevisions, { lessons: 0, enrolments: 0 });
+      const beforeReviews = serverRepository.getSnapshot().reviews.filter((review) => review.enrolmentId === body.enrolmentId);
       serverService.startEnrolment(body.enrolmentId);
       revisions.set("lessons", revisions.get("lessons") + 1);
       revisions.set("enrolments", revisions.get("enrolments") + 1);
       const serverState = serverRepository.getSnapshot();
+      const newReviews = serverState.reviews.filter((review) => review.enrolmentId === body.enrolmentId && !beforeReviews.some((item) => item.id === review.id));
+      if (newReviews.length > 0) revisions.set("reviews", (revisions.get("reviews") ?? 0) + 1);
       return Response.json({
         responses: [
           {
@@ -113,6 +116,11 @@ test("production remote storage uses typed Lesson commands without replacing his
               enrolments: serverState.enrolments.filter((enrolment) => enrolment.id === body.enrolmentId),
               activityRecords: [],
             },
+          },
+          {
+            resource: "reviews",
+            revision: revisions.get("reviews") ?? 0,
+            patch: { reviews: newReviews, assessmentSessions: [], activityRecords: [] },
           },
         ],
       });
@@ -152,6 +160,14 @@ test("production remote storage uses typed Lesson commands without replacing his
     assert.deepEqual(calls, ["/api/lessons/start", "/api/lessons/" + lesson.id + "/complete"]);
     assert.equal(serverRepository.getSnapshot().lessonSessions.filter((session) => session.enrolmentId === "ENR-k-2").length, initialCount);
     assert.equal(serverRepository.getSnapshot().lessonSessions.find((session) => session.id === lesson.id)?.status, "completed");
+    // ENR-k-2 is seeded with no review rows (a screening-recommendation
+    // enrolment, like completeScreening creates) -- starting it must backfill
+    // its review scaffolding, and the client cache must reconcile the real,
+    // server-assigned review ids rather than keeping none at all.
+    const serverReviews = serverRepository.getSnapshot().reviews.filter((review) => review.enrolmentId === "ENR-k-2");
+    assert.equal(serverReviews.length, 2, "starting an enrolment with no reviews must backfill them server-side");
+    const clientReviews = repository.getSnapshot().reviews.filter((review) => review.enrolmentId === "ENR-k-2");
+    assert.equal(clientReviews.length, 2, "the client cache must reconcile the backfilled reviews");
     assert.equal(repository.getSnapshot().lessonSessions.filter((session) => session.enrolmentId === "ENR-j-2").length, 12);
   } finally {
     globalThis.Request = nativeRequest;

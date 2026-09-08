@@ -18,7 +18,7 @@ import type {
   StaffUser,
   Student,
   StudentGuardian,
-  TakeHomeAssignment,
+  TakeHomeNote,
 } from "../lib/domain/types";
 import type { EduTrackDatabase, StorageAdapter } from "./storage";
 
@@ -144,8 +144,8 @@ export class EduTrackRepository {
     return this.getSnapshot().lessonSessions.find((session) => session.id === id) ?? null;
   }
 
-  takeHomeAssignmentById(id: string): TakeHomeAssignment | null {
-    return this.getSnapshot().takeHomeAssignments.find((assignment) => assignment.id === id) ?? null;
+  takeHomeNoteById(id: string): TakeHomeNote | null {
+    return this.getSnapshot().takeHomeNotes.find((note) => note.id === id) ?? null;
   }
 
   reviewById(id: string): Review | null {
@@ -184,16 +184,16 @@ export class EduTrackRepository {
       .sort((a, b) => a.lessonOrder - b.lessonOrder);
   }
 
-  takeHomeAssignmentsForStudent(studentId: string): TakeHomeAssignment[] {
-    return this.getSnapshot().takeHomeAssignments.filter((assignment) => assignment.studentId === studentId);
+  takeHomeNotesForStudent(studentId: string): TakeHomeNote[] {
+    return this.getSnapshot().takeHomeNotes.filter((note) => note.studentId === studentId);
   }
 
-  takeHomeAssignmentsForEnrolment(enrolmentId: string): TakeHomeAssignment[] {
-    return this.getSnapshot().takeHomeAssignments.filter((assignment) => assignment.enrolmentId === enrolmentId);
+  takeHomeNotesForEnrolment(enrolmentId: string): TakeHomeNote[] {
+    return this.getSnapshot().takeHomeNotes.filter((note) => note.enrolmentId === enrolmentId);
   }
 
-  takeHomeAssignmentForLessonSession(lessonSessionId: string): TakeHomeAssignment | null {
-    return this.getSnapshot().takeHomeAssignments.find((assignment) => assignment.lessonSessionId === lessonSessionId) ?? null;
+  takeHomeNotesForLessonSession(lessonSessionId: string): TakeHomeNote[] {
+    return this.getSnapshot().takeHomeNotes.filter((note) => note.lessonSessionId === lessonSessionId);
   }
 
   assessmentSessionsForStudent(studentId: string): AssessmentSession[] {

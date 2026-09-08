@@ -99,11 +99,11 @@ test("T7 creates one exact next enrolment and preserves the completed journey", 
   assert.equal(next.sourceScreeningId, null);
   assert.deepEqual(repository.getSnapshot().enrolments.find((item) => item.id === "ENR-j-1"), before.enrolments.find((item) => item.id === "ENR-j-1"));
   assert.deepEqual(repository.getSnapshot().lessonSessions.filter((item) => item.enrolmentId === "ENR-j-1"), before.lessonSessions.filter((item) => item.enrolmentId === "ENR-j-1"));
-  assert.deepEqual(repository.getSnapshot().takeHomeAssignments.filter((item) => item.enrolmentId === "ENR-j-1"), before.takeHomeAssignments.filter((item) => item.enrolmentId === "ENR-j-1"));
+  assert.deepEqual(repository.getSnapshot().takeHomeNotes.filter((item) => item.enrolmentId === "ENR-j-1"), before.takeHomeNotes.filter((item) => item.enrolmentId === "ENR-j-1"));
   assert.deepEqual(repository.getSnapshot().reviews.filter((item) => item.enrolmentId === "ENR-j-1"), before.reviews.filter((item) => item.enrolmentId === "ENR-j-1"));
   assert.deepEqual(repository.getSnapshot().reportVersions.filter((item) => item.enrolmentId === "ENR-j-1"), before.reportVersions.filter((item) => item.enrolmentId === "ENR-j-1"));
   assert.equal(repository.getSnapshot().lessonSessions.some((item) => item.enrolmentId === next.id), false);
-  assert.equal(repository.getSnapshot().takeHomeAssignments.some((item) => item.enrolmentId === next.id), false);
+  assert.equal(repository.getSnapshot().takeHomeNotes.some((item) => item.enrolmentId === next.id), false);
 
   const repeatedActivityCount = repository.getSnapshot().activityRecords.length;
   const repeated = await service.createNextEnrolment("ENR-j-1", "REV-j-e1-final", nextInput());
@@ -173,6 +173,7 @@ async function nextMutation(repository) {
   const after = localRepository.getSnapshot();
   return {
     enrolment: after.enrolments.find((item) => item.id === next.id),
+    reviews: after.reviews.filter((item) => !before.reviews.some((candidate) => candidate.id === item.id)),
     activityRecords: after.activityRecords.filter((item) => !before.activityRecords.some((candidate) => candidate.id === item.id)),
     expectedRevisions: new Map([
       ["enrolments", (await repository.readResource("enrolments")).revision],
@@ -303,8 +304,7 @@ test("T7 migration upgrades a valid pre-0009 database", async () => {
 
 test("T7 completes a ready journey and starts the next pinned curriculum without rewriting history", async () => {
   const { repository, service } = serviceFixture();
-  const takeHome = await service.createTakeHomeAssignment("ENR-r-1-LES-12", { instructions: "Review the final lesson vocabulary." });
-  await service.completeTakeHomeAssignment(takeHome.id, takeHome.revision);
+  await service.addTakeHomeNote("ENR-r-1-LES-12", { note: "Review the final lesson vocabulary." });
   const beforeCompletion = structuredClone(repository.getSnapshot());
   service.startReview("REV-r-e1-final", 1);
   const reviewInProgress = repository.reviewById("REV-r-e1-final");
@@ -321,7 +321,7 @@ test("T7 completes a ready journey and starts the next pinned curriculum without
   assert.equal(next.curriculumVersionId, "CV-acp-c-v1");
   assert.deepEqual(repository.getSnapshot().enrolments.find((item) => item.id === "ENR-r-1").completedAt, completed.enrolments.find((item) => item.id === "ENR-r-1").completedAt);
   assert.deepEqual(repository.getSnapshot().lessonSessions.filter((item) => item.enrolmentId === "ENR-r-1"), completed.lessonSessions.filter((item) => item.enrolmentId === "ENR-r-1"));
-  assert.deepEqual(repository.getSnapshot().takeHomeAssignments.filter((item) => item.enrolmentId === "ENR-r-1"), completed.takeHomeAssignments.filter((item) => item.enrolmentId === "ENR-r-1"));
+  assert.deepEqual(repository.getSnapshot().takeHomeNotes.filter((item) => item.enrolmentId === "ENR-r-1"), completed.takeHomeNotes.filter((item) => item.enrolmentId === "ENR-r-1"));
   assert.deepEqual(repository.getSnapshot().reportVersions.find((item) => item.id === report.id), report);
   await service.startEnrolment(next.id);
   assert.equal(repository.getSnapshot().enrolments.find((item) => item.id === next.id).status, "in_progress");
@@ -343,7 +343,7 @@ test("T7 full journey loops from screening through review into the next lesson d
   const initialLessons = repository.getSnapshot().lessonSessions
     .filter((item) => item.enrolmentId === recommendation.id)
     .sort((left, right) => left.lessonOrder - right.lessonOrder);
-  const assignment = await service.createTakeHomeAssignment(initialLessons[0].id, { instructions: "Practise the lesson vocabulary at home." });
+  await service.addTakeHomeNote(initialLessons[0].id, { note: "Practise the lesson vocabulary at home." });
   for (const lesson of initialLessons) {
     await service.completeLesson(lesson.id, {
       activitiesConducted: ["Guided practice"],
@@ -351,7 +351,6 @@ test("T7 full journey loops from screening through review into the next lesson d
       resultSummary: "Completed",
     });
   }
-  await service.completeTakeHomeAssignment(assignment.id, assignment.revision);
   assert.equal(repository.getSnapshot().enrolments.find((item) => item.id === recommendation.id).status, "in_progress");
   assert.equal(repository.getSnapshot().enrolments.find((item) => item.id === recommendation.id).completedAt, null);
 
@@ -394,7 +393,7 @@ test("T7 full journey loops from screening through review into the next lesson d
   assert.equal(next.sourceScreeningId, null);
   assert.equal(repository.getSnapshot().enrolments.find((item) => item.id === recommendation.id).status, "completed");
   assert.deepEqual(repository.getSnapshot().lessonSessions.filter((item) => item.enrolmentId === recommendation.id), beforeNext.lessonSessions.filter((item) => item.enrolmentId === recommendation.id));
-  assert.deepEqual(repository.getSnapshot().takeHomeAssignments.filter((item) => item.enrolmentId === recommendation.id), beforeNext.takeHomeAssignments.filter((item) => item.enrolmentId === recommendation.id));
+  assert.deepEqual(repository.getSnapshot().takeHomeNotes.filter((item) => item.enrolmentId === recommendation.id), beforeNext.takeHomeNotes.filter((item) => item.enrolmentId === recommendation.id));
   assert.deepEqual(repository.getSnapshot().reviews.find((item) => item.id === review.id), beforeNext.reviews.find((item) => item.id === review.id));
   await service.startEnrolment(next.id);
   const progress = getStudentProgress(repository.getSnapshot(), "STU-0003");

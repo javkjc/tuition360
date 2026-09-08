@@ -2,7 +2,7 @@ import { nextId, nowIso, randomToken } from "../lib/domain/ids.ts";
 import { buildCriterionResults, computeOverallScore, parseScore, resolveTier } from "../lib/domain/scoring.ts";
 import { TIER_CURRICULUM_RECOMMENDATION } from "../lib/domain/config.ts";
 import { lessonMutationValidationError, lessonSessionTransitionError } from "../lib/domain/lesson-validation.ts";
-import { takeHomeAssignmentTransitionError, takeHomeMutationValidationError, takeHomeSourceReferenceError } from "../lib/domain/take-home-validation.ts";
+import { takeHomeNoteTransitionError, takeHomeNoteValidationError, takeHomeNoteSourceReferenceError } from "../lib/domain/take-home-validation.ts";
 import {
   curriculumDefinitionValidationError,
   curriculumPublishReadinessErrors,
@@ -31,7 +31,7 @@ import {
   type Student,
   type StudentStatus,
   type StudentGuardian,
-  type TakeHomeAssignment,
+  type TakeHomeNote,
 } from "../lib/domain/types.ts";
 import { EduTrackRepository } from "../data/repository.ts";
 import type { EduTrackDatabase } from "../data/storage.ts";
@@ -59,19 +59,12 @@ export interface LessonProgressInput {
   resultSummary?: string | null;
 }
 
-export interface CreateTakeHomeAssignmentInput {
-  title?: string | null;
-  instructions: string;
-  summary?: string | null;
-  attachmentRef?: string | null;
+export interface AddTakeHomeNoteInput {
+  note: string;
 }
 
-export interface UpdateTakeHomeAssignmentInput {
-  title?: string | null;
-  instructions?: string;
-  summary?: string | null;
-  attachmentRef?: string | null;
-  expectedRevision: number;
+export interface EditTakeHomeNoteInput {
+  note: string;
 }
 
 export interface UpdateReviewInput {
@@ -173,6 +166,16 @@ export interface CreateLessonTemplateInput {
 }
 
 export type UpdateLessonTemplateInput = Partial<CreateLessonTemplateInput>;
+
+/**
+ * `force: true` is the explicit override for an admin who needs to archive a
+ * version despite active (non-completed, non-cancelled) enrolments still
+ * pinned to it. Default is `force: false` — archiving is blocked, not just
+ * warned about, whenever active enrolments exist.
+ */
+export interface ArchiveCurriculumVersionOptions {
+  force?: boolean;
+}
 
 /**
  * Lets a caller pin the exact `id` a share mutation produces — purely so the
@@ -599,11 +602,21 @@ export class EduTrackService {
    * new enrolments (createEnrolment requires `status === "published"`).
    * Existing enrolments keep pointing at this exact row, untouched.
    */
-  archiveCurriculumVersion(versionId: string): CurriculumVersion {
+  archiveCurriculumVersion(versionId: string, options: ArchiveCurriculumVersionOptions = {}): CurriculumVersion {
     const database = this.repo.getSnapshot();
     const version = database.curriculumVersions.find((item) => item.id === versionId);
     if (!version) throw new DomainError(`Unknown curriculum version: ${versionId}`);
     if (version.status !== "published") throw new DomainError("Only a published curriculum version can be archived");
+    if (!options.force) {
+      const activeEnrolments = database.enrolments.filter(
+        (item) => item.curriculumVersionId === versionId && item.status !== "completed" && item.status !== "cancelled",
+      );
+      if (activeEnrolments.length > 0) {
+        throw new DomainError(
+          `Cannot archive: ${activeEnrolments.length} active enrolment${activeEnrolments.length === 1 ? "" : "s"} still pinned to this version. Pass force to archive anyway.`,
+        );
+      }
+    }
     const next: CurriculumVersion = { ...version, status: "archived" };
     this.repo.mutate((current) => {
       const definition = current.curriculumDefinitions.find((item) => item.id === version.definitionId);
@@ -661,9 +674,11 @@ export class EduTrackService {
       createdAt: timestamp,
       updatedAt: timestamp,
     };
+    const reviews = scaffoldReviewsForEnrolment(enrolment, version, timestamp);
     this.repo.mutate((current) => ({
       ...current,
       enrolments: [...current.enrolments, enrolment],
+      reviews: [...current.reviews, ...reviews],
       activityRecords: [activity("enrolment_created", input.studentId, "enrolment", enrolment.id, this.actorStaffId ?? teacherId, "Enrolment created", "blue"), ...current.activityRecords],
     }));
     return enrolment;
@@ -719,13 +734,15 @@ export class EduTrackService {
       sourceReviewId: review.id,
     };
     if (database.enrolments.some((item) => item.id === enrolment.id)) throw new DomainError(`Enrolment already exists: ${enrolment.id}`);
+    const reviews = scaffoldReviewsForEnrolment(enrolment, version, timestamp);
     const acknowledged = this.repo.mutate((current) => ({
       ...current,
       enrolments: [...current.enrolments, enrolment],
+      reviews: [...current.reviews, ...reviews],
       activityRecords: [activity("next_curriculum_enrolment_created", previous.studentId, "enrolment", enrolment.id, this.actorStaffId ?? teacherId, `${definition.name} enrolment created from completed review`, "blue"), ...current.activityRecords],
     }));
     return acknowledged instanceof Promise ? acknowledged.then((ok) => {
-      if (!ok) throw new DomainError("Next enrolment was not acknowledged by production storage");
+      if (!ok) throw new DomainError("The next enrolment could not be saved. Please try again.");
       return enrolment;
     }) : enrolment;
   }
@@ -1332,7 +1349,17 @@ export class EduTrackService {
         updatedAt: enrolmentNeedsUpdate ? nextTimestamp(nextEnrolment.updatedAt) : nextEnrolment.updatedAt,
       };
       const enrolmentChanged = JSON.stringify(updatedEnrolment) !== JSON.stringify(nextEnrolment);
-      if (!sessionsChanged && !enrolmentChanged) return database;
+      // Belt-and-suspenders: createEnrolment/createNextEnrolment already scaffold
+      // reviews at creation time, but an enrolment can also reach here having
+      // been created directly elsewhere (e.g. completeScreening's recommendation
+      // enrolment, which is created at "recommended" and never passes through
+      // createEnrolment). startEnrolment is the one choke point every enrolment
+      // passes through before lesson delivery begins, so it's the last safe place
+      // to guarantee reviews exist — idempotent, so it never duplicates for the
+      // paths that already have them.
+      const missingReviews = !database.reviews.some((review) => review.enrolmentId === enrolmentId);
+      const scaffoldedReviews = missingReviews ? scaffoldReviewsForEnrolment(updatedEnrolment, version, updatedEnrolment.updatedAt) : [];
+      if (!sessionsChanged && !enrolmentChanged && !missingReviews) return database;
 
       return {
         ...database,
@@ -1343,6 +1370,7 @@ export class EduTrackService {
           ...database.lessonSessions.filter((session) => session.enrolmentId !== enrolmentId),
           ...repairedSessions,
         ],
+        reviews: missingReviews ? [...database.reviews, ...scaffoldedReviews] : database.reviews,
         activityRecords: [
           {
             id: nextId("ACT"),
@@ -1502,119 +1530,68 @@ export class EduTrackService {
     return result instanceof Promise ? result.then((acknowledged) => acknowledged ? updated : null) : updated;
   }
 
-  createTakeHomeAssignment(lessonSessionId: string, input: CreateTakeHomeAssignmentInput): TakeHomeAssignment | Promise<TakeHomeAssignment | null> {
+  addTakeHomeNote(lessonSessionId: string, input: AddTakeHomeNoteInput): TakeHomeNote | Promise<TakeHomeNote | null> {
     const database = this.repo.getSnapshot();
     const session = database.lessonSessions.find((item) => item.id === lessonSessionId);
     if (!session) throw new DomainError(`Unknown lesson session: ${lessonSessionId}`);
     const enrolment = database.enrolments.find((item) => item.id === session.enrolmentId);
     const template = database.lessonTemplates.find((item) => item.id === session.lessonTemplateId) ?? null;
-    const sourceError = takeHomeSourceReferenceError(enrolment ?? null, session, template);
+    const sourceError = takeHomeNoteSourceReferenceError(enrolment ?? null, session, template);
     if (!enrolment || sourceError) throw new DomainError(sourceError ?? "Lesson is not attached to this student enrolment");
     if (enrolment.status === "completed" || enrolment.status === "cancelled") throw new DomainError("Historical enrolments are read only");
-    if (database.takeHomeAssignments.some((assignment) => assignment.lessonSessionId === lessonSessionId)) {
-      throw new DomainError("A take-home assignment already exists for this lesson");
-    }
-    const title = optionalText(input.title);
-    const instructions = input.instructions.trim();
-    const summary = optionalText(input.summary);
-    const attachmentRef = input.attachmentRef === undefined || input.attachmentRef === null ? null : input.attachmentRef.trim();
-    const payloadError = takeHomeMutationValidationError({ title, instructions, summary, attachmentRef });
+    const note = input.note.trim();
+    const payloadError = takeHomeNoteValidationError(note);
     if (payloadError) throw new DomainError(payloadError);
     const timestamp = nowIso();
-    const assignment: TakeHomeAssignment = {
-      id: nextId("THA"),
+    const record: TakeHomeNote = {
+      id: nextId("THN"),
       studentId: session.studentId,
       enrolmentId: session.enrolmentId,
       lessonSessionId,
-      title,
-      instructions,
-      summary,
-      attachmentRef,
-      status: "assigned",
-      assignedByStaffId: this.actorStaffId ?? enrolment.teacherId,
-      assignedAt: timestamp,
-      completedAt: null,
-      revision: 1,
+      authorStaffId: this.actorStaffId ?? enrolment.teacherId,
+      note,
       createdAt: timestamp,
       updatedAt: timestamp,
     };
-    const transitionError = takeHomeAssignmentTransitionError(null, assignment);
+    const transitionError = takeHomeNoteTransitionError(null, record);
     if (transitionError) throw new DomainError(transitionError);
     const result = this.repo.mutate((current) => ({
       ...current,
-      takeHomeAssignments: [...current.takeHomeAssignments, assignment],
+      takeHomeNotes: [...current.takeHomeNotes, record],
       activityRecords: [
-        activity("take_home_created", assignment.studentId, "take_home_assignment", assignment.id, assignment.assignedByStaffId, `Take-home created · Lesson ${session.lessonOrder}`, "blue"),
+        activity("take_home_note_created", record.studentId, "take_home_note", record.id, record.authorStaffId, `Take-home note added · Lesson ${session.lessonOrder}`, "blue"),
         ...current.activityRecords,
       ],
     }));
-    return result instanceof Promise ? result.then((acknowledged) => acknowledged ? assignment : null) : assignment;
+    return result instanceof Promise ? result.then((acknowledged) => acknowledged ? record : null) : record;
   }
 
-  updateTakeHomeAssignment(assignmentId: string, input: UpdateTakeHomeAssignmentInput): TakeHomeAssignment | Promise<TakeHomeAssignment | null> {
+  editTakeHomeNote(noteId: string, input: EditTakeHomeNoteInput): TakeHomeNote | Promise<TakeHomeNote | null> {
     const database = this.repo.getSnapshot();
-    const existing = database.takeHomeAssignments.find((item) => item.id === assignmentId);
-    if (!existing) throw new DomainError(`Unknown take-home assignment: ${assignmentId}`);
+    const existing = database.takeHomeNotes.find((item) => item.id === noteId);
+    if (!existing) throw new DomainError(`Unknown take-home note: ${noteId}`);
     const sourceLesson = database.lessonSessions.find((item) => item.id === existing.lessonSessionId) ?? null;
     const sourceEnrolment = database.enrolments.find((item) => item.id === existing.enrolmentId) ?? null;
     const sourceTemplate = sourceLesson ? database.lessonTemplates.find((item) => item.id === sourceLesson.lessonTemplateId) ?? null : null;
-    const sourceError = takeHomeSourceReferenceError(sourceEnrolment, sourceLesson, sourceTemplate);
+    const sourceError = takeHomeNoteSourceReferenceError(sourceEnrolment, sourceLesson, sourceTemplate);
     if (sourceError) throw new DomainError(sourceError);
-    if (existing.status === "completed") throw new DomainError("Completed take-home work is read only");
-    const enrolment = database.enrolments.find((item) => item.id === existing.enrolmentId);
-    if (!enrolment || enrolment.status === "completed" || enrolment.status === "cancelled") throw new DomainError("Historical enrolments are read only");
-    if (!Number.isInteger(input.expectedRevision) || input.expectedRevision !== existing.revision) throw new DomainError("Take-home assignment revision is stale");
-    const updated: TakeHomeAssignment = {
-      ...existing,
-      title: input.title === undefined ? existing.title : optionalText(input.title),
-      instructions: input.instructions === undefined ? existing.instructions : input.instructions.trim(),
-      summary: input.summary === undefined ? existing.summary : optionalText(input.summary),
-      attachmentRef: input.attachmentRef === undefined || input.attachmentRef === null ? existing.attachmentRef : input.attachmentRef.trim(),
-      revision: existing.revision + 1,
-      updatedAt: nextTimestamp(existing.updatedAt),
-    };
-    const payloadError = takeHomeMutationValidationError({ title: updated.title, instructions: updated.instructions, summary: updated.summary, attachmentRef: updated.attachmentRef });
+    if (!sourceEnrolment || sourceEnrolment.status === "completed" || sourceEnrolment.status === "cancelled") throw new DomainError("Historical enrolments are read only");
+    const note = input.note.trim();
+    const payloadError = takeHomeNoteValidationError(note);
     if (payloadError) throw new DomainError(payloadError);
-    const transitionError = takeHomeAssignmentTransitionError(existing, updated);
+    if (note === existing.note) return existing;
+    const updated: TakeHomeNote = { ...existing, note, updatedAt: nextTimestamp(existing.updatedAt) };
+    const transitionError = takeHomeNoteTransitionError(existing, updated);
     if (transitionError) throw new DomainError(transitionError);
-    if (JSON.stringify(existing) === JSON.stringify(updated)) return existing;
     const result = this.repo.mutate((current) => ({
       ...current,
-      takeHomeAssignments: current.takeHomeAssignments.map((item) => item.id === assignmentId ? updated : item),
+      takeHomeNotes: current.takeHomeNotes.map((item) => item.id === noteId ? updated : item),
       activityRecords: [
-        activity("take_home_updated", existing.studentId, "take_home_assignment", assignmentId, this.actorStaffId ?? existing.assignedByStaffId, "Take-home updated", "blue"),
+        activity("take_home_note_updated", existing.studentId, "take_home_note", noteId, this.actorStaffId ?? existing.authorStaffId, "Take-home note updated", "blue"),
         ...current.activityRecords,
       ],
     }));
     return result instanceof Promise ? result.then((acknowledged) => acknowledged ? updated : null) : updated;
-  }
-
-  completeTakeHomeAssignment(assignmentId: string, expectedRevision: number): MutationAcknowledgement {
-    const database = this.repo.getSnapshot();
-    const existing = database.takeHomeAssignments.find((item) => item.id === assignmentId);
-    if (!existing) throw new DomainError(`Unknown take-home assignment: ${assignmentId}`);
-    const sourceLesson = database.lessonSessions.find((item) => item.id === existing.lessonSessionId) ?? null;
-    const sourceEnrolment = database.enrolments.find((item) => item.id === existing.enrolmentId) ?? null;
-    const sourceTemplate = sourceLesson ? database.lessonTemplates.find((item) => item.id === sourceLesson.lessonTemplateId) ?? null : null;
-    const sourceError = takeHomeSourceReferenceError(sourceEnrolment, sourceLesson, sourceTemplate);
-    if (sourceError) throw new DomainError(sourceError);
-    if (existing.status === "completed") return true;
-    const enrolment = database.enrolments.find((item) => item.id === existing.enrolmentId);
-    if (!enrolment || enrolment.status === "completed" || enrolment.status === "cancelled") throw new DomainError("Historical enrolments are read only");
-    if (!Number.isInteger(expectedRevision) || expectedRevision !== existing.revision) throw new DomainError("Take-home assignment revision is stale");
-    const completedAt = nowIso();
-    const updated: TakeHomeAssignment = { ...existing, status: "completed", completedAt, revision: existing.revision + 1, updatedAt: completedAt };
-    const transitionError = takeHomeAssignmentTransitionError(existing, updated);
-    if (transitionError) throw new DomainError(transitionError);
-    const result = this.repo.mutate((current) => ({
-      ...current,
-      takeHomeAssignments: current.takeHomeAssignments.map((item) => item.id === assignmentId ? updated : item),
-      activityRecords: [
-        activity("take_home_completed", existing.studentId, "take_home_assignment", assignmentId, this.actorStaffId ?? existing.assignedByStaffId, "Take-home completed", "teal"),
-        ...current.activityRecords,
-      ],
-    }));
-    return mutationAcknowledgement(result);
   }
 
   // ---------------------------------------------------------------------
@@ -1813,7 +1790,7 @@ export class EduTrackService {
         .filter((report) => report.studentId === enrolment.studentId && report.type === reportType && report.enrolmentId === enrolment.id)
         .reduce((max, report) => Math.max(max, report.versionNumber), 0);
       const lessons = database.lessonSessions.filter((lesson) => lesson.enrolmentId === enrolment.id && lesson.studentId === enrolment.studentId);
-      const assignments = database.takeHomeAssignments.filter((assignment) => assignment.enrolmentId === enrolment.id && assignment.studentId === enrolment.studentId);
+      const takeHomeNotes = database.takeHomeNotes.filter((note) => note.enrolmentId === enrolment.id && note.studentId === enrolment.studentId);
       const baseline = matchingScreening(database, enrolment);
       const updatedReview: Review = {
         ...normalizeReview(review, enrolment, completedAt),
@@ -1849,8 +1826,7 @@ export class EduTrackService {
         developmentAreas: ["Continue building independent communication"],
         lessonsCompleted: lessons.filter((lesson) => lesson.status === "completed").length,
         lessonsTotal: Math.max(lessons.length, version.lessonTemplateIds.length),
-        takeHomeCompleted: assignments.filter((assignment) => assignment.status === "completed").length,
-        takeHomeAssigned: assignments.length,
+        takeHomeNotesCount: takeHomeNotes.length,
         screeningBaselineScore: baseline?.overallScore ?? null,
         reviewOutcome: outcome,
         recommendation,
@@ -1914,6 +1890,61 @@ export class EduTrackService {
     });
     return mutationAcknowledgement(result);
   }
+}
+
+/**
+ * Every enrolment needs its review scaffolding created up front — nothing else
+ * in the app ever creates a Review row. Without this, an enrolment can never
+ * legally reach `completed` (review-gated, see `canTransition`/
+ * `enrolment_completion_requires_review`) and `createNextEnrolment` can never
+ * find the completed final review it requires. One row per review point:
+ * a mid-review (skipped for a single-lesson curriculum, which has no
+ * meaningful mid-point) and always exactly one final review.
+ */
+function scaffoldReviewsForEnrolment(enrolment: Enrolment, version: CurriculumVersion, timestamp: string): Review[] {
+  const lastLessonNumber = version.lessonTemplateIds.length;
+  const reviews: Review[] = [];
+  if (lastLessonNumber > 1) {
+    reviews.push({
+      id: nextId("REV"),
+      enrolmentId: enrolment.id,
+      studentId: enrolment.studentId,
+      curriculumVersionId: version.id,
+      reviewerId: enrolment.teacherId,
+      kind: "mid_review",
+      status: "due",
+      sessionId: null,
+      dueAfterLessonOrder: Math.max(1, Math.min(version.midReviewLessonNumber, lastLessonNumber - 1)),
+      observations: "",
+      outcome: null,
+      recommendation: null,
+      reportVersionId: null,
+      revision: 1,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      completedAt: null,
+    });
+  }
+  reviews.push({
+    id: nextId("REV"),
+    enrolmentId: enrolment.id,
+    studentId: enrolment.studentId,
+    curriculumVersionId: version.id,
+    reviewerId: enrolment.teacherId,
+    kind: "final_review",
+    status: "due",
+    sessionId: null,
+    dueAfterLessonOrder: Math.max(1, lastLessonNumber),
+    observations: "",
+    outcome: null,
+    recommendation: null,
+    reportVersionId: null,
+    revision: 1,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+    completedAt: null,
+  });
+  return reviews;
 }
 
 function normalizeReview(review: Review, enrolment: Enrolment, timestamp: string): Review {
@@ -1998,12 +2029,6 @@ function requiredText(value: string, label: string): string {
   const trimmed = value.trim();
   if (!trimmed) throw new DomainError(`${label} is required`);
   return trimmed;
-}
-
-function optionalText(value: string | null | undefined): string | null {
-  if (value === undefined || value === null) return null;
-  const trimmed = value.trim();
-  return trimmed || null;
 }
 
 function validDate(value: string, label: string): string {

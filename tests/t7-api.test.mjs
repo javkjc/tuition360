@@ -125,7 +125,7 @@ test("T7 API enforces permissions, exact provenance, and exact target version", 
   const created = await handleNextCurriculumRequest(await request(privateKey, "/api/enrolments/ENR-j-1/next", body), environment, ["ENR-j-1", "next"], options);
   assert.equal(created?.status, 200);
   const createdJson = await created?.json();
-  const next = createdJson.patch.enrolments[0];
+  const next = createdJson.responses[0].patch.enrolments[0];
   assert.equal(next.studentId, "STU-0001");
   assert.equal(next.curriculumVersionId, "CV-acp-c-v1");
   assert.equal(next.previousEnrolmentId, "ENR-j-1");
@@ -177,7 +177,7 @@ test("T7 production-shaped D1 continuation starts the next lesson delivery", asy
   const historical = {
     enrolment: before.enrolments.find((item) => item.id === "ENR-j-1"),
     lessons: before.lessonSessions.filter((item) => item.enrolmentId === "ENR-j-1"),
-    assignments: before.takeHomeAssignments.filter((item) => item.enrolmentId === "ENR-j-1"),
+    takeHomeNotes: before.takeHomeNotes.filter((item) => item.enrolmentId === "ENR-j-1"),
     review: before.reviews.find((item) => item.id === "REV-j-e1-final"),
     curriculumVersion: before.curriculumVersions.find((item) => item.id === "CV-fcp-a-v3"),
     reports: before.reportVersions.filter((item) => item.enrolmentId === "ENR-j-1"),
@@ -203,7 +203,7 @@ test("T7 production-shaped D1 continuation starts the next lesson delivery", asy
   const created = await handleNextCurriculumRequest(await request(privateKey, "/api/enrolments/ENR-j-1/next", body), environment, ["ENR-j-1", "next"], options);
   assert.equal(created?.status, 200);
   const createdJson = await created?.json();
-  const next = createdJson.patch.enrolments[0];
+  const next = createdJson.responses[0].patch.enrolments[0];
   const snapshot = await repository.loadLessonCommandSnapshot(next.id);
   assert.equal(snapshot.enrolments[0]?.previousEnrolmentId, "ENR-j-1");
   assert.equal(snapshot.enrolments[0]?.sourceReviewId, "REV-j-e1-final");
@@ -231,7 +231,7 @@ test("T7 production-shaped D1 continuation starts the next lesson delivery", asy
   assert.deepEqual(afterStart.enrolments.find((item) => item.id === "ENR-j-1"), historical.enrolment);
   assert.deepEqual(afterStart.curriculumVersions.find((item) => item.id === "CV-fcp-a-v3"), historical.curriculumVersion);
   assert.deepEqual(afterStart.lessonSessions.filter((item) => item.enrolmentId === "ENR-j-1"), historical.lessons);
-  assert.deepEqual(afterStart.takeHomeAssignments.filter((item) => item.enrolmentId === "ENR-j-1"), historical.assignments);
+  assert.deepEqual(afterStart.takeHomeNotes.filter((item) => item.enrolmentId === "ENR-j-1"), historical.takeHomeNotes);
   assert.deepEqual(afterStart.reviews.find((item) => item.id === "REV-j-e1-final"), historical.review);
   assert.deepEqual(afterStart.reportVersions.filter((item) => item.enrolmentId === "ENR-j-1"), historical.reports);
   assert.deepEqual(afterStart.reportShares.filter((item) => item.studentId === "STU-0001"), historical.shares);

@@ -46,7 +46,6 @@ test("dashboard renders derived workspace figures from seed records", async () =
   assert.match(html, /aria-current="page">Dashboard/);
   assert.doesNotMatch(html, /Your site is taking shape|codex-preview|Building your site/i);
   assert.match(html, /href="\/students"/);
-  assert.match(html, /Parent preview/);
 });
 
 test("student list and student 360 render from relational records", async () => {
@@ -105,7 +104,7 @@ test("detail routes expose contextual breadcrumbs and deterministic parent links
     ["/students/STU-0001/enrolments/ENR-j-2", "/students/STU-0001", "Back to student"],
     ["/students/STU-0001/enrolments/ENR-j-2/lessons/ENR-j-2-LES-07", "/students/STU-0001/enrolments/ENR-j-2", "Back to curriculum"],
     ["/students/STU-0001/reviews/REV-j-e1-mid", "/students/STU-0001", "Back to student"],
-    ["/reports/RPV-j-scr-v1", "/reports", "Back to reports"],
+    ["/reports/RPV-j-scr-v1", "/students/STU-0001", "Back to student"],
     ["/curriculum/CUR-fdp-b", "/curriculum", "Back to curriculum"],
   ];
 
@@ -157,8 +156,8 @@ test("curriculum library deep links resolve published definitions", async () => 
   assert.match(html, /FDP-B/);
 });
 
-test("index routes for screenings, lessons, assignments, reviews, reports, content and administration render", async () => {
-  for (const path of ["/screenings", "/lessons", "/assignments", "/reviews", "/reports", "/content"]) {
+test("index routes for screenings, lessons, reviews, reports, content and administration render", async () => {
+  for (const path of ["/screenings", "/lessons", "/reviews", "/reports", "/content"]) {
     const response = await renderWorkspace(path);
     assert.equal(response.status, 200, `${path} failed`);
     const html = await response.text();
@@ -170,30 +169,17 @@ test("index routes for screenings, lessons, assignments, reviews, reports, conte
   assert.doesNotMatch(await administration.text(), /Your site is taking shape/i);
 });
 
-test("take-home empty state and lesson, Student360, and enrolment integrations render", async () => {
-  const assignments = await renderWorkspace("/assignments");
-  assert.equal(assignments.status, 200);
-  const assignmentsHtml = await assignments.text();
-  assert.match(assignmentsHtml, /Take-home support/);
-  assert.match(assignmentsHtml, /No take-home work yet/);
-  assert.match(assignmentsHtml, /Search student, lesson or assignment/);
-
+test("take-home notes empty state and lesson, Student360, and enrolment integrations render", async () => {
   const lesson = await renderWorkspace("/students/STU-0001/enrolments/ENR-j-2/lessons/ENR-j-2-LES-07");
-  assert.match(await lesson.text(), /Take-home support/);
+  const lessonHtml = await lesson.text();
+  assert.match(lessonHtml, /Take-home notes/);
+  assert.match(lessonHtml, /No take-home notes recorded/);
 
   const student = await renderWorkspace("/students/STU-0001");
-  assert.match(await student.text(), /Take-home support/);
+  assert.match(await student.text(), /Take-home notes/);
 
   const enrolment = await renderWorkspace("/students/STU-0001/enrolments/ENR-j-2");
   assert.match(await enrolment.text(), /Take-home history/);
-});
-
-test("unknown take-home assignments remain explicit not-found states", async () => {
-  const response = await renderWorkspace("/assignments/THA-nope");
-  assert.equal(response.status, 200);
-  const html = await response.text();
-  assert.match(html, /Take-home assignment not found/);
-  assert.doesNotMatch(html, /Student J/);
 });
 
 test("screening list and completed workspace render the T2 recommendation surface", async () => {

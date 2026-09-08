@@ -116,7 +116,7 @@ test("review creation uses the derived readiness rule and does not require take-
   });
   assert.throws(() => service.startReview("REV-j-e2-final-t6", 1), /not ready/);
 
-  const noTakeHome = repository.getSnapshot().takeHomeAssignments.filter((item) => item.enrolmentId === "ENR-r-1");
+  const noTakeHome = repository.getSnapshot().takeHomeNotes.filter((item) => item.enrolmentId === "ENR-r-1");
   assert.equal(noTakeHome.length, 0);
 });
 

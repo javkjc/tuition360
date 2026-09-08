@@ -9,7 +9,7 @@ import {
   type Tuition360Resource,
   type Tuition360ResourceEnvelope,
 } from "./api-contract";
-import type { AssessmentSession, Enrolment, LessonSession, ParentDecision, ReportShare, ReportVersion, Review, TakeHomeAssignment } from "../lib/domain/types";
+import type { AssessmentSession, Enrolment, LessonSession, ParentDecision, ReportShare, ReportVersion, Review, TakeHomeNote } from "../lib/domain/types";
 import type { EduTrackDatabase, StorageAdapter } from "./storage";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -69,21 +69,14 @@ function isEnrolment(value: unknown): value is Enrolment {
     && (value.sourceReviewId === undefined || value.sourceReviewId === null || typeof value.sourceReviewId === "string");
 }
 
-function isTakeHomeAssignment(value: unknown): value is TakeHomeAssignment {
+function isTakeHomeNote(value: unknown): value is TakeHomeNote {
   return isRecord(value)
     && typeof value.id === "string"
     && typeof value.studentId === "string"
     && typeof value.enrolmentId === "string"
     && typeof value.lessonSessionId === "string"
-    && (value.title === null || typeof value.title === "string")
-    && typeof value.instructions === "string"
-    && (value.summary === null || typeof value.summary === "string")
-    && (value.attachmentRef === null || typeof value.attachmentRef === "string")
-    && (value.status === "assigned" || value.status === "completed")
-    && typeof value.assignedByStaffId === "string"
-    && typeof value.assignedAt === "string"
-    && (value.completedAt === null || typeof value.completedAt === "string")
-    && Number.isInteger(value.revision)
+    && typeof value.authorStaffId === "string"
+    && typeof value.note === "string"
     && typeof value.createdAt === "string"
     && typeof value.updatedAt === "string";
 }
@@ -188,8 +181,8 @@ function parseResourceCommandResponse(resource: Tuition360Resource, value: unkno
   if (resource === "enrolments" && isPatchArray(patch.enrolments, isEnrolment)) {
     return { resource, revision, patch: { enrolments: patch.enrolments, activityRecords } };
   }
-  if (resource === "assignments" && isPatchArray(patch.takeHomeAssignments, isTakeHomeAssignment)) {
-    return { resource, revision, patch: { takeHomeAssignments: patch.takeHomeAssignments, activityRecords } };
+  if (resource === "assignments" && isPatchArray(patch.takeHomeNotes, isTakeHomeNote)) {
+    return { resource, revision, patch: { takeHomeNotes: patch.takeHomeNotes, activityRecords } };
   }
   if (resource === "reviews" && isPatchArray(patch.reviews, isReview) && isPatchArray(patch.assessmentSessions, isAssessmentSession)) {
     return { resource, revision, patch: { reviews: patch.reviews, assessmentSessions: patch.assessmentSessions, activityRecords } };
@@ -227,7 +220,7 @@ function mergeResourcePatch(database: EduTrackDatabase, response: ResourceRespon
   if (response.resource === "assignments") {
     return {
       ...database,
-      takeHomeAssignments: mergeById(database.takeHomeAssignments, patch.takeHomeAssignments ?? []),
+      takeHomeNotes: mergeById(database.takeHomeNotes, patch.takeHomeNotes ?? []),
       activityRecords,
     };
   }
@@ -610,23 +603,26 @@ export class RemoteStorageAdapter implements StorageAdapter {
           enrolments: this.revisions.get("enrolments") ?? 0,
           reviews: this.revisions.get("reviews") ?? 0,
         };
-        return {
-          primary: await this.flushCommand(
-            `/api/enrolments/${nextEnrolment.previousEnrolmentId}/next`,
-            "POST",
-            {
-              studentId: nextEnrolment.studentId,
-              enrolmentId: nextEnrolment.id,
-              sourceReviewId: nextEnrolment.sourceReviewId,
-              curriculumId: version.definitionId,
-              curriculumVersionId: nextEnrolment.curriculumVersionId,
-              teacherId: nextEnrolment.teacherId,
-              expectedRevisions,
-            },
-            "enrolments",
-            expectedRevision,
-          ),
-        };
+        // Creating a next enrolment also scaffolds its mid/final review rows
+        // server-side (see scaffoldReviewsForEnrolment) — a real resource
+        // change with real server-assigned ids, so it must come back as its
+        // own resource in the response rather than being inferred from the
+        // client's own (differently-id'd) optimistic local computation.
+        const responses = await this.flushCommandMulti(
+          `/api/enrolments/${nextEnrolment.previousEnrolmentId}/next`,
+          "POST",
+          {
+            studentId: nextEnrolment.studentId,
+            enrolmentId: nextEnrolment.id,
+            sourceReviewId: nextEnrolment.sourceReviewId,
+            curriculumId: version.definitionId,
+            curriculumVersionId: nextEnrolment.curriculumVersionId,
+            teacherId: nextEnrolment.teacherId,
+            expectedRevisions,
+          },
+          ["enrolments", "reviews"],
+        );
+        return { primary: responses[0], sideEffects: responses.slice(1), handledResources: ["enrolments", "reviews"] };
       }
       return { primary: await this.flushCommand("/api/enrolments", "POST", { enrolment: { studentId: nextEnrolment.studentId, curriculumId: version.definitionId, curriculumVersionId: nextEnrolment.curriculumVersionId, teacherId: nextEnrolment.teacherId, startDate: nextEnrolment.startDate } }, "enrolments", expectedRevision) };
     }
@@ -672,15 +668,21 @@ export class RemoteStorageAdapter implements StorageAdapter {
     if (isLessonStart(before, after)) {
       const enrolment = after.enrolments.find((item) => item.status === "in_progress" && ["parent_accepted", "enrolled"].includes(before.enrolments.find((previous) => previous.id === item.id)?.status ?? ""));
       if (!enrolment) throw new Error("Lesson start has no transitioned enrolment");
+      // startEnrolment() can also backfill review scaffolding (see
+      // scaffoldReviewsForEnrolment in edu-track-service.ts) for an enrolment
+      // that reached delivery without any -- almost always a no-op patch, but
+      // "reviews" must still come back as its own resource with real,
+      // server-assigned ids rather than being inferred from this client's own
+      // (differently-id'd) optimistic local computation.
       const responses = await this.flushCommandMulti(
         "/api/lessons/start",
         "POST",
         { enrolmentId: enrolment.id, expectedRevisions },
-        ["lessons", "enrolments"],
+        ["lessons", "enrolments", "reviews"],
       );
       const primary = responses[0];
       if (!primary) throw new Error("Lesson start returned no primary response");
-      return { primary, sideEffects: responses.slice(1), handledResources: ["lessons", "enrolments"] };
+      return { primary, sideEffects: responses.slice(1), handledResources: ["lessons", "enrolments", "reviews"] };
     }
     const previousSessions = new Map(before.lessonSessions.map((session) => [session.id, session]));
     const changedSession = after.lessonSessions.find((session) => JSON.stringify(previousSessions.get(session.id)) !== JSON.stringify(session));
@@ -724,39 +726,26 @@ export class RemoteStorageAdapter implements StorageAdapter {
   }
 
   private async flushAssignments(before: EduTrackDatabase, after: EduTrackDatabase, expectedRevision: number): Promise<FlushResult> {
-    const previous = new Map(before.takeHomeAssignments.map((assignment) => [assignment.id, assignment]));
-    const nextAssignment = after.takeHomeAssignments.find((assignment) => !previous.has(assignment.id));
-    if (nextAssignment) {
+    const previous = new Map(before.takeHomeNotes.map((note) => [note.id, note]));
+    const nextNote = after.takeHomeNotes.find((note) => !previous.has(note.id));
+    if (nextNote) {
       return {
         primary: await this.flushCommand(
-          "/api/assignments",
+          "/api/take-home-notes",
           "POST",
-          { assignment: { lessonSessionId: nextAssignment.lessonSessionId, title: nextAssignment.title, instructions: nextAssignment.instructions, summary: nextAssignment.summary, attachmentRef: nextAssignment.attachmentRef } },
+          { note: { lessonSessionId: nextNote.lessonSessionId, note: nextNote.note } },
           "assignments",
           expectedRevision,
         ),
       };
     }
-    const changedAssignment = after.takeHomeAssignments.find((assignment) => JSON.stringify(previous.get(assignment.id)) !== JSON.stringify(assignment));
-    if (!changedAssignment) throw new Error("Assignment resource changed without a supported domain mutation");
-    const previousAssignment = previous.get(changedAssignment.id);
-    if (!previousAssignment) throw new Error("Assignment update has no previous record");
-    if (changedAssignment.status === "completed") {
-      return {
-        primary: await this.flushCommand(
-          `/api/assignments/${changedAssignment.id}/complete`,
-          "POST",
-          { revision: previousAssignment.revision },
-          "assignments",
-          expectedRevision,
-        ),
-      };
-    }
+    const changedNote = after.takeHomeNotes.find((note) => JSON.stringify(previous.get(note.id)) !== JSON.stringify(note));
+    if (!changedNote) throw new Error("Take-home note resource changed without a supported domain mutation");
     return {
       primary: await this.flushCommand(
-        `/api/assignments/${changedAssignment.id}`,
+        `/api/take-home-notes/${changedNote.id}`,
         "PATCH",
-        { revision: previousAssignment.revision, assignment: { title: changedAssignment.title, instructions: changedAssignment.instructions, summary: changedAssignment.summary, attachmentRef: changedAssignment.attachmentRef } },
+        { note: { note: changedNote.note } },
         "assignments",
         expectedRevision,
       ),

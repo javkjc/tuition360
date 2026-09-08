@@ -229,6 +229,55 @@ async function mutateResource(
   }
 }
 
+/**
+ * Enrolment creation also scaffolds the enrolment's mid/final review rows
+ * (see `scaffoldReviewsForEnrolment` in edu-track-service.ts) — a second
+ * resource besides "enrolments" changes, so this can't go through the
+ * generic single-resource `mutateResource`. The reviews write is gated on
+ * the server's own freshly-read revision rather than a client-supplied one:
+ * these are brand-new rows tied to a brand-new enrolment id, so nothing else
+ * can be racing to write them, and the client never needed to know the
+ * "reviews" resource beforehand for a plain enrolment creation.
+ */
+async function mutateEnrolmentCreation(
+  environment: Tuition360AuthEnvironment,
+  authorization: Tuition360AuthorizedRequest,
+  body: JsonRecord | null,
+  input: CreateEnrolmentInput,
+): Promise<Response> {
+  if (!environment.DB) return Response.json({ error: "production_storage_unavailable" }, { status: 503 });
+  const requestedRevision = expectedRevision(body);
+  if (requestedRevision === null) return Response.json({ error: "invalid_revision" }, { status: 400 });
+  const repository = new D1EduTrackRepository(environment.DB, authorization.scope);
+  try {
+    const before = await repository.readResource("enrolments");
+    const beforeReviews = await repository.readResource("reviews");
+    const localRepository = new EduTrackRepository(new MemoryStorageAdapter(await repository.load()));
+    const result = new EduTrackService(localRepository, authorization.staffId).createEnrolment(input);
+    const snapshot = localRepository.getSnapshot();
+    const after = extractTuition360Resource(snapshot, "enrolments");
+    const afterReviews = extractTuition360Resource(snapshot, "reviews");
+    const resultId = auditResult(result).id;
+    const effectiveTargetId = typeof resultId === "string" ? resultId : "new";
+    const audit = mutationEvent("ENROLMENT_CREATED", "enrolment", effectiveTargetId, entitySummary("enrolments", before.payload, "enrolment", effectiveTargetId), entitySummary("enrolments", after.payload, "enrolment", effectiveTargetId));
+    const revisions = await repository.replaceResources(
+      [
+        { envelope: after, expectedRevision: requestedRevision },
+        { envelope: afterReviews, expectedRevision: beforeReviews.revision },
+      ],
+      [applicationAuditStatement(environment, authorization, audit)],
+    );
+    if (revisions === null) return conflict((await repository.readResource("enrolments")).revision);
+    const response: Tuition360ResourceResponse = { resource: "enrolments", revision: revisions.get("enrolments") ?? 0, payload: after.payload };
+    return Response.json(response);
+  } catch (error: unknown) {
+    if (error instanceof DomainError || error instanceof InvalidDomainTransitionError) return Response.json({ error: "validation_failed", message: error.message }, { status: 400 });
+    const logger = createApplicationRuntimeLogger({ requestId: authorization.requestId });
+    logger.error({ event: "tuition360.t1.mutation_failed", fields: { action: "ENROLMENT_CREATED", errorName: error instanceof Error ? error.name : "UnknownError", ...payloadIntegrityLogFields(error) } });
+    return Response.json({ error: "t1_mutation_failed" }, { status: 500 });
+  }
+}
+
 function auditResult(value: unknown): Readonly<Record<string, unknown>> {
   if (!isRecord(value)) return {};
   const id = stringValue(value.id);
@@ -354,7 +403,7 @@ async function handleEnrolmentRequest(request: Request, environment: Tuition360A
   const body = requestRecord(await request.json().catch(() => null));
   if (!enrolmentId && request.method === "POST") {
     const input = createEnrolmentInput(commandValue(body, "enrolment"));
-    return input ? mutateResource(request, environment, authorization, "enrolments", "ENROLMENT_CREATED", "enrolment", "new", body, (service) => service.createEnrolment(input)) : Response.json({ error: "invalid_enrolment_request" }, { status: 400 });
+    return input ? mutateEnrolmentCreation(environment, authorization, body, input) : Response.json({ error: "invalid_enrolment_request" }, { status: 400 });
   }
   if (enrolmentId && request.method === "PATCH") {
     const input = updateEnrolmentInput(commandValue(body, "enrolment"));

@@ -21,10 +21,9 @@ export const WORKSPACE_NAV: Array<NavLinkItem> = [
   { href: "/screenings", matchPrefix: "/screenings", label: "Screening", glyph: "◌" },
   { href: "/curriculum", matchPrefix: "/curriculum", label: "Curriculum", glyph: "▦" },
   { href: "/lessons", matchPrefix: "/lessons", label: "Lessons", glyph: "▤" },
-  { href: "/assignments", matchPrefix: "/assignments", label: "Take-home", glyph: "▧" },
   { href: "/reviews", matchPrefix: "/reviews", label: "Reviews", glyph: "◫" },
   { href: "/reports", matchPrefix: "/reports", label: "Reports", glyph: "▱" },
-  { href: "/content", matchPrefix: "/content", label: "Communication", glyph: "▥" },
+  { href: "/content", matchPrefix: "/content", label: "Content library", glyph: "▥" },
   { href: "/administration", matchPrefix: "/administration", label: "Administration", glyph: "⚙" },
 ];
 
@@ -34,10 +33,9 @@ const SEGMENT_LABELS: Record<string, string> = {
   screenings: "Screening",
   curriculum: "Curriculum",
   lessons: "Lessons",
-  assignments: "Take-home",
   reviews: "Reviews",
   reports: "Reports",
-  content: "Communication",
+  content: "Content library",
   administration: "Administration",
   parent: "Parent preview",
 };
@@ -84,11 +82,6 @@ function globalBreadcrumbsForPath(pathname: string, db: ReturnType<typeof useEdu
     const definition = db.curriculumDefinitions.find((item) => item.id === segments[1]);
     return [workspace, { label: "Curriculum", href: "/curriculum" }, { label: definition?.name ?? "Curriculum" }];
   }
-  if (primary === "assignments") {
-    const assignment = db.takeHomeAssignments.find((item) => item.id === segments[1]);
-    return [workspace, { label: "Take-home", href: "/assignments" }, { label: assignment?.title ?? "Assignment" }];
-  }
-
   return [workspace, primaryItem, { label: segments[segments.length - 1] }];
 }
 
@@ -243,9 +236,6 @@ export function AppShell({ children }: { children: ReactNode }) {
                 })}
               </ol>
             </nav>
-          </div>
-          <div className="topbar-actions">
-            <Link href="/parent/report/share-token-m-scr" className="topbar-link"><Icon glyph="▱" /> Parent preview</Link>
           </div>
         </header>
         <div className="content-scroll">

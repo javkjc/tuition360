@@ -180,7 +180,7 @@ async function handleParentReportRequest(request: Request, database: D1Database 
       "id", "studentId", "enrolmentId", "type", "displayType", "versionNumber", "status", "publishedAt",
       "overallScore", "criterionBreakdown", "tierLabel", "recommendationCurriculumDefinitionId", "recommendationCurriculumVersionId", "sessionId", "teacherSummary",
       "strengths", "developmentAreas", "reviewId", "curriculumVersionId", "lessonsCompleted", "lessonsTotal",
-      "takeHomeCompleted", "takeHomeAssigned", "screeningBaselineScore", "reviewOutcome", "recommendation",
+      "takeHomeNotesCount", "screeningBaselineScore", "reviewOutcome", "recommendation",
     ]),
     student: pick(result.student, ["id", "initial"]),
     guardian: pick(result.guardian, ["relationship"]),

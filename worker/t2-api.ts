@@ -15,7 +15,7 @@ import {
   createApplicationRuntimeLogger,
   type ApplicationAuditEvent,
 } from "@zeren/reusable-auth/integration";
-import type { D1PreparedStatementLike } from "@zeren/reusable-auth/auth";
+import type { AccessIdentityConfiguration, D1PreparedStatementLike } from "@zeren/reusable-auth/auth";
 import { createAuditLogger } from "@zeren/reusable-auth/logging";
 import {
   authorizeTuition360Request,
@@ -27,6 +27,7 @@ import { InvalidDomainTransitionError } from "./domain-validation";
 
 type JsonRecord = Record<string, unknown>;
 type T2Resource = "screenings" | "students" | "enrolments" | "reports";
+type T2AuthorizationOptions = Readonly<Pick<AccessIdentityConfiguration, "keySet" | "now">>;
 
 function isRecord(value: unknown): value is JsonRecord {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -164,8 +165,8 @@ function resourceResponse(
   return { resource, revision, payload: envelope.payload };
 }
 
-async function readScreenings(request: Request, environment: Tuition360AuthEnvironment): Promise<Response> {
-  const authorization = await authorizeTuition360Request(request, environment, "screenings.read");
+async function readScreenings(request: Request, environment: Tuition360AuthEnvironment, authorizationOptions: T2AuthorizationOptions): Promise<Response> {
+  const authorization = await authorizeTuition360Request(request, environment, "screenings.read", authorizationOptions);
   if (authorization instanceof Response) return authorization;
   if (!environment.DB) return Response.json({ error: "production_storage_unavailable" }, { status: 503 });
   try {
@@ -176,8 +177,8 @@ async function readScreenings(request: Request, environment: Tuition360AuthEnvir
   }
 }
 
-async function readScreening(request: Request, environment: Tuition360AuthEnvironment, screeningId: string): Promise<Response> {
-  const authorization = await authorizeTuition360Request(request, environment, "screenings.read");
+async function readScreening(request: Request, environment: Tuition360AuthEnvironment, screeningId: string, authorizationOptions: T2AuthorizationOptions): Promise<Response> {
+  const authorization = await authorizeTuition360Request(request, environment, "screenings.read", authorizationOptions);
   if (authorization instanceof Response) return authorization;
   if (!environment.DB) return Response.json({ error: "production_storage_unavailable" }, { status: 503 });
   try {
@@ -311,18 +312,18 @@ async function recordDecision(request: Request, environment: Tuition360AuthEnvir
   }
 }
 
-async function handleScreeningRequest(request: Request, environment: Tuition360AuthEnvironment, segments: readonly string[]): Promise<Response> {
+async function handleScreeningRequest(request: Request, environment: Tuition360AuthEnvironment, segments: readonly string[], authorizationOptions: T2AuthorizationOptions): Promise<Response> {
   const screeningId = segments[0] ?? null;
   const command = segments[1] ?? null;
   if (request.method === "GET") {
-    if (!screeningId) return readScreenings(request, environment);
-    if (!command) return readScreening(request, environment, screeningId);
+    if (!screeningId) return readScreenings(request, environment, authorizationOptions);
+    if (!command) return readScreening(request, environment, screeningId, authorizationOptions);
     return Response.json({ error: "screening_not_found" }, { status: 404 });
   }
-  const authorization = await authorizeTuition360Request(request, environment, "screenings.manage", { mutation: true });
+  const authorization = await authorizeTuition360Request(request, environment, "screenings.manage", { ...authorizationOptions, mutation: true });
   if (authorization instanceof Response) return authorization;
   for (const permission of screeningMutationPermissions(command).slice(1)) {
-    const enrolmentAuthorization = await authorizeTuition360Request(request, environment, permission, { mutation: true });
+    const enrolmentAuthorization = await authorizeTuition360Request(request, environment, permission, { ...authorizationOptions, mutation: true });
     if (enrolmentAuthorization instanceof Response) return enrolmentAuthorization;
   }
   const body = requestRecord(await request.json().catch(() => null));
@@ -333,9 +334,13 @@ async function handleScreeningRequest(request: Request, environment: Tuition360A
   return new Response(null, { status: 405, headers: { Allow: "GET, POST, PATCH" } });
 }
 
-export async function handleT2Request(request: Request, environment: Tuition360AuthEnvironment): Promise<Response | null> {
+export async function handleT2Request(
+  request: Request,
+  environment: Tuition360AuthEnvironment,
+  authorizationOptions: T2AuthorizationOptions = {},
+): Promise<Response | null> {
   const pathname = new URL(request.url).pathname;
   if (pathname !== "/api/screenings" && !pathname.startsWith("/api/screenings/")) return null;
   const suffix = pathname.slice("/api/screenings".length).split("/").filter(Boolean);
-  return handleScreeningRequest(request, environment, suffix);
+  return handleScreeningRequest(request, environment, suffix, authorizationOptions);
 }

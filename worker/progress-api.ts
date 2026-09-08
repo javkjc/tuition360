@@ -10,7 +10,7 @@ export const PROGRESS_READ_PERMISSIONS = [
   "curricula.read",
   "screenings.read",
   "lessons.read",
-  "assignments.read",
+  "take_home_notes.read",
   "reviews.read",
 ] as const;
 

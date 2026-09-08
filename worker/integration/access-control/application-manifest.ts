@@ -43,8 +43,8 @@ export const TUITION360_APPLICATION_REGISTRATION = {
     permission("enrolments.manage", "Manage enrolments", "Create and update enrolments.", "Enrolments"),
     permission("lessons.read", "View lessons", "View lesson sessions and planned activities.", "Lessons"),
     permission("lessons.manage", "Manage lessons", "Record and complete lesson sessions.", "Lessons"),
-    permission("assignments.read", "View assignments", "View take-home assignments.", "Assignments"),
-    permission("assignments.manage", "Manage assignments", "Issue and update take-home assignments.", "Assignments"),
+    permission("take_home_notes.read", "View take-home notes", "View take-home notes.", "Take-home notes"),
+    permission("take_home_notes.manage", "Manage take-home notes", "Add and edit take-home notes.", "Take-home notes"),
     permission("reviews.read", "View reviews", "View review schedules and results.", "Reviews"),
     permission("reviews.manage", "Manage reviews", "Start and complete review sessions.", "Reviews"),
     permission("reports.read", "View reports", "View report versions and history.", "Reports"),
@@ -61,7 +61,7 @@ export const TUITION360_APPLICATION_REGISTRATION = {
       permissions: [
         "dashboard.read", "students.read", "students.manage", "screenings.read", "screenings.manage",
         "curricula.read", "curricula.manage", "enrolments.read", "enrolments.manage", "lessons.read", "lessons.manage",
-        "assignments.read", "assignments.manage", "reviews.read", "reviews.manage", "reports.read", "reports.manage",
+        "take_home_notes.read", "take_home_notes.manage", "reviews.read", "reviews.manage", "reports.read", "reports.manage",
         "reports.publish", "parent_reports.manage", "administration.manage",
       ],
     },
@@ -71,7 +71,7 @@ export const TUITION360_APPLICATION_REGISTRATION = {
       description: "Deliver assigned student programmes and record progress.",
       permissions: [
         "dashboard.read", "students.read", "screenings.read", "screenings.manage", "curricula.read",
-        "enrolments.read", "enrolments.manage", "lessons.read", "lessons.manage", "assignments.read", "assignments.manage",
+        "enrolments.read", "enrolments.manage", "lessons.read", "lessons.manage", "take_home_notes.read", "take_home_notes.manage",
         "reviews.read", "reviews.manage", "reports.read", "reports.manage", "reports.publish", "parent_reports.manage",
       ],
     },
