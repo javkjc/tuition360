@@ -27,13 +27,13 @@ test("production take-home note commands acknowledge only after add and edit", a
     const path = new URL(request.url).pathname;
     const body = await request.clone().json();
     calls.push(path);
-    if (path === "/api/assignments" && request.method === "POST") {
+    if (path === "/api/take-home-notes" && request.method === "POST") {
       assert.equal(body.expectedRevision, revision);
       serverService.addTakeHomeNote(body.note.lessonSessionId, body.note);
       const note = serverRepository.getSnapshot().takeHomeNotes[0];
       return Response.json({ resource: "assignments", revision: 1, patch: { takeHomeNotes: [note], activityRecords: [] } });
     }
-    const update = path.match(/^\/api\/assignments\/([^/]+)$/);
+    const update = path.match(/^\/api\/take-home-notes\/([^/]+)$/);
     if (update && request.method === "PATCH") {
       const note = serverRepository.getSnapshot().takeHomeNotes.find((item) => item.id === update[1]);
       assert.ok(note);
@@ -55,7 +55,7 @@ test("production take-home note commands acknowledge only after add and edit", a
     const updated = await service.editTakeHomeNote(note.id, { note: "Practise the words twice." });
     assert.ok(updated);
     await settle();
-    assert.deepEqual(calls, ["/api/assignments", `/api/assignments/${note.id}`]);
+    assert.deepEqual(calls, ["/api/take-home-notes", `/api/take-home-notes/${note.id}`]);
     assert.equal(repository.getSnapshot().takeHomeNotes[0].note, "Practise the words twice.");
     assert.equal(repository.getSnapshot().enrolments.find((item) => item.id === "ENR-j-2").status, "in_progress");
   } finally {

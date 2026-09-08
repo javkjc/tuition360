@@ -29,7 +29,7 @@ function dateLabel(value: string): string {
 export function LessonTakeHomePanel({ lessonSessionId }: { lessonSessionId: string }) {
   const database = useEduTrackDatabase();
   const service = useEduTrackService();
-  const canManage = useTuition360Permission("assignments.manage");
+  const canManage = useTuition360Permission("take_home_notes.manage");
   const lesson = database.lessonSessions.find((item) => item.id === lessonSessionId) ?? null;
   const notes = database.takeHomeNotes
     .filter((item) => item.lessonSessionId === lessonSessionId)

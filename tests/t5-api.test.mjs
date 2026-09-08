@@ -95,7 +95,7 @@ test("progress read API requires the full underlying read permission set", () =>
     "curricula.read",
     "screenings.read",
     "lessons.read",
-    "assignments.read",
+    "take_home_notes.read",
     "reviews.read",
   ]);
 });

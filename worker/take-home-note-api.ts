@@ -123,7 +123,7 @@ async function mutateNote(
 }
 
 export function takeHomeNoteMutationPermissions(command: "create" | "update"): readonly string[] {
-  return command === "create" || command === "update" ? ["assignments.manage"] : [];
+  return command === "create" || command === "update" ? ["take_home_notes.manage"] : [];
 }
 
 export async function handleTakeHomeNoteRequest(
@@ -136,7 +136,7 @@ export async function handleTakeHomeNoteRequest(
   const noteId = segments[0] ?? null;
   const command = segments[1] ?? null;
   if (request.method === "GET") {
-    const authorization = await authorizeTuition360Request(request, environment, "assignments.read", authorizationOptions);
+    const authorization = await authorizeTuition360Request(request, environment, "take_home_notes.read", authorizationOptions);
     if (authorization instanceof Response) return authorization;
     if (!environment.DB) return Response.json({ error: "production_storage_unavailable" }, { status: 503 });
     try {
@@ -153,7 +153,7 @@ export async function handleTakeHomeNoteRequest(
     }
   }
   if (request.method === "POST" && !noteId && segments.length === 0) {
-    const authorization = await authorizeTuition360Request(request, environment, "assignments.manage", { ...authorizationOptions, mutation: true });
+    const authorization = await authorizeTuition360Request(request, environment, "take_home_notes.manage", { ...authorizationOptions, mutation: true });
     if (authorization instanceof Response) return authorization;
     const body = requestRecord(await request.json().catch(() => null));
     const revision = expectedRevision(body);
@@ -161,7 +161,7 @@ export async function handleTakeHomeNoteRequest(
     return revision !== null && input ? mutateNote(environment, authorization, null, "create", input, revision) : Response.json({ error: "invalid_assignment_request" }, { status: 400 });
   }
   if (request.method === "PATCH" && noteId && segments.length === 1) {
-    const authorization = await authorizeTuition360Request(request, environment, "assignments.manage", { ...authorizationOptions, mutation: true });
+    const authorization = await authorizeTuition360Request(request, environment, "take_home_notes.manage", { ...authorizationOptions, mutation: true });
     if (authorization instanceof Response) return authorization;
     const body = requestRecord(await request.json().catch(() => null));
     const resourceRevision = expectedRevision(body);

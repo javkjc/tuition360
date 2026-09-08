@@ -298,10 +298,10 @@ test("a teacher can add a take-home note for their own student, but not another 
   const application = await endToEndApplication();
   const { privateKey, publicKey } = await generateKeyPair("RS256");
   const options = { keySet: async () => publicKey };
-  const environment = { ...baseEnvironment, DB: compositeDatabase(application, ["assignments.manage"], "TEACHER", "user-tan", "tan@example.invalid") };
+  const environment = { ...baseEnvironment, DB: compositeDatabase(application, ["take_home_notes.manage"], "TEACHER", "user-tan", "tan@example.invalid") };
 
   const own = await handleTakeHomeNoteRequest(
-    await requestFor(privateKey, "tan@example.invalid", "POST", "/api/assignments", { note: { lessonSessionId: "ENR-j-2-LES-06", note: "Read the words aloud." }, expectedRevision: 0 }),
+    await requestFor(privateKey, "tan@example.invalid", "POST", "/api/take-home-notes", { note: { lessonSessionId: "ENR-j-2-LES-06", note: "Read the words aloud." }, expectedRevision: 0 }),
     environment,
     [],
     options,
@@ -309,7 +309,7 @@ test("a teacher can add a take-home note for their own student, but not another 
   assert.equal(own.status, 200, JSON.stringify(await own.clone().json().catch(() => null)));
 
   const other = await handleTakeHomeNoteRequest(
-    await requestFor(privateKey, "tan@example.invalid", "POST", "/api/assignments", { note: { lessonSessionId: "ENR-k-1-LES-01", note: "Not yours to note." }, expectedRevision: 0 }),
+    await requestFor(privateKey, "tan@example.invalid", "POST", "/api/take-home-notes", { note: { lessonSessionId: "ENR-k-1-LES-01", note: "Not yours to note." }, expectedRevision: 0 }),
     environment,
     [],
     options,

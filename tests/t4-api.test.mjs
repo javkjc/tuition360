@@ -14,19 +14,19 @@ const environment = {
   CLOUDFLARE_ACCESS_AUD: "tuition360-test-audience",
 };
 
-test("take-home note mutations use assignments.manage and reads use assignments.read", () => {
-  assert.deepEqual(takeHomeNoteMutationPermissions("create"), ["assignments.manage"]);
-  assert.deepEqual(takeHomeNoteMutationPermissions("update"), ["assignments.manage"]);
+test("take-home note mutations use take_home_notes.manage and reads use take_home_notes.read", () => {
+  assert.deepEqual(takeHomeNoteMutationPermissions("create"), ["take_home_notes.manage"]);
+  assert.deepEqual(takeHomeNoteMutationPermissions("update"), ["take_home_notes.manage"]);
 });
 
 test("take-home note reads require the reusable auth boundary", async () => {
-  const response = await handleTakeHomeNoteRequest(new Request("https://tuition.example.invalid/api/assignments"), environment, []);
+  const response = await handleTakeHomeNoteRequest(new Request("https://tuition.example.invalid/api/take-home-notes"), environment, []);
   assert.equal(response?.status, 401);
   assert.deepEqual(await response?.json(), { error: "authentication_required" });
 });
 
 test("take-home note mutations authorize before parsing spoofable ownership fields", async () => {
-  const response = await handleTakeHomeNoteRequest(new Request("https://tuition.example.invalid/api/assignments", {
+  const response = await handleTakeHomeNoteRequest(new Request("https://tuition.example.invalid/api/take-home-notes", {
     method: "POST",
     headers: { Origin: "https://tuition.example.invalid", "Content-Type": "application/json" },
     body: JSON.stringify({ studentId: "STU-0002", enrolmentId: "ENR-other", note: { lessonSessionId: "ENR-j-2-LES-06", note: "spoofed" } }),
@@ -36,13 +36,13 @@ test("take-home note mutations authorize before parsing spoofable ownership fiel
 });
 
 test("generic take-home note PUT is retired", async () => {
-  const response = await handleTakeHomeNoteRequest(new Request("https://tuition.example.invalid/api/assignments/THN-1", { method: "PUT" }), environment, ["THN-1"]);
+  const response = await handleTakeHomeNoteRequest(new Request("https://tuition.example.invalid/api/take-home-notes/THN-1", { method: "PUT" }), environment, ["THN-1"]);
   assert.equal(response?.status, 410);
   assert.equal(response?.headers.get("Allow"), "GET, POST, PATCH");
 });
 
 test("cross-origin take-home note mutations fail before authorization work", async () => {
-  const response = await handleTakeHomeNoteRequest(new Request("https://tuition.example.invalid/api/assignments", {
+  const response = await handleTakeHomeNoteRequest(new Request("https://tuition.example.invalid/api/take-home-notes", {
     method: "POST",
     headers: { Origin: "https://evil.example.invalid", "Content-Type": "application/json" },
     body: JSON.stringify({ note: { lessonSessionId: "ENR-j-2-LES-06", note: "not saved" }, expectedRevision: 0 }),
@@ -88,7 +88,7 @@ test("authenticated production note edit retry is idempotent when nothing change
             },
             async all() {
               if (sql.includes("FROM roles")) return { results: [{ id: "role-1", role_key: "TEACHER", name: "Teacher", description: null, is_system: 0, manifest_key: "TEACHER", source: "APPLICATION_DEFAULT", lifecycle_status: "ACTIVE", created_at: "2026-01-01", updated_at: "2026-01-01" }] };
-              if (sql.includes("SELECT DISTINCT p.key")) return { results: [{ key: "assignments.manage" }] };
+              if (sql.includes("SELECT DISTINCT p.key")) return { results: [{ key: "take_home_notes.manage" }] };
               if (sql.includes("FROM tuition360_take_home_notes")) return { results: [payloadRow("assignments", updated.id)] };
               return { results: [] };
             },
@@ -100,7 +100,7 @@ test("authenticated production note edit retry is idempotent when nothing change
       };
     },
   };
-  const response = await handleTakeHomeNoteRequest(new Request(`https://tuition.example.invalid/api/assignments/${updated.id}`, {
+  const response = await handleTakeHomeNoteRequest(new Request(`https://tuition.example.invalid/api/take-home-notes/${updated.id}`, {
     method: "PATCH",
     headers: { Origin: "https://tuition.example.invalid", "Cf-Access-Jwt-Assertion": token, "Content-Type": "application/json" },
     body: JSON.stringify({ expectedRevision: 3, note: { note: "Read the words aloud twice." } }),

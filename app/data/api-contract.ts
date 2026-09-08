@@ -138,7 +138,7 @@ export const TUITION360_RESOURCE_CONFIG = {
   enrolments: { readPermission: "enrolments.read", managePermission: "enrolments.manage" },
   screenings: { readPermission: "screenings.read", managePermission: "screenings.manage" },
   lessons: { readPermission: "lessons.read", managePermission: "lessons.manage" },
-  assignments: { readPermission: "assignments.read", managePermission: "assignments.manage" },
+  assignments: { readPermission: "take_home_notes.read", managePermission: "take_home_notes.manage" },
   reviews: { readPermission: "reviews.read", managePermission: "reviews.manage" },
   reports: { readPermission: "reports.read", managePermission: "reports.manage" },
 } as const satisfies Readonly<Record<Tuition360Resource, Readonly<{

@@ -731,7 +731,7 @@ export class RemoteStorageAdapter implements StorageAdapter {
     if (nextNote) {
       return {
         primary: await this.flushCommand(
-          "/api/assignments",
+          "/api/take-home-notes",
           "POST",
           { note: { lessonSessionId: nextNote.lessonSessionId, note: nextNote.note } },
           "assignments",
@@ -743,7 +743,7 @@ export class RemoteStorageAdapter implements StorageAdapter {
     if (!changedNote) throw new Error("Take-home note resource changed without a supported domain mutation");
     return {
       primary: await this.flushCommand(
-        `/api/assignments/${changedNote.id}`,
+        `/api/take-home-notes/${changedNote.id}`,
         "PATCH",
         { note: { note: changedNote.note } },
         "assignments",

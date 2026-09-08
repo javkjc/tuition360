@@ -226,9 +226,9 @@ their production mutation boundary is immutable; snapshotting those fields is
 deferred debt. No attachment storage exists in the current architecture, so
 T4 keeps a nullable reference-ready column but rejects non-null attachment input.
 
-`GET /api/assignments`, `GET /api/assignments/:id`, `POST /api/assignments`,
-`PATCH /api/assignments/:id`, and `POST /api/assignments/:id/complete` use
-`assignments.read` for reads and `assignments.manage` for mutations. Production
+`GET /api/take-home-notes`, `GET /api/take-home-notes/:id`, `POST /api/take-home-notes`,
+`PATCH /api/take-home-notes/:id`, and `POST /api/take-home-notes/:id/complete` use
+`take_home_notes.read` for reads and `take_home_notes.manage` for mutations. Production
 commands stage the domain change locally, then return success only after one D1
 batch has committed the assignment, activity record, resource revision, and
 application audit event. A failure reconciles the remote snapshot. Demo uses
