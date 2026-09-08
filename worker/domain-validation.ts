@@ -328,6 +328,9 @@ function validateImmutableCollections(before: EduTrackDatabase, after: EduTrackD
     if (version.definitionId !== next.definitionId || version.versionNumber !== next.versionNumber) {
       throw new InvalidDomainTransitionError("curriculum_version_immutable");
     }
+    if (next.status !== "draft" && next.status !== "published") {
+      throw new InvalidDomainTransitionError("curriculum_version_immutable");
+    }
   }
   for (const version of before.rubricVersions) {
     const next = existingById(after.rubricVersions, version.id);
