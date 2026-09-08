@@ -20,6 +20,7 @@ import { extractTuition360Resource } from "../app/data/api-contract.ts";
 import { D1EduTrackRepository } from "../worker/repositories/d1-edutrack-repository.ts";
 import { FULL_ACCESS_SCOPE } from "../worker/integration/access-control/access-scope.ts";
 import { handleT1Request } from "../worker/t1-api.ts";
+import { handleT2Request } from "../worker/t2-api.ts";
 import { handleLessonRequest } from "../worker/lesson-api.ts";
 
 function serviceFixture() {
@@ -435,60 +436,91 @@ test("D1 path: a failure anywhere in the batch rolls back the enrolment AND its 
 
 // ---------------------------------------------------------------------------
 // D1 / production path for startEnrolment's backfill: the screening ->
-// recommendation -> parent-accept portion goes through the real domain
-// service against a real D1-loaded snapshot (worker/t2-api.ts's screening
-// routes don't accept the test-injectable authorizationOptions the other
-// worker routes do, so there's no way to drive them through the full JWT/
-// HTTP layer here) -- but startEnrolment itself, which is what this fix
-// actually changed, goes through the real handleLessonRequest HTTP route.
+// recommendation -> parent-accept portion now goes through the real T1/T2
+// HTTP routes with full JWT authorization, exactly like the rest of this
+// file -- worker/t2-api.ts previously didn't accept the test-injectable
+// authorizationOptions the other worker routes do, which is what forced this
+// helper to drive the flow directly against the domain service before.
+// startEnrolment itself, which is what the review-scaffolding fix actually
+// changed, goes through the real handleLessonRequest HTTP route below.
 // ---------------------------------------------------------------------------
 
 async function seedRecommendedEnrolment(application) {
   const setup = new D1EduTrackRepository(application.applicationD1, FULL_ACCESS_SCOPE);
-  const before = await setup.load();
-  // Mirrors real request boundaries: a screening session is created and
-  // persisted (POST /api/screenings) before it's ever completed (POST
-  // .../complete) -- completing it in the same D1 write as creating it
-  // trips the enrolment's compound (source_screening_id, student_id) FK,
-  // since assessment_sessions persists after enrolments in PERSISTENCE_ORDER
-  // and production never needs it to, because the screening already exists
-  // in D1 by the time completion happens.
-  const stageOne = new EduTrackRepository(new MemoryStorageAdapter(before));
-  const stageOneService = new EduTrackService(stageOne, "STF-tan");
-  const student = stageOneService.createStudent({
-    name: "HTTP Screening Flow Student",
-    dateOfBirth: "2017-08-01",
-    schoolLevel: "Primary 2",
-    assignedTeacherId: "STF-tan",
-    notes: "",
-  });
-  const screeningId = stageOneService.startScreening(student.id, "STF-tan");
-  const afterStart = stageOne.getSnapshot();
-  const studentsRevisionBefore = (await setup.readResource("students")).revision;
-  const screeningsRevisionBefore = (await setup.readResource("screenings")).revision;
-  const startRevisions = await setup.replaceResources([
-    { envelope: extractTuition360Resource(afterStart, "students"), expectedRevision: studentsRevisionBefore },
-    { envelope: extractTuition360Resource(afterStart, "screenings"), expectedRevision: screeningsRevisionBefore },
-  ]);
-  assert.ok(startRevisions, "seeding the student and started screening must succeed");
+  const { privateKey, publicKey } = await generateKeyPair("RS256");
+  const options = { keySet: async () => publicKey };
+  const environment = {
+    ...baseEnvironment,
+    DB: compositeDatabase(application, ["students.manage", "screenings.manage", "enrolments.manage"]),
+  };
 
-  const stageTwoBefore = await setup.load();
-  const stageTwo = new EduTrackRepository(new MemoryStorageAdapter(stageTwoBefore));
-  const stageTwoService = new EduTrackService(stageTwo, "STF-tan");
-  stageTwoService.completeScreening(screeningId, ["90", "90", "90", "90"], "Strong baseline across every category.");
-  const afterScreening = stageTwo.getSnapshot();
-  const recommended = afterScreening.enrolments.find((item) => item.studentId === student.id && item.sourceScreeningId === screeningId);
+  // --- Create the student through the real T1 HTTP route. ---
+  const studentsRevisionBeforeCreate = (await setup.readResource("students")).revision;
+  const studentBody = {
+    student: { name: "HTTP Screening Flow Student", dateOfBirth: "2017-08-01", schoolLevel: "Primary 2", assignedTeacherId: "STF-tan", notes: "" },
+    expectedRevision: studentsRevisionBeforeCreate,
+  };
+  const studentResponse = await handleT1Request(await postJson(privateKey, "/api/students", studentBody), environment, options);
+  assert.equal(studentResponse?.status, 200, JSON.stringify(await studentResponse?.clone().json().catch(() => null)));
+  const student = (await studentResponse.json()).payload.students.find((item) => item.name === "HTTP Screening Flow Student");
+  assert.ok(student, "the new student must be in the response payload");
+
+  // --- Start the screening through the real T2 HTTP route. Mirrors real
+  // request boundaries: the screening session is created and persisted
+  // (POST /api/screenings) before it's ever completed (POST .../complete)
+  // -- completing it in the same D1 write as creating it trips the
+  // enrolment's compound (source_screening_id, student_id) FK, since
+  // assessment_sessions persists after enrolments in PERSISTENCE_ORDER and
+  // production never needs it to, because the screening already exists in
+  // D1 by the time completion happens. ---
+  const screeningsRevisionBeforeStart = (await setup.readResource("screenings")).revision;
+  const startBody = { screening: { studentId: student.id }, expectedRevision: screeningsRevisionBeforeStart };
+  const startResponse = await handleT2Request(await postJson(privateKey, "/api/screenings", startBody), environment, options);
+  assert.equal(startResponse?.status, 200, JSON.stringify(await startResponse?.clone().json().catch(() => null)));
+  const screening = (await startResponse.json()).payload.assessmentSessions.find((item) => item.studentId === student.id && item.status === "draft");
+  assert.ok(screening, "the new screening must be in the response payload");
+
+  // --- Complete the screening through the real T2 HTTP route -- this is
+  // what creates the recommendation enrolment directly, bypassing
+  // createEnrolment entirely. ---
+  const revisionsBeforeComplete = {
+    screenings: (await setup.readResource("screenings")).revision,
+    students: (await setup.readResource("students")).revision,
+    enrolments: (await setup.readResource("enrolments")).revision,
+    reports: (await setup.readResource("reports")).revision,
+  };
+  const completeBody = {
+    screening: { scores: ["90", "90", "90", "90"], observations: "Strong baseline across every category." },
+    expectedRevision: revisionsBeforeComplete.screenings,
+    expectedRevisions: { students: revisionsBeforeComplete.students, enrolments: revisionsBeforeComplete.enrolments, reports: revisionsBeforeComplete.reports },
+  };
+  const completeResponse = await handleT2Request(await postJson(privateKey, `/api/screenings/${screening.id}/complete`, completeBody), environment, options);
+  assert.equal(completeResponse?.status, 200, JSON.stringify(await completeResponse?.clone().json().catch(() => null)));
+  const enrolmentsAfterComplete = (await completeResponse.json()).responses.find((item) => item.resource === "enrolments");
+  assert.ok(enrolmentsAfterComplete, "the complete response must include the enrolments resource");
+  const recommended = enrolmentsAfterComplete.payload.enrolments.find((item) => item.studentId === student.id && item.sourceScreeningId === screening.id);
   assert.ok(recommended, "completeScreening must create the recommendation enrolment");
-  stageTwoService.recordRecommendationDecision(screeningId, "accepted");
-  const after = stageTwo.getSnapshot();
-  assert.equal(after.reviews.filter((review) => review.enrolmentId === recommended.id).length, 0, "no reviews yet -- delivery hasn't started");
-
-  const resources = ["students", "screenings", "enrolments", "reports"];
-  const currentRevisions = await Promise.all(resources.map(async (resource) => (await setup.readResource(resource)).revision));
-  const revisions = await setup.replaceResources(
-    resources.map((resource, index) => ({ envelope: extractTuition360Resource(after, resource), expectedRevision: currentRevisions[index] })),
+  assert.equal(recommended.status, "recommended");
+  assert.equal(
+    application.database.prepare("SELECT count(*) AS count FROM tuition360_reviews WHERE enrolment_id = ?").get(recommended.id).count,
+    0,
+    "the recommendation enrolment must not have reviews yet -- it hasn't started delivery",
   );
-  assert.ok(revisions, "seeding the recommended, accepted enrolment must succeed");
+
+  // --- Record the parent's acceptance through the real T2 HTTP route. ---
+  const enrolmentsRevisionBeforeDecision = (await setup.readResource("enrolments")).revision;
+  const decisionBody = { decision: "accepted", expectedRevision: enrolmentsRevisionBeforeDecision };
+  const decisionResponse = await handleT2Request(await postJson(privateKey, `/api/screenings/${screening.id}/decision`, decisionBody), environment, options);
+  assert.equal(decisionResponse?.status, 200, JSON.stringify(await decisionResponse?.clone().json().catch(() => null)));
+  assert.equal(
+    application.database.prepare("SELECT status FROM tuition360_enrolments WHERE id = ?").get(recommended.id).status,
+    "parent_accepted",
+  );
+  assert.equal(
+    application.database.prepare("SELECT count(*) AS count FROM tuition360_reviews WHERE enrolment_id = ?").get(recommended.id).count,
+    0,
+    "accepting the recommendation still must not scaffold reviews -- delivery hasn't started",
+  );
 
   const [lessonsRevision, enrolmentsRevision] = await Promise.all([
     setup.readResource("lessons").then((resource) => resource.revision),
