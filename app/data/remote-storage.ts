@@ -10,6 +10,7 @@ import {
   type Tuition360ResourceEnvelope,
 } from "./api-contract";
 import type { AssessmentSession, Enrolment, LessonSession, ParentDecision, ReportShare, ReportVersion, Review, TakeHomeNote } from "../lib/domain/types";
+import { activeEnrolmentsBlockingArchive } from "../lib/domain/curriculum-validation";
 import type { EduTrackDatabase, StorageAdapter } from "./storage";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -415,7 +416,14 @@ export class RemoteStorageAdapter implements StorageAdapter {
 
     const archivedVersion = after.curriculumVersions.find((item) => previousVersions.get(item.id)?.status === "published" && item.status === "archived");
     if (archivedVersion) {
-      return { primary: await this.flushCommand(`/api/curricula/${archivedVersion.id}/archive`, "POST", {}, "curricula", expectedRevision) };
+      // The local optimistic call only reaches this diff if it already succeeded, and
+      // `archiveCurriculumVersion` only succeeds despite active enrolments when `force`
+      // was passed — so re-evaluating the same shared predicate the domain method used
+      // against `before` tells us, without a side channel, whether force needs to be
+      // replayed against the server (which independently re-checks the same invariant).
+      const activeEnrolments = activeEnrolmentsBlockingArchive(before.enrolments, archivedVersion.id);
+      const body = activeEnrolments.length > 0 ? { force: true } : {};
+      return { primary: await this.flushCommand(`/api/curricula/${archivedVersion.id}/archive`, "POST", body, "curricula", expectedRevision) };
     }
 
     const changedVersionFields = after.curriculumVersions.find((item) => {
@@ -475,7 +483,24 @@ export class RemoteStorageAdapter implements StorageAdapter {
   private async flushReportShares(before: EduTrackDatabase, after: EduTrackDatabase, expectedRevision: number): Promise<FlushResult> {
     const previousShares = new Map(before.reportShares.map((share) => [share.id, share]));
     const newShare = after.reportShares.find((share) => !previousShares.has(share.id));
-    if (!newShare) throw new Error("Reports resource changed without a supported domain mutation");
+    if (!newShare) {
+      // No new share row: the only other supported mutation is a standalone revoke, which
+      // flips exactly one existing share to `revoked` without issuing a replacement.
+      const revokedOnly = after.reportShares.find((share) => {
+        const previous = previousShares.get(share.id);
+        return previous !== undefined && previous.status !== "revoked" && share.status === "revoked";
+      });
+      if (!revokedOnly) throw new Error("Reports resource changed without a supported domain mutation");
+      return {
+        primary: await this.flushCommand(
+          `/api/reports/${revokedOnly.reportVersionId}/shares/${revokedOnly.id}/revoke`,
+          "POST",
+          {},
+          "reports",
+          expectedRevision,
+        ),
+      };
+    }
     // A create-only mutation adds one share. A "resend" (revoke-and-replace) adds one share
     // *and* flips an existing share for the same guardian/report to revoked in the same
     // transform — that combination is what distinguishes the two client-side calls.

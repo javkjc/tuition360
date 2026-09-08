@@ -382,25 +382,52 @@ function AmendAction({ definitionId, onAmended }: { definitionId: string; onAmen
 }
 
 function ArchiveAction({ versionId }: { versionId: string }) {
+  const db = useEduTrackDatabase();
   const service = useEduTrackService();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const archive = async () => {
+  const [blockedCount, setBlockedCount] = useState<number | null>(null);
+
+  const activeEnrolmentCount = db.enrolments.filter(
+    (item) => item.curriculumVersionId === versionId && item.status !== "completed" && item.status !== "cancelled",
+  ).length;
+
+  const archive = async (force: boolean) => {
     if (busy) return;
-    if (!window.confirm("Archive this version? It will stop being offered for new enrolments; existing enrolments are unaffected.")) return;
+    if (!force && !window.confirm("Archive this version? It will stop being offered for new enrolments; existing enrolments are unaffected.")) return;
     setBusy(true);
     setError(null);
     try {
-      service.archiveCurriculumVersion(versionId);
+      service.archiveCurriculumVersion(versionId, force ? { force: true } : undefined);
+      setBlockedCount(null);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not archive this version");
+      if (!force && cause instanceof Error && cause.message.startsWith("Cannot archive:")) {
+        setBlockedCount(activeEnrolmentCount);
+      } else {
+        setError(cause instanceof Error ? cause.message : "Could not archive this version");
+      }
     } finally {
       setBusy(false);
     }
   };
+
+  const forceArchive = () => {
+    if (busy) return;
+    const noun = blockedCount === 1 ? "enrolment is" : "enrolments are";
+    if (!window.confirm(`${blockedCount} active ${noun} still pinned to this version. They will keep their pinned version, but no new enrolments will be able to select this version again. Archive anyway?`)) return;
+    void archive(true);
+  };
+
   return (
     <>
-      <Button variant="danger" onClick={archive} disabled={busy}>Archive version</Button>
+      {blockedCount !== null ? (
+        <>
+          <span className="form-error" role="alert">{`Cannot archive: ${blockedCount} active enrolment${blockedCount === 1 ? "" : "s"} still pinned to this version.`}</span>
+          <Button variant="danger" onClick={forceArchive} disabled={busy}>Archive anyway ({blockedCount} active) <Icon glyph="!" /></Button>
+        </>
+      ) : (
+        <Button variant="danger" onClick={() => archive(false)} disabled={busy}>Archive version</Button>
+      )}
       {error ? <span className="form-error" role="alert">{error}</span> : null}
     </>
   );

@@ -1,4 +1,4 @@
-import type { LessonTemplate } from "./types";
+import type { Enrolment, LessonTemplate } from "./types";
 
 export const CURRICULUM_DEFINITION_LIMITS = {
   maxNameLength: 160,
@@ -130,4 +130,21 @@ export function curriculumPublishReadinessErrors(
     errors.push("Final review requirements must be recorded before publishing");
   }
   return errors;
+}
+
+/**
+ * Enrolments still pinned to a curriculum version that are not in a terminal
+ * state — the exact set that blocks archiving that version. Shared by the
+ * domain guard in `EduTrackService.archiveCurriculumVersion` (which enforces
+ * the block) and the client's diff-based sync layer (which, given only a
+ * before/after snapshot with no side channel for caller intent, has to work
+ * out on its own whether a locally-succeeded archive needed `force` in order
+ * to replay that same flag against the real HTTP API) — one predicate, two
+ * call sites that each need it for a different reason.
+ */
+export function activeEnrolmentsBlockingArchive(
+  enrolments: readonly Pick<Enrolment, "curriculumVersionId" | "status">[],
+  versionId: string,
+): readonly Pick<Enrolment, "curriculumVersionId" | "status">[] {
+  return enrolments.filter((item) => item.curriculumVersionId === versionId && item.status !== "completed" && item.status !== "cancelled");
 }

@@ -680,6 +680,27 @@ export class D1EduTrackRepository {
     const collections = PERSISTENCE_ORDER.filter((collection) => requestedCollections.has(collection));
     for (const collection of collections) {
       const previous = new Map(collectionEntries(before, collection).map((entity) => [entity.id, JSON.stringify(entity)]));
+      if (collection === "lessonTemplates") {
+        // `(curriculum_version_id, order)` is a unique index, and a reorder that swaps two
+        // templates' positions (the common case) would otherwise UPSERT the new orders one
+        // row at a time within the same transaction — SQLite checks UNIQUE constraints
+        // immediately, not at commit, so the second row's new value can collide with the
+        // first row's still-unwritten old value even though the final set of orders is
+        // perfectly valid. Moving every changed row to a disjoint negative temporary order
+        // first (SQLite orders are always positive) clears the index before any row claims
+        // its real final position, so no interleaving of old/new values can ever collide.
+        const existingIds = new Set(collectionEntries(before, collection).map((entity) => entity.id));
+        const changedExisting = collectionEntries(nextDatabase, collection).filter(
+          (entity) => existingIds.has(entity.id) && previous.get(entity.id) !== JSON.stringify(entity),
+        );
+        changedExisting.forEach((entity, index) => {
+          statements.push(
+            this.database
+              .prepare("UPDATE tuition360_lesson_templates SET payload = json_set(payload, '$.order', ?) WHERE id = ?")
+              .bind(-(index + 1), entity.id),
+          );
+        });
+      }
       for (const entity of collectionEntries(nextDatabase, collection)) {
         if (previous.get(entity.id) === JSON.stringify(entity)) continue;
         const tokenHash = collection === "reportShares"

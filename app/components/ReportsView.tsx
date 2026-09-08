@@ -209,6 +209,26 @@ function ShareRecordPanel({ report }: { report: ReportVersion }) {
     }
   };
 
+  const revokeShare = async (shareId: string) => {
+    if (busy) return;
+    if (!window.confirm("Revoke this share link? The guardian will no longer be able to open it.")) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const result = service.revokeReportShare(shareId);
+      const share = result instanceof Promise ? await result : result;
+      if (!share) {
+        setError("The link could not be revoked. Please try again.");
+        return;
+      }
+      setRevealedUrl(null);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not revoke the share");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const copyLink = async (url: string) => {
     try {
       await navigator.clipboard.writeText(url);
@@ -246,7 +266,10 @@ function ShareRecordPanel({ report }: { report: ReportVersion }) {
       {shareable && canManageShares ? (
         <div className="panel-footer-action next-curriculum-action">
           {activeShare ? (
-            <Button variant="secondary" onClick={() => resendShare(activeShare.id)} disabled={busy}>Resend link <Icon glyph="↻" /></Button>
+            <>
+              <Button variant="secondary" onClick={() => resendShare(activeShare.id)} disabled={busy}>Resend link <Icon glyph="↻" /></Button>
+              <Button variant="ghost" onClick={() => revokeShare(activeShare.id)} disabled={busy}>Revoke</Button>
+            </>
           ) : guardians.length === 0 ? (
             <span className="helper-text">Add a guardian to this student before sharing.</span>
           ) : (
@@ -276,6 +299,7 @@ function ShareRecordPanel({ report }: { report: ReportVersion }) {
               <span>{guardianLabel(guardians, share.guardianId)}</span>
               <StatusPill tone={shareStatusTone(share.status)}>{shareStatusLabel(share.status)}</StatusPill>
               <small>{`${share.createdAt.slice(0, 10)}${share.expiresAt ? ` · expires ${share.expiresAt.slice(0, 10)}` : ""}`}</small>
+              {share.token ? <Link href={`/parent/report/${share.token}`} className="button button-ghost button-compact">Open preview</Link> : null}
             </div>
           ))}
         </div>
