@@ -407,11 +407,12 @@ function validateImmutableCollections(before: EduTrackDatabase, after: EduTrackD
 export function validateResourceTransition(
   before: EduTrackDatabase,
   after: EduTrackDatabase,
-  resource: Tuition360Resource,
+  resources: Tuition360Resource | readonly Tuition360Resource[],
   deferredCollections: ReadonlySet<string> = new Set(),
 ): void {
   validateReferences(after, deferredCollections);
-  if (resource !== "dashboard") {
+  const resourceList = Array.isArray(resources) ? resources : [resources];
+  if (resourceList.some((resource) => resource !== "dashboard")) {
     validateImmutableCollections(before, after);
     validateEnrolmentTransitions(before, after);
   }
