@@ -550,6 +550,77 @@ test("D1 path: the archive route blocks when active enrolments exist, and the fo
   );
 });
 
+test("D1 path: reordering lesson templates against a stale revision is rejected with a 409 conflict, and the persisted order is untouched", async () => {
+  const application = await applicationDatabase();
+  const { privateKey, publicKey } = await generateKeyPair("RS256");
+  const token = await identityToken(privateKey);
+  const environment = { ...baseEnvironment, DB: compositeDatabase(application, ["curricula.read", "curricula.manage"]) };
+  const headers = { "Cf-Access-Jwt-Assertion": token, Origin: "https://tuition.example.invalid", "Content-Type": "application/json" };
+  const options = { keySet: async () => publicKey };
+
+  const created = await handleCurriculumRequest(
+    new Request("https://tuition.example.invalid/api/curricula", { method: "POST", headers, body: JSON.stringify({ ...baseCurriculumInput(), expectedRevision: 1 }) }),
+    environment,
+    [],
+    options,
+  );
+  assert.equal(created?.status, 200);
+  const createdBody = await created.json();
+  const draftVersion = createdBody.payload.curriculumVersions.find((item) => item.status === "draft");
+  let revision = createdBody.revision;
+
+  const templateInput = (title) => ({ title, overview: "Overview", objectives: ["Objective one"], plannedActivities: ["Activity one"], expectedRevision: revision });
+
+  const firstAdded = await handleCurriculumRequest(
+    new Request(`https://tuition.example.invalid/api/curricula/${draftVersion.id}/lessons`, { method: "POST", headers, body: JSON.stringify(templateInput("Lesson A")) }),
+    environment, [draftVersion.id, "lessons"], options,
+  );
+  assert.equal(firstAdded?.status, 200);
+  revision = (await firstAdded.json()).revision;
+
+  const secondAdded = await handleCurriculumRequest(
+    new Request(`https://tuition.example.invalid/api/curricula/${draftVersion.id}/lessons`, { method: "POST", headers, body: JSON.stringify(templateInput("Lesson B")) }),
+    environment, [draftVersion.id, "lessons"], options,
+  );
+  assert.equal(secondAdded?.status, 200);
+  const secondBody = await secondAdded.json();
+  revision = secondBody.revision;
+  const templates = secondBody.payload.lessonTemplates.filter((item) => item.curriculumVersionId === draftVersion.id).sort((a, b) => a.order - b.order);
+  assert.equal(templates.length, 2);
+  const [first, second] = templates;
+  const orderBefore = application.database.prepare("SELECT id, json_extract(payload, '$.order') AS position FROM tuition360_lesson_templates WHERE curriculum_version_id = ? ORDER BY json_extract(payload, '$.order')").all(draftVersion.id);
+
+  // A stale expectedRevision (one behind current) must be rejected as a conflict, not applied.
+  const staleReorder = await handleCurriculumRequest(
+    new Request(`https://tuition.example.invalid/api/curricula/${draftVersion.id}/lessons/reorder`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ orderedTemplateIds: [second.id, first.id], expectedRevision: revision - 1 }),
+    }),
+    environment, [draftVersion.id, "lessons", "reorder"], options,
+  );
+  assert.equal(staleReorder?.status, 409);
+  const conflictBody = await staleReorder.json();
+  assert.equal(conflictBody.error, "resource_conflict");
+  assert.equal(conflictBody.revision, revision, "the conflict response reports the actual current revision");
+  const orderAfterConflict = application.database.prepare("SELECT id, json_extract(payload, '$.order') AS position FROM tuition360_lesson_templates WHERE curriculum_version_id = ? ORDER BY json_extract(payload, '$.order')").all(draftVersion.id);
+  assert.deepEqual(orderAfterConflict, orderBefore, "a stale reorder attempt must not silently corrupt the persisted order");
+
+  // The same reorder replayed against the correct current revision succeeds.
+  const freshReorder = await handleCurriculumRequest(
+    new Request(`https://tuition.example.invalid/api/curricula/${draftVersion.id}/lessons/reorder`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ orderedTemplateIds: [second.id, first.id], expectedRevision: revision }),
+    }),
+    environment, [draftVersion.id, "lessons", "reorder"], options,
+  );
+  assert.equal(freshReorder?.status, 200);
+  const orderAfterSuccess = application.database.prepare("SELECT id, json_extract(payload, '$.order') AS position FROM tuition360_lesson_templates WHERE curriculum_version_id = ? ORDER BY json_extract(payload, '$.order')").all(draftVersion.id);
+  assert.equal(orderAfterSuccess[0].id, second.id);
+  assert.equal(orderAfterSuccess[1].id, first.id);
+});
+
 test("a GET with no path segments is not intercepted — falls through to the generic bulk resource read", async () => {
   const response = await handleCurriculumRequest(
     new Request("https://tuition.example.invalid/api/curricula"),

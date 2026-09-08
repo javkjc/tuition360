@@ -4,6 +4,7 @@ import { TIER_CURRICULUM_RECOMMENDATION } from "../lib/domain/config.ts";
 import { lessonMutationValidationError, lessonSessionTransitionError } from "../lib/domain/lesson-validation.ts";
 import { takeHomeNoteTransitionError, takeHomeNoteValidationError, takeHomeNoteSourceReferenceError } from "../lib/domain/take-home-validation.ts";
 import {
+  activeEnrolmentsBlockingArchive,
   curriculumDefinitionValidationError,
   curriculumPublishReadinessErrors,
   curriculumVersionValidationError,
@@ -608,9 +609,7 @@ export class EduTrackService {
     if (!version) throw new DomainError(`Unknown curriculum version: ${versionId}`);
     if (version.status !== "published") throw new DomainError("Only a published curriculum version can be archived");
     if (!options.force) {
-      const activeEnrolments = database.enrolments.filter(
-        (item) => item.curriculumVersionId === versionId && item.status !== "completed" && item.status !== "cancelled",
-      );
+      const activeEnrolments = activeEnrolmentsBlockingArchive(database.enrolments, versionId);
       if (activeEnrolments.length > 0) {
         throw new DomainError(
           `Cannot archive: ${activeEnrolments.length} active enrolment${activeEnrolments.length === 1 ? "" : "s"} still pinned to this version. Pass force to archive anyway.`,
@@ -1272,6 +1271,32 @@ export class EduTrackService {
     return result instanceof Promise
       ? result.then((acknowledged) => acknowledged ? this.repo.getSnapshot().reportShares.find((item) => item.id === id) ?? null : null)
       : replacement;
+  }
+
+  /**
+   * Staff action: revoke a share immediately, without issuing a replacement.
+   * Use when a link needs to die right now (wrong recipient, compromised
+   * device) and the decision to re-share is separate from killing the old
+   * link. Idempotent — revoking an already-revoked share is a no-op that
+   * still resolves successfully. Never mutates the underlying ReportVersion.
+   */
+  revokeReportShare(shareId: string): ReportShare | Promise<ReportShare | null> {
+    const database = this.repo.getSnapshot();
+    const existing = database.reportShares.find((item) => item.id === shareId);
+    if (!existing) throw new DomainError(`Unknown report share: ${shareId}`);
+    if (existing.status === "revoked") return existing;
+    const report = this.requireShareableReport(database, existing.reportVersionId);
+    const guardian = this.guardianForShare(database, report, existing.guardianId);
+    const result = this.repo.mutate((current) => ({
+      ...current,
+      reportShares: current.reportShares.map((item) =>
+        item.id === shareId ? { ...item, status: "revoked" as const } : item,
+      ),
+      activityRecords: [activity("report_shared", report.studentId, "report_version", existing.reportVersionId, this.actorStaffId ?? guardian.id, "Report share revoked", "amber"), ...current.activityRecords],
+    }));
+    return result instanceof Promise
+      ? result.then((acknowledged) => acknowledged ? this.repo.getSnapshot().reportShares.find((item) => item.id === shareId) ?? null : null)
+      : { ...existing, status: "revoked" as const };
   }
 
   // ---------------------------------------------------------------------

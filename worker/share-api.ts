@@ -152,6 +152,77 @@ async function handleCreateShare(
   });
 }
 
+/**
+ * Revoke is its own request/response shape, not a variant of
+ * `executeShareMutation`: it needs to (a) treat "already revoked" as a
+ * successful no-op that skips persistence entirely (idempotence must not
+ * bump the resource revision or emit a duplicate audit event on retry), and
+ * (b) identify the changed share by id rather than by "not revoked" — the
+ * exact opposite of what create/resend are looking for.
+ */
+async function handleRevokeShare(
+  request: Request,
+  environment: Tuition360AuthEnvironment,
+  reportVersionId: string,
+  shareId: string,
+  authorizationOptions: ShareAuthorizationOptions,
+): Promise<Response> {
+  const authorization = await authorizeTuition360Request(request, environment, "parent_reports.manage", { ...authorizationOptions, mutation: true });
+  if (authorization instanceof Response) return authorization;
+  const body = requestRecord(await request.json().catch(() => null)) ?? {};
+  if (!environment.DB) return Response.json({ error: "production_storage_unavailable" }, { status: 503 });
+  const requestedRevision = expectedRevision(body);
+  if (requestedRevision === null) return Response.json({ error: "invalid_share_request" }, { status: 400 });
+  const repository = new D1EduTrackRepository(environment.DB, authorization.scope);
+  try {
+    const database = await repository.load();
+    const beforeShare = database.reportShares.find((item) => item.id === shareId);
+    if (!beforeShare || beforeShare.reportVersionId !== reportVersionId) {
+      return Response.json({ error: "validation_failed", message: `Unknown report share: ${shareId}` }, { status: 400 });
+    }
+    if (beforeShare.status === "revoked") {
+      const current = await repository.readResource("reports");
+      return Response.json({ resource: "reports", revision: current.revision, patch: { reportVersions: [], reportShares: [], parentDecisions: [], activityRecords: [] } });
+    }
+    const localRepository = new EduTrackRepository(new MemoryStorageAdapter(database));
+    const service = new EduTrackService(localRepository, authorization.staffId);
+    service.revokeReportShare(shareId);
+    const afterDatabase = localRepository.getSnapshot();
+    const changedShares = changedEntities(database.reportShares, afterDatabase.reportShares);
+    const changedActivity = changedEntities(database.activityRecords, afterDatabase.activityRecords);
+    const share = changedShares.find((item) => item.id === shareId);
+    if (!share) throw new DomainError("Revoke mutation produced no change");
+    const after: Tuition360ResourceEnvelope = {
+      resource: "reports",
+      payload: {
+        reportVersions: afterDatabase.reportVersions,
+        reportShares: afterDatabase.reportShares,
+        parentDecisions: afterDatabase.parentDecisions,
+        activityRecords: afterDatabase.activityRecords,
+      },
+    };
+    const audit: ApplicationAuditEvent = {
+      action: "REPORT_SHARE_REVOKED",
+      category: "APPLICATION",
+      outcome: "SUCCESS",
+      target: { type: "report_share", id: share.id },
+      before: shareSummary(beforeShare),
+      after: shareSummary(share),
+    };
+    const auditStatement: Tuition360D1Statement = applicationAuditStatement(environment, authorization, audit);
+    const revision = await repository.replaceResource(after, requestedRevision, [auditStatement]);
+    if (revision === null) return conflict((await repository.readResource("reports")).revision);
+    return Response.json({ resource: "reports", revision, patch: { reportVersions: [], reportShares: changedShares, parentDecisions: [], activityRecords: changedActivity } });
+  } catch (error: unknown) {
+    if (error instanceof DomainError || error instanceof InvalidDomainTransitionError) return Response.json({ error: "validation_failed", message: error.message }, { status: 400 });
+    createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({
+      event: "tuition360.share.mutation_failed",
+      fields: { action: "REPORT_SHARE_REVOKED", errorName: error instanceof Error ? error.name : "UnknownError", ...payloadIntegrityLogFields(error) },
+    });
+    return Response.json({ error: "share_mutation_failed" }, { status: 500 });
+  }
+}
+
 async function handleResendShare(
   request: Request,
   environment: Tuition360AuthEnvironment,
@@ -187,6 +258,11 @@ export async function handleShareRequest(
     const shareId = segments[2];
     if (!shareId) return null;
     return handleResendShare(request, environment, reportVersionId, shareId, authorizationOptions);
+  }
+  if (segments.length === 4 && segments[1] === "shares" && segments[3] === "revoke") {
+    const shareId = segments[2];
+    if (!shareId) return null;
+    return handleRevokeShare(request, environment, reportVersionId, shareId, authorizationOptions);
   }
   return null;
 }

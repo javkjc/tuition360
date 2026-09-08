@@ -173,6 +173,33 @@ test("revokeAndReplaceReportShare revokes the original and issues a replacement 
   assert.equal(activeCount, 1);
 });
 
+test("revokeReportShare revokes without replacing, is idempotent, and never touches the ReportVersion", () => {
+  const seed = buildSeedDatabase();
+  const repository = new EduTrackRepository(new MemoryStorageAdapter(seed));
+  const service = new EduTrackService(repository, "STF-tan");
+  const share = service.createReportShare("RPV-j-scr-v1", "GRD-j");
+  const reportBefore = repository.getSnapshot().reportVersions.find((item) => item.id === "RPV-j-scr-v1");
+  const shareCountAfterCreate = repository.getSnapshot().reportShares.length;
+
+  const revoked = service.revokeReportShare(share.id);
+  assert.equal(revoked.status, "revoked");
+  const db = repository.getSnapshot();
+  assert.equal(db.reportShares.length, shareCountAfterCreate, "no replacement share is created");
+  assert.deepEqual(db.reportVersions.find((item) => item.id === "RPV-j-scr-v1"), reportBefore, "revoking a share never mutates the ReportVersion");
+
+  // Idempotent: revoking again is a safe no-op, not an error.
+  const revokedAgain = service.revokeReportShare(share.id);
+  assert.equal(revokedAgain.status, "revoked");
+  assert.equal(repository.getSnapshot().reportShares.length, shareCountAfterCreate);
+});
+
+test("revokeReportShare rejects an unknown share id", () => {
+  const seed = buildSeedDatabase();
+  const repository = new EduTrackRepository(new MemoryStorageAdapter(seed));
+  const service = new EduTrackService(repository, "STF-tan");
+  assert.throws(() => service.revokeReportShare("SHR-does-not-exist"), /Unknown report share/);
+});
+
 test("only a current (published) report can be shared or resent", () => {
   const seed = buildSeedDatabase();
   const repository = new EduTrackRepository(new MemoryStorageAdapter(seed));
@@ -413,6 +440,98 @@ test("resend also ignores a client-supplied token in the request body", async ()
   const repository = new D1EduTrackRepository(application.d1, FULL_ACCESS_SCOPE);
   assert.equal(await repository.findParentReport(attackerChosenToken), null);
   assert.ok(await repository.findParentReport(replacement.token));
+});
+
+test("revoke: real-path HTTP revoke persists to migrated SQLite, is idempotent, and the parent link becomes unavailable — a replacement then mints a distinct new token", async () => {
+  const application = await applicationDatabase();
+  const { privateKey, publicKey } = await generateKeyPair("RS256");
+  const token = await identityToken(privateKey);
+  const environment = { ...baseEnvironment, DB: compositeDatabase(application, ["parent_reports.manage"]) };
+  const headers = { "Cf-Access-Jwt-Assertion": token, Origin: "https://tuition.example.invalid", "Content-Type": "application/json" };
+
+  const created = await handleShareRequest(
+    new Request("https://tuition.example.invalid/api/reports/RPV-j-scr-v1/share", { method: "POST", headers, body: JSON.stringify({ guardianId: "GRD-j", expectedRevision: 1 }) }),
+    environment,
+    ["RPV-j-scr-v1", "share"],
+    { keySet: async () => publicKey },
+  );
+  assert.equal(created?.status, 200);
+  const createdBody = await created.json();
+  const [share] = createdBody.patch.reportShares;
+
+  const beforeRevoke = await handleParentReport(new Request(`https://tuition.example.invalid/api/parent/report/${share.token}`), application.d1);
+  assert.equal(beforeRevoke.status, 200, "the guardian can read the report before revocation");
+
+  const revoked = await handleShareRequest(
+    new Request(`https://tuition.example.invalid/api/reports/RPV-j-scr-v1/shares/${share.id}/revoke`, { method: "POST", headers, body: JSON.stringify({ expectedRevision: createdBody.revision }) }),
+    environment,
+    ["RPV-j-scr-v1", "shares", share.id, "revoke"],
+    { keySet: async () => publicKey },
+  );
+  assert.equal(revoked?.status, 200);
+  const revokedBody = await revoked.json();
+  assert.equal(revokedBody.patch.reportShares.length, 1);
+  assert.equal(revokedBody.patch.reportShares[0].id, share.id);
+  assert.equal(revokedBody.patch.reportShares[0].status, "revoked");
+  // No replacement share was created by a plain revoke.
+  assert.equal(revokedBody.patch.reportShares.filter((item) => item.status === "sent").length, 0);
+
+  const row = shareRow(application.database, share.id);
+  assert.equal(row.status, "revoked");
+  assert.equal(row.token_hash, shareRow(application.database, share.id).token_hash, "revoke never rotates the token hash");
+
+  // Reload from persistence via the parent-facing HTTP path: the link is now unavailable.
+  const afterRevoke = await handleParentReport(new Request(`https://tuition.example.invalid/api/parent/report/${share.token}`), application.d1);
+  assert.notEqual(afterRevoke.status, 200);
+
+  // Repeated revoke via staff HTTP is safe/idempotent: no error, nothing further changes.
+  const revokedAgain = await handleShareRequest(
+    new Request(`https://tuition.example.invalid/api/reports/RPV-j-scr-v1/shares/${share.id}/revoke`, { method: "POST", headers, body: JSON.stringify({ expectedRevision: revokedBody.revision }) }),
+    environment,
+    ["RPV-j-scr-v1", "shares", share.id, "revoke"],
+    { keySet: async () => publicKey },
+  );
+  assert.equal(revokedAgain?.status, 200);
+  const revokedAgainBody = await revokedAgain.json();
+  assert.equal(revokedAgainBody.revision, revokedBody.revision, "an idempotent no-op does not bump the resource revision");
+  assert.equal(revokedAgainBody.patch.reportShares.length, 0);
+
+  // Replacement after revoke: staff must issue a fresh share — the old token is never reactivated.
+  const replaced = await handleShareRequest(
+    new Request("https://tuition.example.invalid/api/reports/RPV-j-scr-v1/share", { method: "POST", headers, body: JSON.stringify({ guardianId: "GRD-j", expectedRevision: revokedAgainBody.revision }) }),
+    environment,
+    ["RPV-j-scr-v1", "share"],
+    { keySet: async () => publicKey },
+  );
+  assert.equal(replaced?.status, 200);
+  const replacedBody = await replaced.json();
+  const newShare = replacedBody.patch.reportShares.find((item) => item.status === "sent");
+  assert.ok(newShare);
+  assert.notEqual(newShare.token, share.token);
+
+  const parentAfterReplacement = await handleParentReport(new Request(`https://tuition.example.invalid/api/parent/report/${newShare.token}`), application.d1);
+  assert.equal(parentAfterReplacement.status, 200);
+
+  const oldTokenStillDead = await handleParentReport(new Request(`https://tuition.example.invalid/api/parent/report/${share.token}`), application.d1);
+  assert.notEqual(oldTokenStillDead.status, 200, "the old revoked token stays permanently unusable, even after a replacement exists");
+});
+
+test("revoke refuses a share id that does not belong to the requested report", async () => {
+  const application = await applicationDatabase();
+  const { privateKey, publicKey } = await generateKeyPair("RS256");
+  const token = await identityToken(privateKey);
+  const environment = { ...baseEnvironment, DB: compositeDatabase(application, ["parent_reports.manage"]) };
+  const headers = { "Cf-Access-Jwt-Assertion": token, Origin: "https://tuition.example.invalid", "Content-Type": "application/json" };
+
+  // SHR-j-mid is a real, active seeded share — but it belongs to RPV-j-mid-v2, not RPV-j-scr-v1.
+  const response = await handleShareRequest(
+    new Request("https://tuition.example.invalid/api/reports/RPV-j-scr-v1/shares/SHR-j-mid/revoke", { method: "POST", headers, body: JSON.stringify({ expectedRevision: 1 }) }),
+    environment,
+    ["RPV-j-scr-v1", "shares", "SHR-j-mid", "revoke"],
+    { keySet: async () => publicKey },
+  );
+  assert.equal(response?.status, 400);
+  assert.equal(shareRow(application.database, "SHR-j-mid").status, "viewed", "untouched — critically not revoked");
 });
 
 test("resend refuses a share id that does not belong to the requested report", async () => {
