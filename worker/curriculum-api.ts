@@ -230,8 +230,9 @@ async function handleArchiveCurriculumVersion(request: Request, environment: Tui
   if (authorization instanceof Response) return authorization;
   const body = requestRecord(await request.json().catch(() => null));
   if (!body) return Response.json({ error: "invalid_curriculum_request" }, { status: 400 });
+  const force = body.force === true;
   return executeCurriculumMutation(environment, authorization, body, "CURRICULUM_ARCHIVED", { type: "curriculum_version", id: versionId }, (service) => {
-    service.archiveCurriculumVersion(versionId);
+    service.archiveCurriculumVersion(versionId, { force });
   });
 }
 

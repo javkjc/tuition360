@@ -178,7 +178,7 @@ test("discardCurriculumDraft only accepts a draft-status version", () => {
   const published = repository.getSnapshot().curriculumVersions.find((item) => item.id === "CV-fdp-b-v2");
   assert.throws(() => service.discardCurriculumDraft(published.id), /Only a draft curriculum version/);
 
-  const archived = service.archiveCurriculumVersion(published.id);
+  const archived = service.archiveCurriculumVersion(published.id, { force: true });
   assert.throws(() => service.discardCurriculumDraft(archived.id), /Only a draft curriculum version/);
 });
 
@@ -258,20 +258,67 @@ test("a published version, once published, is fully immutable — even to the se
 // Archive: stops new enrolments, existing enrolments untouched
 // ---------------------------------------------------------------------------
 
-test("archiving a published version does not affect its existing (active) enrolments", () => {
+test("archiving a version with active enrolments is blocked by default", () => {
   const { service, repository } = serviceFixture();
   const before = repository.getSnapshot();
   const activeEnrolment = before.enrolments.find((item) => item.id === "ENR-j-2");
   assert.equal(activeEnrolment.status, "in_progress");
   const versionId = activeEnrolment.curriculumVersionId;
 
-  const archived = service.archiveCurriculumVersion(versionId);
+  assert.throws(() => service.archiveCurriculumVersion(versionId), /Cannot archive: 3 active enrolments still pinned to this version/);
+
+  const after = repository.getSnapshot();
+  assert.equal(after.curriculumVersions.find((item) => item.id === versionId).status, "published", "the version must remain published — the block must not partially apply");
+  assert.deepEqual(after.enrolments.find((item) => item.id === "ENR-j-2"), activeEnrolment);
+});
+
+test("archiving a version with active enrolments succeeds with the force override, and leaves those enrolments completely untouched", () => {
+  const { service, repository } = serviceFixture();
+  const before = repository.getSnapshot();
+  const activeEnrolment = before.enrolments.find((item) => item.id === "ENR-j-2");
+  assert.equal(activeEnrolment.status, "in_progress");
+  const versionId = activeEnrolment.curriculumVersionId;
+
+  const archived = service.archiveCurriculumVersion(versionId, { force: true });
   assert.equal(archived.status, "archived");
 
   const after = repository.getSnapshot();
   const enrolmentAfter = after.enrolments.find((item) => item.id === "ENR-j-2");
   assert.deepEqual(enrolmentAfter, activeEnrolment, "the active enrolment is completely untouched by archiving its version");
   assert.equal(enrolmentAfter.curriculumVersionId, versionId);
+});
+
+test("archiving is blocked for every non-terminal enrolment status, not just in_progress, and never for completed/cancelled ones", () => {
+  const { service, repository } = serviceFixture();
+  const { definition, version: draft } = service.createCurriculum(baseCurriculumInput());
+  service.addLessonTemplate(draft.id, { title: "Only lesson", overview: "", objectives: [], plannedActivities: [] });
+  const published = service.publishCurriculumVersion(draft.id);
+
+  for (const status of ["recommended", "parent_accepted", "enrolled", "in_progress"]) {
+    const { service: freshService, repository: freshRepository } = serviceFixture();
+    const { version: freshDraft } = freshService.createCurriculum(baseCurriculumInput({ code: `${status.toUpperCase()}-1` }));
+    freshService.addLessonTemplate(freshDraft.id, { title: "Only lesson", overview: "", objectives: [], plannedActivities: [] });
+    const freshPublished = freshService.publishCurriculumVersion(freshDraft.id);
+    const enrolment = freshService.createEnrolment({ studentId: "STU-0002", curriculumId: freshDraft.definitionId, curriculumVersionId: freshPublished.id, startDate: null });
+    freshRepository.replaceSnapshot({
+      ...freshRepository.getSnapshot(),
+      enrolments: freshRepository.getSnapshot().enrolments.map((item) => item.id === enrolment.id ? { ...item, status } : item),
+    });
+    assert.throws(
+      () => freshService.archiveCurriculumVersion(freshPublished.id),
+      /Cannot archive: 1 active enrolment still pinned to this version/,
+      `status "${status}" must block archiving`,
+    );
+  }
+
+  // A student who completed or cancelled is not "active" -- archiving must proceed without force.
+  const completedEnrolment = service.createEnrolment({ studentId: "STU-0002", curriculumId: definition.id, curriculumVersionId: published.id, startDate: null });
+  repository.replaceSnapshot({
+    ...repository.getSnapshot(),
+    enrolments: repository.getSnapshot().enrolments.map((item) => item.id === completedEnrolment.id ? { ...item, status: "cancelled" } : item),
+  });
+  const archived = service.archiveCurriculumVersion(published.id);
+  assert.equal(archived.status, "archived");
 });
 
 test("archiving the definition's current version clears currentVersionId to the next published version, or null if none remain", () => {
@@ -304,7 +351,7 @@ test("createEnrolment rejects a draft curriculum version, even for a student who
 
 test("createEnrolment rejects an archived curriculum version", () => {
   const { service } = serviceFixture();
-  const archived = service.archiveCurriculumVersion("CV-acp-c-v1");
+  const archived = service.archiveCurriculumVersion("CV-acp-c-v1", { force: true });
   assert.throws(
     () => service.createEnrolment({ studentId: "STU-0001", curriculumId: archived.definitionId, curriculumVersionId: archived.id, startDate: null }),
     /Only a published curriculum version can be enrolled into/,
@@ -451,6 +498,56 @@ test("curriculum mutation API succeeds for a caller with curricula.manage (match
   assert.ok(created, "the new curriculum is present in the returned resource payload");
   const draftVersion = body.payload.curriculumVersions.find((item) => item.definitionId === created.id);
   assert.equal(draftVersion.status, "draft");
+});
+
+test("D1 path: the archive route blocks when active enrolments exist, and the force override archives anyway", async () => {
+  const application = await applicationDatabase();
+  const { privateKey, publicKey } = await generateKeyPair("RS256");
+  const token = await identityToken(privateKey);
+  const environment = { ...baseEnvironment, DB: compositeDatabase(application, ["curricula.read", "curricula.manage"]) };
+  const options = { keySet: async () => publicKey };
+
+  // CV-fdp-b-v2 is seeded with ENR-j-2 pinned to it at status "in_progress".
+  const blocked = await handleCurriculumRequest(
+    new Request("https://tuition.example.invalid/api/curricula/CV-fdp-b-v2/archive", {
+      method: "POST",
+      headers: { "Cf-Access-Jwt-Assertion": token, Origin: "https://tuition.example.invalid", "Content-Type": "application/json" },
+      body: JSON.stringify({ expectedRevision: 1 }),
+    }),
+    environment,
+    ["CV-fdp-b-v2", "archive"],
+    options,
+  );
+  assert.equal(blocked?.status, 400);
+  const blockedBody = await blocked.json();
+  assert.match(blockedBody.message, /Cannot archive: 3 active enrolments still pinned to this version/);
+  assert.equal(
+    application.database.prepare("SELECT status FROM tuition360_curriculum_versions WHERE id = ?").get("CV-fdp-b-v2").status,
+    "published",
+    "the version must remain published after a blocked archive attempt",
+  );
+
+  const forced = await handleCurriculumRequest(
+    new Request("https://tuition.example.invalid/api/curricula/CV-fdp-b-v2/archive", {
+      method: "POST",
+      headers: { "Cf-Access-Jwt-Assertion": token, Origin: "https://tuition.example.invalid", "Content-Type": "application/json" },
+      body: JSON.stringify({ expectedRevision: 1, force: true }),
+    }),
+    environment,
+    ["CV-fdp-b-v2", "archive"],
+    options,
+  );
+  assert.equal(forced?.status, 200);
+  assert.equal(
+    application.database.prepare("SELECT status FROM tuition360_curriculum_versions WHERE id = ?").get("CV-fdp-b-v2").status,
+    "archived",
+    "the force override must actually persist the archive to D1",
+  );
+  assert.equal(
+    application.database.prepare("SELECT status FROM tuition360_enrolments WHERE id = ?").get("ENR-j-2").status,
+    "in_progress",
+    "the active enrolment itself must be completely untouched by the forced archive",
+  );
 });
 
 test("a GET with no path segments is not intercepted — falls through to the generic bulk resource read", async () => {

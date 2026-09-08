@@ -318,7 +318,10 @@ function validateImmutableCollections(before: EduTrackDatabase, after: EduTrackD
   for (const version of before.curriculumVersions) {
     const next = existingById(after.curriculumVersions, version.id);
     if (version.status !== "draft") {
-      if (!next || !sameJson(version, next)) throw new InvalidDomainTransitionError("curriculum_version_immutable");
+      // The one allowed exception to "published/archived is frozen": archiving flips
+      // status from published to archived and touches nothing else on the row.
+      const archiving = version.status === "published" && !!next && sameJson({ ...version, status: "archived" }, next);
+      if (!next || (!sameJson(version, next) && !archiving)) throw new InvalidDomainTransitionError("curriculum_version_immutable");
       continue;
     }
     if (!next) continue; // draft discarded outright

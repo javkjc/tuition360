@@ -168,6 +168,16 @@ export interface CreateLessonTemplateInput {
 export type UpdateLessonTemplateInput = Partial<CreateLessonTemplateInput>;
 
 /**
+ * `force: true` is the explicit override for an admin who needs to archive a
+ * version despite active (non-completed, non-cancelled) enrolments still
+ * pinned to it. Default is `force: false` — archiving is blocked, not just
+ * warned about, whenever active enrolments exist.
+ */
+export interface ArchiveCurriculumVersionOptions {
+  force?: boolean;
+}
+
+/**
  * Lets a caller pin the exact `id` a share mutation produces — purely so the
  * production remote-storage flush can look the resulting entity back up by
  * id once the mutation is acknowledged (see `createReportShare`). This is
@@ -592,11 +602,21 @@ export class EduTrackService {
    * new enrolments (createEnrolment requires `status === "published"`).
    * Existing enrolments keep pointing at this exact row, untouched.
    */
-  archiveCurriculumVersion(versionId: string): CurriculumVersion {
+  archiveCurriculumVersion(versionId: string, options: ArchiveCurriculumVersionOptions = {}): CurriculumVersion {
     const database = this.repo.getSnapshot();
     const version = database.curriculumVersions.find((item) => item.id === versionId);
     if (!version) throw new DomainError(`Unknown curriculum version: ${versionId}`);
     if (version.status !== "published") throw new DomainError("Only a published curriculum version can be archived");
+    if (!options.force) {
+      const activeEnrolments = database.enrolments.filter(
+        (item) => item.curriculumVersionId === versionId && item.status !== "completed" && item.status !== "cancelled",
+      );
+      if (activeEnrolments.length > 0) {
+        throw new DomainError(
+          `Cannot archive: ${activeEnrolments.length} active enrolment${activeEnrolments.length === 1 ? "" : "s"} still pinned to this version. Pass force to archive anyway.`,
+        );
+      }
+    }
     const next: CurriculumVersion = { ...version, status: "archived" };
     this.repo.mutate((current) => {
       const definition = current.curriculumDefinitions.find((item) => item.id === version.definitionId);
