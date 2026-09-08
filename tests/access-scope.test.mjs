@@ -350,6 +350,40 @@ test("a teacher can update their own student's review, but not another teacher's
   assert.equal(other.status, 404, "another teacher's review must not be reachable by id");
 });
 
+test("a TEACHER cannot reassign a student's assignedTeacherId; CENTRE_ADMIN can, over HTTP", async () => {
+  const application = await endToEndApplication();
+  const { privateKey, publicKey } = await generateKeyPair("RS256");
+  const options = { keySet: async () => publicKey };
+  const reassignment = { student: { assignedTeacherId: "STF-lim" }, expectedRevision: 1 };
+
+  const teacherEnvironment = { ...baseEnvironment, DB: compositeDatabase(application, ["students.read", "students.manage"], "TEACHER", "user-tan", "tan@example.invalid") };
+  const denied = await handleT1Request(
+    await requestFor(privateKey, "tan@example.invalid", "PATCH", "/api/students/STU-0001", reassignment),
+    teacherEnvironment,
+    options,
+  );
+  assert.equal(denied.status, 403, JSON.stringify(await denied.clone().json().catch(() => null)));
+  assert.deepEqual(await denied.json(), { error: "permission_denied" });
+  assert.match(
+    application.database.prepare("SELECT payload FROM tuition360_students WHERE id = ?").get("STU-0001").payload,
+    /"assignedTeacherId":"STF-tan"/,
+    "a TEACHER's rejected reassignment attempt leaves the roster untouched",
+  );
+
+  const adminEnvironment = { ...baseEnvironment, DB: compositeDatabase(application, ["students.read", "students.manage", "administration.manage"], "CENTRE_ADMIN", "user-admin", "admin@example.invalid") };
+  const allowed = await handleT1Request(
+    await requestFor(privateKey, "admin@example.invalid", "PATCH", "/api/students/STU-0001", reassignment),
+    adminEnvironment,
+    options,
+  );
+  assert.equal(allowed.status, 200, JSON.stringify(await allowed.clone().json().catch(() => null)));
+  assert.match(
+    application.database.prepare("SELECT payload FROM tuition360_students WHERE id = ?").get("STU-0001").payload,
+    /"assignedTeacherId":"STF-lim"/,
+    "CENTRE_ADMIN's reassignment is persisted",
+  );
+});
+
 test("CENTRE_ADMIN (full scope) can write to any teacher's student, unlike a TEACHER-scoped caller (unchanged behaviour)", async () => {
   // Both of LIM's enrolments (ENR-k-1 completed, ENR-k-2 not yet started) are outside
   // the lesson/review delivery flow's writable states in this seed snapshot, so a

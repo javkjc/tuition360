@@ -373,7 +373,11 @@ async function handleStudentRequest(request: Request, environment: Tuition360Aut
   }
   if (studentId && !guardianId && request.method === "PATCH") {
     const input = updateStudentInput(commandValue(body, "student"));
-    return input ? mutateResource(request, environment, authorization, "students", "STUDENT_UPDATED", "student", studentId, body, (service) => service.updateStudent(studentId, input)) : Response.json({ error: "invalid_student_request" }, { status: 400 });
+    if (!input) return Response.json({ error: "invalid_student_request" }, { status: 400 });
+    if (input.assignedTeacherId !== undefined && !authorization.actor.permissions.includes("administration.manage")) {
+      return Response.json({ error: "permission_denied" }, { status: 403 });
+    }
+    return mutateResource(request, environment, authorization, "students", "STUDENT_UPDATED", "student", studentId, body, (service) => service.updateStudent(studentId, input));
   }
   if (studentId && !guardianId && request.method === "POST") {
     const input = createGuardianInput(commandValue(body, "guardian"));

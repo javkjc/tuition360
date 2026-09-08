@@ -663,7 +663,7 @@ export class D1EduTrackRepository {
     const deferredCollections = new Set<string>();
     if (!requestedCollections.has("reviews")) deferredCollections.add("reviews");
     if (!requestedCollections.has("reportVersions")) deferredCollections.add("reportVersions");
-    validateResourceTransition(before, nextDatabase, writes[0].envelope.resource, deferredCollections);
+    validateResourceTransition(before, nextDatabase, writes.map((write) => write.envelope.resource), deferredCollections);
 
     const now = new Date().toISOString();
     const statements: D1Statement[] = [];

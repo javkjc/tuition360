@@ -9,12 +9,12 @@ export function nextId(prefix: string): string {
 }
 
 export function randomToken(bytes = 24): string {
-  if (typeof globalThis.crypto?.getRandomValues === "function") {
-    const array = new Uint8Array(bytes);
-    globalThis.crypto.getRandomValues(array);
-    return Array.from(array, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  if (typeof globalThis.crypto?.getRandomValues !== "function") {
+    throw new Error("randomToken requires crypto.getRandomValues; refusing to mint a guessable token");
   }
-  return `tok-${nextId("fallback")}`;
+  const array = new Uint8Array(bytes);
+  globalThis.crypto.getRandomValues(array);
+  return Array.from(array, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 /** ISO timestamp for "now"; centralised so tests can reason about ordering. */

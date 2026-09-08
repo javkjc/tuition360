@@ -328,6 +328,9 @@ function validateImmutableCollections(before: EduTrackDatabase, after: EduTrackD
     if (version.definitionId !== next.definitionId || version.versionNumber !== next.versionNumber) {
       throw new InvalidDomainTransitionError("curriculum_version_immutable");
     }
+    if (next.status !== "draft" && next.status !== "published") {
+      throw new InvalidDomainTransitionError("curriculum_version_immutable");
+    }
   }
   for (const version of before.rubricVersions) {
     const next = existingById(after.rubricVersions, version.id);
@@ -407,11 +410,12 @@ function validateImmutableCollections(before: EduTrackDatabase, after: EduTrackD
 export function validateResourceTransition(
   before: EduTrackDatabase,
   after: EduTrackDatabase,
-  resource: Tuition360Resource,
+  resources: Tuition360Resource | readonly Tuition360Resource[],
   deferredCollections: ReadonlySet<string> = new Set(),
 ): void {
   validateReferences(after, deferredCollections);
-  if (resource !== "dashboard") {
+  const resourceList = Array.isArray(resources) ? resources : [resources];
+  if (resourceList.some((resource) => resource !== "dashboard")) {
     validateImmutableCollections(before, after);
     validateEnrolmentTransitions(before, after);
   }

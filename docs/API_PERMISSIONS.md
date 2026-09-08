@@ -8,7 +8,7 @@ manage permission plus the reusable same-origin check.
 | --- | --- | --- |
 | `/api/dashboard` | `dashboard.read` | none |
 | `/api/students` | `students.read` | `POST` `students.manage` |
-| `/api/students/:studentId` | `students.read` | `PATCH` `students.manage` |
+| `/api/students/:studentId` | `students.read` | `PATCH` `students.manage`; reassigning `assignedTeacherId` additionally requires `administration.manage` |
 | `/api/students/:studentId/guardians` | `students.read` | `POST` `students.manage` |
 | `/api/students/:studentId/guardians/:guardianId` | `students.read` | `POST`, `PATCH`, `DELETE` `students.manage` |
 | `/api/curricula` | `curricula.read` | `curricula.manage` |
@@ -26,6 +26,12 @@ manage permission plus the reusable same-origin check.
 | `/api/take-home-notes/:noteId/complete` | none | `POST` `take_home_notes.manage` |
 | `/api/reviews` | `reviews.read` | `reviews.manage` |
 | `/api/reports` | `reports.read` | `reports.manage`; new `current` report versions additionally require `reports.publish` |
+| `/api/reports/:reportVersionId/share` | none | `POST` `parent_reports.manage` |
+| `/api/reports/:reportVersionId/shares/:shareId/resend` | none | `POST` `parent_reports.manage` |
+| `/api/reports/:reportVersionId/shares/:shareId/revoke` | none | `POST` `parent_reports.manage` |
+| `/api/enrolments/:enrolmentId/next` | none | `POST` `enrolments.manage` + `reviews.read` + `curricula.read` |
+| `/api/students/:studentId/progress` | `students.read` + `enrolments.read` + `curricula.read` + `screenings.read` + `lessons.read` + `take_home_notes.read` + `reviews.read` | none |
+| `/api/enrolments/:enrolmentId/progress` | same as student progress | none |
 | `/api/session/permissions` | active authenticated user | none |
 | `/api/admin/*` | reusable admin policy | reusable admin policy |
 | `/api/admin/access-control/sync` | none | active `SUPER_ADMIN` plus same-origin POST |
@@ -65,6 +71,31 @@ Lesson progress saves use `PATCH /api/lessons/:lessonSessionId` with only the
 mutable delivery fields. They do not change status or enrolment state. Lesson
 start and completion return HTTP 409 on stale resource revisions, while
 repeated idempotent commands do not create duplicate audit events.
+
+Next-curriculum renewal (`POST /api/enrolments/:enrolmentId/next`) is a domain
+command, not a generic resource write. It requires `enrolments.manage` plus
+`reviews.read` and `curricula.read`, since it reads the completed final review
+and the target curriculum version before creating the successor enrolment.
+
+Report-share create/resend/revoke (`POST /api/reports/:reportVersionId/share`,
+`.../shares/:shareId/resend`, `.../shares/:shareId/revoke`) are internal
+share-administration commands, distinct from the public parent-report route
+below. All three require `parent_reports.manage` plus same-origin POST.
+
+Reassigning a student's `assignedTeacherId` is a roster-ownership change, not a
+routine profile edit: `PATCH /api/students/:studentId` requires
+`administration.manage` in addition to `students.manage` whenever the request
+body includes `assignedTeacherId`, so only `CENTRE_ADMIN` (who holds
+`administration.manage`) can move a student between teachers; `TEACHER` gets
+403 `permission_denied` on that field even for a student already in their own
+scope. Every other student field remains editable under `students.manage`
+alone.
+
+Progress reads (`GET /api/students/:studentId/progress`,
+`GET /api/enrolments/:enrolmentId/progress`) are read-only projections and
+require the full set of read permissions listed above, since the projection
+aggregates across students, enrolments, curricula, screenings, lessons,
+take-home notes, and reviews.
 
 ## Application defaults
 
