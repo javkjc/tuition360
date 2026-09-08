@@ -79,6 +79,30 @@ test("guardian commands use normalized links and allow one guardian across stude
   assert.equal(repo.guardiansForStudent("STU-0003").some((item) => item.id === guardian.id), true);
 });
 
+test("repository lookup helpers load one snapshot and omit unknown templates", () => {
+  const database = buildSeedDatabase();
+  let loads = 0;
+  const storage = {
+    load() {
+      loads += 1;
+      return database;
+    },
+    save() {},
+  };
+  const repo = new EduTrackRepository(storage);
+
+  loads = 0;
+  assert.equal(repo.guardianByStudent("STU-0001")?.id, "GRD-j");
+  assert.equal(loads, 1);
+
+  loads = 0;
+  assert.deepEqual(
+    repo.lessonTemplatesByIds(["CV-fcp-a-v3-TPL-01", "missing-template", "CV-fcp-a-v3-TPL-02"]).map((item) => item.id),
+    ["CV-fcp-a-v3-TPL-01", "CV-fcp-a-v3-TPL-02"],
+  );
+  assert.equal(loads, 1);
+});
+
 test("enrolment commands pin the requested curriculum version and reject mismatched versions", () => {
   const { repo, service } = makeRuntime();
   const enrolment = service.createEnrolment({

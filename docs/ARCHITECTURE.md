@@ -211,26 +211,17 @@ safe deferred debt rather than a T3 model change.
 
 ## T4 Take-home Support
 
-`TakeHomeAssignment` is a relational, teacher-issued record with exact
-`studentId`, `enrolmentId`, and `lessonSessionId` ownership. The source session
-and enrolment are the identity authority; the assignment stores only its own
-instructions, optional title/summary, actor, status, timestamps, and revision.
-There is at most one assignment for a source lesson. Its `assigned` to
-`completed` lifecycle is independent from lesson completion and never changes
-enrolment status.
-
-The assignment instructions are the historical snapshot. Curriculum and lesson
-template identity is resolved through the immutable source session and pinned
-enrolment version. Template overview/objectives remain safely referenced because
-their production mutation boundary is immutable; snapshotting those fields is
-deferred debt. No attachment storage exists in the current architecture, so
-T4 keeps a nullable reference-ready column but rejects non-null attachment input.
+Take-home support is a simple, optional `TakeHomeNote` attached to a delivered
+lesson session. It carries exact `studentId`, `enrolmentId`, and
+`lessonSessionId` ownership plus the author, free-text note, and timestamps.
+Notes are independent of lesson completion and never change enrolment status;
+the pinned lesson session and enrolment version provide the historical context.
 
 `GET /api/take-home-notes`, `GET /api/take-home-notes/:id`, `POST /api/take-home-notes`,
 `PATCH /api/take-home-notes/:id`, and `POST /api/take-home-notes/:id/complete` use
 `take_home_notes.read` for reads and `take_home_notes.manage` for mutations. Production
 commands stage the domain change locally, then return success only after one D1
-batch has committed the assignment, activity record, resource revision, and
+batch has committed the note, activity record, resource revision, and
 application audit event. A failure reconciles the remote snapshot. Demo uses
 the same service rules with synchronous in-memory persistence.
 

@@ -430,3 +430,7 @@ export function getStudentProgress(db: EduTrackDatabase, studentId: string): Stu
     journeySteps,
   };
 }
+
+export function buildStudentProgressIndex(db: EduTrackDatabase): ReadonlyMap<string, StudentProgress> {
+  return new Map(db.students.map((student) => [student.id, getStudentProgress(db, student.id)]));
+}

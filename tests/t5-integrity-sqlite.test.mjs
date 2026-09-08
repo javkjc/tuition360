@@ -18,6 +18,7 @@ const migrationFiles = [
   "0006_t2_6_lesson_foundation.sql",
   "0007_t4_take_home_support.sql",
   "0013_take_home_notes.sql",
+  "0014_q4_query_indexes.sql",
 ];
 
 async function applyMigrations(database) {
@@ -35,9 +36,10 @@ async function applyMigrations(database) {
   }
 }
 
-function d1(database) {
+function d1(database, observedSql = []) {
   return {
     prepare(sql) {
+      observedSql.push(sql);
       const statement = (values) => ({
         async first() { return database.prepare(sql).get(...values) ?? null; },
         async all() { return { results: database.prepare(sql).all(...values), success: true }; },
@@ -64,12 +66,14 @@ function d1(database) {
 async function seededRepository() {
   const database = new DatabaseSync(":memory:");
   await applyMigrations(database);
-  const repository = new D1EduTrackRepository(d1(database), FULL_ACCESS_SCOPE);
+  const observedSql = [];
+  const repository = new D1EduTrackRepository(d1(database, observedSql), FULL_ACCESS_SCOPE);
   const seed = buildSeedDatabase();
   for (const resource of ["students", "curricula", "screenings", "enrolments", "reports", "lessons", "reviews"]) {
     assert.equal(await repository.replaceResource(extractTuition360Resource(seed, resource), 0), 1, resource);
   }
-  return { database, repository };
+  observedSql.length = 0;
+  return { database, repository, observedSql };
 }
 
 test("SQLite progress snapshot isolates a student and its enrolments", async () => {
@@ -106,6 +110,38 @@ test("SQLite progress reads can use the existing ownership indexes", async () =>
   assert.match(details, /enrolments_student_idx/);
   assert.match(details, /lesson_sessions_enrolment_idx/);
   assert.match(details, /take_home_notes_enrolment_idx/);
+});
+
+test("SQLite adds query indexes for scoped progress reads", async () => {
+  const { database } = await seededRepository();
+  const plans = [
+    database.prepare("EXPLAIN QUERY PLAN SELECT id, payload FROM tuition360_activity_records WHERE student_id IN (?) ORDER BY json_extract(payload, '$.occurredAt') DESC, id").all("STU-0001"),
+    database.prepare("EXPLAIN QUERY PLAN SELECT id, payload FROM tuition360_report_versions WHERE enrolment_id IN (?)").all("ENR-j-1"),
+  ];
+  const details = plans.flat().map((row) => row.detail ?? "").join(" ");
+  assert.match(details, /activity_records_student_occurred_idx/);
+  assert.match(details, /reports_enrolment_idx/);
+});
+
+test("SQLite review detail reads only the review bundle", async () => {
+  const { repository, observedSql } = await seededRepository();
+  const bundle = await repository.getReviewBundle("REV-j-e1-mid");
+  assert.equal(bundle?.review.id, "REV-j-e1-mid");
+  const selectTables = observedSql
+    .filter((sql) => sql.startsWith("SELECT"))
+    .map((sql) => sql.match(/FROM (tuition360_[a-z_]+)/)?.[1] ?? "");
+  assert.deepEqual(selectTables.sort(), [
+    "tuition360_assessment_sessions",
+    "tuition360_report_versions",
+    "tuition360_reviews",
+  ]);
+});
+
+test("resource reads do not repeat the dashboard activity collection", async () => {
+  const { repository, observedSql } = await seededRepository();
+  const response = await repository.readResource("reports");
+  assert.equal(response.payload.activityRecords.length, 0);
+  assert.equal(observedSql.some((sql) => sql.includes("tuition360_activity_records")), false);
 });
 
 test("demo and migrated SQLite progress projections share the same semantics", async () => {

@@ -11,6 +11,7 @@ import {
   getDashboardStats,
   latestActivities,
 } from "../data/selectors";
+import { buildStudentProgressIndex } from "../data/progress";
 import { reviewStatusLabel, reviewStatusTone } from "../lib/domain/status-labels";
 import { useEduTrackDatabase } from "../hooks/edu-track";
 import { PageHeader } from "./AppShell";
@@ -19,9 +20,10 @@ import { Icon, Panel, StatusPill } from "./ui";
 /** Dashboard — every figure derives from domain records; no demo constants. */
 export function DashboardView({ staffName }: { staffName: string }) {
   const db = useEduTrackDatabase();
-  const stats = getDashboardStats(db);
+  const progressByStudent = buildStudentProgressIndex(db);
+  const stats = getDashboardStats(db, progressByStudent);
   const activities = latestActivities(db, 5);
-  const rows = buildStudentRows(db);
+  const rows = buildStudentRows(db, progressByStudent);
   const inProgressLessons = db.lessonSessions.filter((session) => session.status === "current");
 
   return (

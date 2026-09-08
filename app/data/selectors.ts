@@ -10,7 +10,7 @@ import type {
   Student,
 } from "../lib/domain/types";
 import type { EduTrackDatabase } from "./storage";
-import { enrolmentStatusLabel, getEnrolmentProgress, getStudentProgress, isCurrentEnrolmentStatus, type EnrolmentProgress } from "./progress";
+import { buildStudentProgressIndex, enrolmentStatusLabel, getEnrolmentProgress, getStudentProgress, isCurrentEnrolmentStatus, type EnrolmentProgress, type StudentProgress } from "./progress";
 
 /**
  * The single kind of onward action to surface for a student's current stage
@@ -314,9 +314,12 @@ export interface DashboardStats {
   attentionTotal: number;
 }
 
-export function getDashboardStats(db: EduTrackDatabase): DashboardStats {
+export function getDashboardStats(
+  db: EduTrackDatabase,
+  progressByStudent: ReadonlyMap<string, StudentProgress> = buildStudentProgressIndex(db),
+): DashboardStats {
   const awaitingScreeningCount = db.students.filter(
-    (student) => !completedScreening(db, student.id),
+    (student) => !progressByStudent.get(student.id)?.screening,
   ).length;
   const recommendedEnrolmentIds = new Set(
     db.enrolments.filter((enrolment) => enrolment.status === "recommended").map((item) => item.id),
@@ -329,7 +332,7 @@ export function getDashboardStats(db: EduTrackDatabase): DashboardStats {
       !decidedReportIds.has(report.id),
   ).length;
   const lessonsCompletedCount = db.lessonSessions.filter((session) => session.status === "completed").length;
-  const readyForReviewCount = db.students.filter((student) => getStudentProgress(db, student.id).currentEnrolment?.readyForReview ?? false).length;
+  const readyForReviewCount = db.students.filter((student) => progressByStudent.get(student.id)?.currentEnrolment?.readyForReview ?? false).length;
   const dueReviews = db.reviews
     .filter((review) => review.status !== "completed")
     .map((review) => ({
@@ -380,9 +383,12 @@ export function activityDisplayDate(record: ActivityRecord): string {
   return formatDate(record.occurredAt);
 }
 
-export function buildStudentRows(db: EduTrackDatabase): StudentRowModel[] {
+export function buildStudentRows(
+  db: EduTrackDatabase,
+  progressByStudent: ReadonlyMap<string, StudentProgress> = buildStudentProgressIndex(db),
+): StudentRowModel[] {
   return db.students.map((student) => {
-    const progress = getStudentProgress(db, student.id);
+    const progress = progressByStudent.get(student.id) ?? getStudentProgress(db, student.id);
     const detail = progress.currentEnrolment;
     const pending = progress.pendingEnrolments[0] ?? null;
     const screening = progress.screening?.session ?? null;

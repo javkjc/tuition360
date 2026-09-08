@@ -80,7 +80,7 @@ export class EduTrackRepository {
   }
 
   guardianByStudent(studentId: string): Guardian | null {
-    return this.guardiansForStudent(studentId).find((guardian) => guardian.id === this.primaryGuardianId(studentId)) ?? this.guardiansForStudent(studentId)[0] ?? null;
+    return this.guardiansForStudent(studentId)[0] ?? null;
   }
 
   guardianById(id: string): Guardian | null {
@@ -98,10 +98,6 @@ export class EduTrackRepository {
 
   studentGuardianLinksForStudent(studentId: string): StudentGuardian[] {
     return this.getSnapshot().studentGuardians.filter((link) => link.studentId === studentId);
-  }
-
-  private primaryGuardianId(studentId: string): string | null {
-    return this.getSnapshot().studentGuardians.find((link) => link.studentId === studentId && link.isPrimary)?.guardianId ?? null;
   }
 
   staffById(id: string): StaffUser | null {
@@ -259,9 +255,11 @@ export class EduTrackRepository {
   }
 
   lessonTemplatesByIds(ids: string[]): LessonTemplate[] {
-    return ids
-      .map((id) => this.getSnapshot().lessonTemplates.find((template) => template.id === id))
-      .filter((template): template is LessonTemplate => template !== null);
+    const templatesById = new Map(this.getSnapshot().lessonTemplates.map((template) => [template.id, template] as const));
+    return ids.flatMap((id) => {
+      const template = templatesById.get(id);
+      return template ? [template] : [];
+    });
   }
 
   lessonTemplateByOrder(curriculumVersionId: string, order: number): LessonTemplate | null {

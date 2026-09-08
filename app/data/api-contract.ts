@@ -191,7 +191,7 @@ export function extractTuition360Resource(
     case "dashboard":
       return { resource, payload: { activityRecords: database.activityRecords } };
     case "students":
-      return { resource, payload: { schools: database.schools, staffUsers: database.staffUsers, students: database.students, guardians: database.guardians, studentGuardians: database.studentGuardians, activityRecords: database.activityRecords } };
+      return { resource, payload: { schools: database.schools, staffUsers: database.staffUsers, students: database.students, guardians: database.guardians, studentGuardians: database.studentGuardians, activityRecords: [] } };
     case "curricula":
       return { resource, payload: {
         assessmentDefinitions: database.assessmentDefinitions,
@@ -201,30 +201,37 @@ export function extractTuition360Resource(
         curriculumDefinitions: database.curriculumDefinitions,
         curriculumVersions: database.curriculumVersions,
         lessonTemplates: database.lessonTemplates,
-        activityRecords: database.activityRecords,
+        activityRecords: [],
       } };
     case "enrolments":
-      return { resource, payload: { enrolments: database.enrolments, activityRecords: database.activityRecords } };
+      return { resource, payload: { enrolments: database.enrolments, activityRecords: [] } };
     case "screenings":
-      return { resource, payload: { assessmentSessions: database.assessmentSessions.filter((session) => session.kind === "screening"), activityRecords: database.activityRecords } };
+      return { resource, payload: { assessmentSessions: database.assessmentSessions.filter((session) => session.kind === "screening"), activityRecords: [] } };
     case "lessons":
-      return { resource, payload: { lessonSessions: database.lessonSessions, activityRecords: database.activityRecords } };
+      return { resource, payload: { lessonSessions: database.lessonSessions, activityRecords: [] } };
     case "assignments":
-      return { resource, payload: { takeHomeNotes: database.takeHomeNotes, activityRecords: database.activityRecords } };
+      return { resource, payload: { takeHomeNotes: database.takeHomeNotes, activityRecords: [] } };
     case "reviews":
       return { resource, payload: {
         reviews: database.reviews,
         assessmentSessions: database.assessmentSessions.filter((session) => session.kind !== "screening"),
-        activityRecords: database.activityRecords,
+        activityRecords: [],
       } };
     case "reports":
       return { resource, payload: {
         reportVersions: database.reportVersions,
         reportShares: database.reportShares.map((share) => ({ ...share, token: "" })),
         parentDecisions: database.parentDecisions,
-        activityRecords: database.activityRecords,
+        activityRecords: [],
       } };
   }
+}
+
+function mergeActivityRecords(
+  current: EduTrackDatabase["activityRecords"],
+  incoming: EduTrackDatabase["activityRecords"],
+): EduTrackDatabase["activityRecords"] {
+  return incoming.length > 0 ? incoming : current;
 }
 
 export function mergeTuition360Resource(
@@ -235,11 +242,11 @@ export function mergeTuition360Resource(
     case "dashboard":
       return { ...database, activityRecords: envelope.payload.activityRecords };
     case "students":
-      return { ...database, ...envelope.payload };
+      return { ...database, ...envelope.payload, activityRecords: mergeActivityRecords(database.activityRecords, envelope.payload.activityRecords) };
     case "curricula":
-      return { ...database, ...envelope.payload };
+      return { ...database, ...envelope.payload, activityRecords: mergeActivityRecords(database.activityRecords, envelope.payload.activityRecords) };
     case "enrolments":
-      return { ...database, enrolments: envelope.payload.enrolments, activityRecords: envelope.payload.activityRecords };
+      return { ...database, enrolments: envelope.payload.enrolments, activityRecords: mergeActivityRecords(database.activityRecords, envelope.payload.activityRecords) };
     case "screenings":
       return {
         ...database,
@@ -247,12 +254,12 @@ export function mergeTuition360Resource(
           ...database.assessmentSessions.filter((session) => session.kind !== "screening"),
           ...envelope.payload.assessmentSessions,
         ],
-        activityRecords: envelope.payload.activityRecords,
+        activityRecords: mergeActivityRecords(database.activityRecords, envelope.payload.activityRecords),
       };
     case "lessons":
-      return { ...database, lessonSessions: envelope.payload.lessonSessions, activityRecords: envelope.payload.activityRecords };
+      return { ...database, lessonSessions: envelope.payload.lessonSessions, activityRecords: mergeActivityRecords(database.activityRecords, envelope.payload.activityRecords) };
     case "assignments":
-      return { ...database, takeHomeNotes: envelope.payload.takeHomeNotes, activityRecords: envelope.payload.activityRecords };
+      return { ...database, takeHomeNotes: envelope.payload.takeHomeNotes, activityRecords: mergeActivityRecords(database.activityRecords, envelope.payload.activityRecords) };
     case "reviews":
       return {
         ...database,
@@ -261,10 +268,10 @@ export function mergeTuition360Resource(
           ...database.assessmentSessions.filter((session) => session.kind === "screening"),
           ...envelope.payload.assessmentSessions,
         ],
-        activityRecords: envelope.payload.activityRecords,
+        activityRecords: mergeActivityRecords(database.activityRecords, envelope.payload.activityRecords),
       };
     case "reports":
-      return { ...database, ...envelope.payload };
+      return { ...database, ...envelope.payload, activityRecords: mergeActivityRecords(database.activityRecords, envelope.payload.activityRecords) };
   }
 }
 

@@ -174,14 +174,14 @@ function collectionEntries(database: EduTrackDatabase, key: CollectionKey): read
 function resourceCollections(resource: Tuition360Resource): readonly CollectionKey[] {
   switch (resource) {
     case "dashboard": return ["activityRecords"];
-    case "students": return ["schools", "staffUsers", "students", "guardians", "studentGuardians", "activityRecords"];
-    case "curricula": return ["assessmentDefinitions", "assessmentVersions", "rubricDefinitions", "rubricVersions", "curriculumDefinitions", "curriculumVersions", "lessonTemplates", "activityRecords"];
-    case "enrolments": return ["enrolments", "activityRecords"];
-    case "screenings": return ["assessmentSessions", "activityRecords"];
-    case "lessons": return ["lessonSessions", "activityRecords"];
-    case "assignments": return ["takeHomeNotes", "activityRecords"];
-    case "reviews": return ["reviews", "assessmentSessions", "activityRecords"];
-    case "reports": return ["reportVersions", "reportShares", "parentDecisions", "activityRecords"];
+    case "students": return ["schools", "staffUsers", "students", "guardians", "studentGuardians"];
+    case "curricula": return ["assessmentDefinitions", "assessmentVersions", "rubricDefinitions", "rubricVersions", "curriculumDefinitions", "curriculumVersions", "lessonTemplates"];
+    case "enrolments": return ["enrolments"];
+    case "screenings": return ["assessmentSessions"];
+    case "lessons": return ["lessonSessions"];
+    case "assignments": return ["takeHomeNotes"];
+    case "reviews": return ["reviews", "assessmentSessions"];
+    case "reports": return ["reportVersions", "reportShares", "parentDecisions"];
   }
 }
 
@@ -771,13 +771,51 @@ export class D1EduTrackRepository {
   }
 
   async getReviewBundle(reviewId: string): Promise<Readonly<{ review: Review; assessmentSession: AssessmentSession | null; report: ReportVersion | null }> | null> {
-    const database = await this.load();
-    const review = database.reviews.find((item) => item.id === reviewId);
-    if (!review) return null;
+    const reviewScope = scopeCondition("reviews", this.scope);
+    const reviewRow = await this.database
+      .prepare(`SELECT id, payload FROM tuition360_reviews WHERE id = ? AND (${reviewScope.sql}) LIMIT 1`)
+      .bind(reviewId, ...reviewScope.params)
+      .first<StoredRow>();
+    if (!reviewRow) return null;
+    const reviewEntity = parseRows([reviewRow], "reviews")[0];
+    if (!reviewEntity) throw new D1PayloadIntegrityError("reviews", reviewId);
+    const reviewCandidate = { ...emptyDatabase(), reviews: [reviewEntity] };
+    if (!isEduTrackDatabase(reviewCandidate)) throw new D1PayloadIntegrityError("reviews", reviewId);
+    const review = reviewCandidate.reviews[0];
+    if (!review) throw new D1PayloadIntegrityError("reviews", reviewId);
+    const [sessionRow, reportRow] = await Promise.all([
+      review.sessionId
+        ? (() => {
+          const sessionScope = scopeCondition("assessmentSessions", this.scope);
+          return this.database
+            .prepare(`SELECT id, payload FROM tuition360_assessment_sessions WHERE id = ? AND (${sessionScope.sql}) LIMIT 1`)
+            .bind(review.sessionId, ...sessionScope.params)
+            .first<StoredRow>();
+        })()
+        : Promise.resolve(null),
+      review.reportVersionId
+        ? (() => {
+          const reportScope = scopeCondition("reportVersions", this.scope);
+          return this.database
+            .prepare(`SELECT id, payload FROM tuition360_report_versions WHERE id = ? AND (${reportScope.sql}) LIMIT 1`)
+            .bind(review.reportVersionId, ...reportScope.params)
+            .first<StoredRow>();
+        })()
+        : Promise.resolve(null),
+    ]);
+    const candidate = {
+      ...emptyDatabase(),
+      assessmentSessions: sessionRow ? parseRows([sessionRow], "assessmentSessions") : [],
+      reviews: [review],
+      reportVersions: reportRow ? parseRows([reportRow], "reportVersions") : [],
+    };
+    if (!isEduTrackDatabase(candidate)) throw new D1PayloadIntegrityError("reviews", reviewId);
+    const validatedReview = candidate.reviews[0];
+    if (!validatedReview) throw new D1PayloadIntegrityError("reviews", reviewId);
     return {
-      review,
-      assessmentSession: review.sessionId ? database.assessmentSessions.find((item) => item.id === review.sessionId) ?? null : null,
-      report: review.reportVersionId ? database.reportVersions.find((item) => item.id === review.reportVersionId) ?? null : null,
+      review: validatedReview,
+      assessmentSession: candidate.assessmentSessions[0] ?? null,
+      report: candidate.reportVersions[0] ?? null,
     };
   }
 
