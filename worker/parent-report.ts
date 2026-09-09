@@ -102,13 +102,14 @@ function parentDecisionAudit(
   database: D1Database,
   current: Readonly<Record<string, unknown>>,
   decision: "accepted" | "discussion_requested",
+  requestId: string,
 ): Tuition360D1Statement {
   const report = current.report;
   const guardian = current.guardian;
   if (!isRecord(report) || !isRecord(guardian) || typeof report.id !== "string" || typeof report.studentId !== "string" || typeof guardian.id !== "string") {
     throw new Error("Parent decision audit target is incomplete");
   }
-  const statement = createAuditLogger(database, { requestId: crypto.randomUUID() }).statement({
+  const statement = createAuditLogger(database, { requestId }).statement({
     actor: null,
     action: "PARENT_DECISION_RECORDED",
     category: "APPLICATION",
@@ -128,7 +129,7 @@ function parentDecisionAudit(
   return statement;
 }
 
-async function handleParentReportRequest(request: Request, database: D1Database | undefined): Promise<Response> {
+async function handleParentReportRequest(request: Request, database: D1Database | undefined, requestId: string): Promise<Response> {
   if (request.method !== "GET" && request.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "GET, POST" } });
   if (!database) return Response.json({ error: "production_storage_unavailable" }, { status: 503 });
   const rawToken = new URL(request.url).pathname.slice("/api/parent/report/".length);
@@ -166,7 +167,7 @@ async function handleParentReportRequest(request: Request, database: D1Database 
     }
     const current = await repository.findParentReport(token);
     if (!current) return Response.json({ error: "parent_report_not_found" }, { status: 404 });
-    const audit = isRecord(current.decision) ? null : parentDecisionAudit(database, current, body.decision);
+    const audit = isRecord(current.decision) ? null : parentDecisionAudit(database, current, body.decision, requestId);
     const result = await repository.recordParentDecision(token, body.decision, audit);
     if (!result) return Response.json({ error: "parent_report_not_found" }, { status: 404 });
     return Response.json({
@@ -191,12 +192,12 @@ async function handleParentReportRequest(request: Request, database: D1Database 
 }
 
 export async function handleParentReport(request: Request, database: D1Database | undefined): Promise<Response> {
-  const requestId = crypto.randomUUID();
+  const requestId = request.headers.get("X-Request-Id") || crypto.randomUUID();
   try {
     // H2: every response on this guardian-facing, unauthenticated-by-design path must
     // never be cached by an intermediary or the browser — it carries a student's
     // personal record keyed only by a bearer token in the URL.
-    return withNoStore(await handleParentReportRequest(request, database));
+    return withNoStore(await handleParentReportRequest(request, database, requestId));
   } catch (error: unknown) {
     createApplicationRuntimeLogger({ requestId }).error({
       event: "tuition360.parent_report.failed",

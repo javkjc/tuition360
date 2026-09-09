@@ -23,6 +23,7 @@ import { lessonSessionTransitionError } from "../../app/lib/domain/lesson-valida
 import { takeHomeNoteTransitionError, takeHomeNoteSourceReferenceError } from "../../app/lib/domain/take-home-validation";
 import { InvalidDomainTransitionError, validateResourceTransition } from "../domain-validation";
 import type { Tuition360AccessScope } from "../integration/access-control/access-scope";
+import type { PageCursor } from "../pagination";
 
 type DomainEntity = Readonly<{ readonly id: string }>;
 type ParsedEntity = DomainEntity & Readonly<Record<string, unknown>>;
@@ -141,6 +142,15 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isMissingTableError(value: unknown): boolean {
   return value instanceof Error && /no such table/i.test(value.message);
+}
+
+function nameFromPayload(payload: string): string {
+  try {
+    const value: unknown = JSON.parse(payload);
+    return isRecord(value) && typeof value.name === "string" ? value.name : "";
+  } catch {
+    return "";
+  }
 }
 
 function stringField(entity: Readonly<Record<string, unknown>>, key: string): string | null {
@@ -899,6 +909,127 @@ export class D1EduTrackRepository {
       .bind(enrolmentId, ...enrolmentScope.params)
       .first<StoredRow>();
     return row ? parseEnrolment(row) : null;
+  }
+
+  /**
+   * Paginated, searchable students list for GET /api/students/list (backs
+   * StudentsView's table). Unlike GET /api/students — which stays a full
+   * snapshot because the client-side duplicate-name/DOB guard and several
+   * cross-student views (dashboard stats, the screening queue/picker) need
+   * the complete roster — this loads only the requested page's own rows,
+   * plus exactly the related records (enrolments, lesson sessions, reviews,
+   * report versions, take-home notes, activity) needed to run the existing
+   * `buildStudentRows` selector against that bounded slice, so the list
+   * view's row logic (programme label, stage, progress, latest activity)
+   * stays byte-for-byte the same code as before — only the data volume
+   * feeding it shrinks from "every student" to "this page's students".
+   */
+  async listStudentsPage(params: {
+    readonly cursor: PageCursor | null;
+    readonly limit: number;
+    readonly q: string | null;
+    readonly status: string | null;
+  }): Promise<Readonly<{ readonly database: EduTrackDatabase; readonly studentIds: readonly string[]; readonly nextCursor: PageCursor | null; readonly total: number }>> {
+    const studentScope = scopeCondition("students", this.scope);
+    const conditions: string[] = [`(${studentScope.sql})`];
+    const args: SqlValue[] = [...studentScope.params];
+    if (params.status) {
+      conditions.push("status = ?");
+      args.push(params.status);
+    }
+    if (params.q) {
+      conditions.push("(json_extract(payload, '$.name') LIKE ? OR id LIKE ?)");
+      const like = `%${params.q}%`;
+      args.push(like, like);
+    }
+    const whereBase = conditions.join(" AND ");
+    const totalRow = await this.database
+      .prepare(`SELECT COUNT(*) AS count FROM tuition360_students WHERE ${whereBase}`)
+      .bind(...args)
+      .first<{ count: number }>();
+    const cursorClause = params.cursor
+      ? " AND (json_extract(payload, '$.name') > ? OR (json_extract(payload, '$.name') = ? AND id > ?))"
+      : "";
+    const cursorArgs = params.cursor ? [params.cursor.sortKey, params.cursor.sortKey, params.cursor.id] : [];
+    const rows = await this.database
+      .prepare(`SELECT id, payload FROM tuition360_students WHERE ${whereBase}${cursorClause} ORDER BY json_extract(payload, '$.name') ASC, id ASC LIMIT ?`)
+      .bind(...args, ...cursorArgs, params.limit + 1)
+      .all<StoredRow>();
+    const hasMore = rows.results.length > params.limit;
+    const pageRows = hasMore ? rows.results.slice(0, params.limit) : rows.results;
+    const students = parseRows(pageRows, "students");
+    const studentIds = students.map((student) => student.id);
+    const lastRow = pageRows[pageRows.length - 1];
+    const nextCursor = hasMore && lastRow
+      ? { sortKey: nameFromPayload(lastRow.payload), id: lastRow.id ?? "" }
+      : null;
+
+    const [linkRows, enrolmentRows, reviewRows, reportRows, noteRows, activityRows, curricula] = await Promise.all([
+      studentIds.length === 0 ? Promise.resolve<readonly StudentGuardianRow[]>([]) : this.database
+        .prepare(`SELECT student_id, guardian_id, is_primary, created_at FROM tuition360_student_guardians WHERE student_id IN (${studentIds.map(() => "?").join(", ")})`)
+        .bind(...studentIds)
+        .all<StudentGuardianRow>()
+        .then((result) => result.results),
+      this.rowsForValues("tuition360_enrolments", "student_id", studentIds),
+      this.rowsForValues("tuition360_reviews", "student_id", studentIds),
+      this.rowsForValues("tuition360_report_versions", "student_id", studentIds),
+      this.rowsForValues("tuition360_take_home_notes", "student_id", studentIds),
+      studentIds.length === 0 ? Promise.resolve<readonly StoredRow[]>([]) : this.database
+        .prepare(`SELECT id, payload FROM tuition360_activity_records WHERE student_id IN (${studentIds.map(() => "?").join(", ")}) ORDER BY json_extract(payload, '$.occurredAt') DESC, id DESC`)
+        .bind(...studentIds)
+        .all<StoredRow>()
+        .then((result) => result.results),
+      this.loadCollections(resourceCollections("curricula")),
+    ]);
+    const enrolments = enrolmentRows.map(parseEnrolment);
+    const enrolmentIds = enrolments.map((enrolment) => enrolment.id);
+    const resolvedGuardianIds = [...new Set(linkRows.map((link) => link.guardian_id))];
+    const [lessonRows, assessmentSessionRows, guardianRows] = await Promise.all([
+      enrolmentIds.length === 0 ? Promise.resolve<readonly StoredRow[]>([]) : this.rowsForValues("tuition360_lesson_sessions", "enrolment_id", enrolmentIds),
+      studentIds.length === 0 ? Promise.resolve<readonly StoredRow[]>([]) : this.rowsForValues("tuition360_assessment_sessions", "student_id", studentIds),
+      this.rowsForValues("tuition360_guardians", "id", resolvedGuardianIds),
+    ]);
+
+    const candidate = {
+      ...curricula,
+      students,
+      guardians: parseRows(guardianRows, "guardians"),
+      studentGuardians: linkRows.map((link) => ({
+        studentId: link.student_id,
+        guardianId: link.guardian_id,
+        isPrimary: link.is_primary === true || link.is_primary === 1,
+        createdAt: link.created_at,
+      })),
+      enrolments,
+      lessonSessions: lessonRows.map(parseLessonSession),
+      assessmentSessions: parseRows(assessmentSessionRows, "assessmentSessions"),
+      reviews: parseRows(reviewRows, "reviews"),
+      reportVersions: parseRows(reportRows, "reportVersions"),
+      takeHomeNotes: parseRows(noteRows, "takeHomeNotes"),
+      activityRecords: parseRows(activityRows, "activityRecords"),
+    };
+    const database = isEduTrackDatabase(candidate) ? candidate : emptyDatabase();
+    return { database, studentIds, nextCursor, total: totalRow?.count ?? 0 };
+  }
+
+  /**
+   * Backs GET /api/students/exists — a single indexed-cost existence check
+   * the "Add student" form calls before submitting, so duplicate detection
+   * stays authoritative even though the client no longer holds every
+   * student in memory to check against locally. Additive only: the
+   * existing client-side optimistic check in edu-track-service.ts is left
+   * exactly as it was (it still runs against whatever's locally loaded) —
+   * this is a new, independent, real check, not a replacement wired into
+   * the mutation/reconciliation path.
+   */
+  async studentNameDobExists(name: string, dateOfBirth: string, excludeId: string | null): Promise<boolean> {
+    const studentScope = scopeCondition("students", this.scope);
+    const excludeClause = excludeId ? " AND id != ?" : "";
+    const row = await this.database
+      .prepare(`SELECT 1 FROM tuition360_students WHERE (${studentScope.sql}) AND lower(json_extract(payload, '$.name')) = lower(?) AND json_extract(payload, '$.dateOfBirth') = ?${excludeClause} LIMIT 1`)
+      .bind(...studentScope.params, name, dateOfBirth, ...(excludeId ? [excludeId] : []))
+      .first();
+    return row !== null;
   }
 
   async getReviewBundle(reviewId: string): Promise<Readonly<{ review: Review; assessmentSession: AssessmentSession | null; report: ReportVersion | null }> | null> {

@@ -1,22 +1,65 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { buildStudentRows } from "../data/selectors";
-import { useEduTrackDatabase, useTuition360Permission } from "../hooks/edu-track";
+import { fetchStudentsList, type StudentListRow } from "../data/students-list";
+import { useEduTrackDatabase, useTuition360Mode, useTuition360Permission } from "../hooks/edu-track";
 import { usePagination } from "../hooks/use-pagination";
 import { PageHeader } from "./AppShell";
 import { Button, Icon, Pagination, Panel, ProgressBar, StatusPill } from "./ui";
 import { StudentProfileForm } from "./T1Management";
 
+const PAGE_SIZE = 25;
+
+type StatusFilter = "All students" | "Active" | "Awaiting action" | "Completed";
+
+function statusParam(filter: StatusFilter): "active" | "awaiting_action" | "completed" | undefined {
+  switch (filter) {
+    case "Active": return "active";
+    case "Awaiting action": return "awaiting_action";
+    case "Completed": return "completed";
+    default: return undefined;
+  }
+}
+
 export function StudentsView() {
-  const db = useEduTrackDatabase();
+  const mode = useTuition360Mode();
   const canManage = useTuition360Permission("students.manage");
   const router = useRouter();
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState("All students");
-  const [curriculumFilter, setCurriculumFilter] = useState("All curricula");
+  const [filter, setFilter] = useState<StatusFilter>("All students");
   const [showCreate, setShowCreate] = useState(false);
+  const openStudent = (studentId: string) => router.push(`/students/${studentId}`);
+
+  return (
+    <div className="page-stack">
+      <PageHeader eyebrow="Workspace / Students" title="Students" description="Find a profile, review the journey, and take the next appropriate action." action={canManage ? <Button variant="primary" onClick={() => setShowCreate((current) => !current)}>{showCreate ? "Close" : "Add student"} <Icon glyph={showCreate ? "×" : "+"} /></Button> : undefined} />
+      {showCreate && canManage ? <Panel title="Add student" eyebrow="New profile"><StudentProfileForm onComplete={() => setShowCreate(false)} onCancel={() => setShowCreate(false)} /></Panel> : null}
+      {mode === "production"
+        ? <ProductionStudentsTable query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} onOpen={openStudent} />
+        : <DemoStudentsTable query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} onOpen={openStudent} />}
+    </div>
+  );
+}
+
+type TableProps = {
+  query: string;
+  setQuery: (value: string) => void;
+  filter: StatusFilter;
+  setFilter: (value: StatusFilter) => void;
+  onOpen: (studentId: string) => void;
+};
+
+/**
+ * Demo mode has no real worker/D1 behind it (MemoryStorageAdapter holds
+ * everything client-side already, and this route is server-rendered in
+ * tests), so it keeps the original full-array client-side filter + the
+ * existing usePagination client-side slice — there is no "unbounded fetch"
+ * problem to fix here since nothing is fetched.
+ */
+function DemoStudentsTable({ query, setQuery, filter, setFilter, onOpen }: TableProps) {
+  const db = useEduTrackDatabase();
   const rows = useMemo(() => buildStudentRows(db), [db]);
   const filtered = useMemo(() => {
     const normalized = query.trim().toLowerCase();
@@ -26,43 +69,120 @@ export function StudentsView() {
         row.student.id.toLowerCase().includes(normalized) ||
         row.student.initial.toLowerCase().includes(normalized) ||
         row.student.name.toLowerCase().includes(normalized);
-      const matchesFilter =
-        filter === "All students" || row.statusBucket === filter;
-      const matchesCurriculum = curriculumFilter === "All curricula" || row.programmeLabel === curriculumFilter;
-      return matchesQuery && matchesFilter && matchesCurriculum;
+      const matchesFilter = filter === "All students" || row.statusBucket === filter;
+      return matchesQuery && matchesFilter;
     });
-  }, [curriculumFilter, filter, query, rows]);
-  const { page, pageCount, pageRows, goToPage } = usePagination(filtered, `${query}|${filter}|${curriculumFilter}`);
-
-  const openStudent = (studentId: string) => router.push(`/students/${studentId}`);
+  }, [filter, query, rows]);
+  const { page, pageCount, pageRows, goToPage } = usePagination(filtered, `${query}|${filter}`);
 
   return (
-    <div className="page-stack">
-      <PageHeader eyebrow="Workspace / Students" title="Students" description={`${rows.length} student${rows.length === 1 ? "" : "s"} · Find a profile, review the journey, and take the next appropriate action.`} action={canManage ? <Button variant="primary" onClick={() => setShowCreate((current) => !current)}>{showCreate ? "Close" : "Add student"} <Icon glyph={showCreate ? "×" : "+"} /></Button> : undefined} />
-      {showCreate && canManage ? <Panel title="Add student" eyebrow="New profile"><StudentProfileForm onComplete={() => setShowCreate(false)} onCancel={() => setShowCreate(false)} /></Panel> : null}
-      <Panel className="table-panel">
-        <div className="filter-bar">
-          <label className="search-field"><Icon glyph="⌕" /><span className="sr-only">Search students</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search name or student ID" /></label>
-          <label className="select-field"><span className="sr-only">Filter students</span><select value={filter} onChange={(event) => setFilter(event.target.value)}><option>All students</option><option>Awaiting action</option><option>Active</option><option>Completed</option></select><Icon glyph="⌄" /></label>
-          <label className="select-field"><span className="sr-only">Filter by curriculum</span><select value={curriculumFilter} onChange={(event) => setCurriculumFilter(event.target.value)}><option>All curricula</option>{[...new Set(rows.map((row) => row.programmeLabel))].filter((label) => label !== "Not assigned" && label !== "Recommendation ready").map((label) => <option key={label}>{label}</option>)}</select><Icon glyph="⌄" /></label>
+    <Panel className="table-panel">
+      <div className="filter-bar">
+        <label className="search-field"><Icon glyph="⌕" /><span className="sr-only">Search students</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search name or student ID" /></label>
+        <label className="select-field"><span className="sr-only">Filter students</span><select value={filter} onChange={(event) => setFilter(event.target.value as StatusFilter)}><option>All students</option><option>Awaiting action</option><option>Active</option><option>Completed</option></select><Icon glyph="⌄" /></label>
+      </div>
+      <div className="table-meta"><span>Showing {filtered.length} of {rows.length} students</span></div>
+      {filtered.length > 0 ? (
+        <div className="responsive-table-wrap">
+          <table className="data-table">
+            <caption className="sr-only">Students and current curriculum progress</caption>
+            <thead><tr><th>Student</th><th>Age</th><th>Programme</th><th>Stage</th><th>Progress</th><th>Latest activity</th><th><span className="sr-only">Actions</span></th></tr></thead>
+            <tbody>{pageRows.map((row) => <StudentRow key={row.student.id} row={row} onOpen={() => onOpen(row.student.id)} />)}</tbody>
+          </table>
         </div>
-        <div className="table-meta"><span>Showing {filtered.length} of {rows.length} students</span></div>
-        {filtered.length > 0 ? (
-          <div className="responsive-table-wrap">
-            <table className="data-table">
-              <caption className="sr-only">Students and current curriculum progress</caption>
-              <thead><tr><th>Student</th><th>Age</th><th>Programme</th><th>Stage</th><th>Progress</th><th>Latest activity</th><th><span className="sr-only">Actions</span></th></tr></thead>
-              <tbody>{pageRows.map((row) => <StudentRow key={row.student.id} row={row} onOpen={() => openStudent(row.student.id)} />)}</tbody>
-            </table>
-          </div>
-        ) : <EmptyRows hasFilters={Boolean(query.trim()) || filter !== "All students" || curriculumFilter !== "All curricula"} />}
-        {filtered.length > 0 ? <div className="table-footer"><span>Showing {pageRows.length} of {filtered.length} records</span><Pagination page={page} pageCount={pageCount} onPageChange={goToPage} /></div> : null}
-      </Panel>
-    </div>
+      ) : <EmptyRows hasFilters={Boolean(query.trim()) || filter !== "All students"} />}
+      {filtered.length > 0 ? <div className="table-footer"><span>Showing {pageRows.length} of {filtered.length} records</span><Pagination page={page} pageCount={pageCount} onPageChange={goToPage} /></div> : null}
+    </Panel>
   );
 }
 
-function StudentRow({ row, onOpen }: { row: ReturnType<typeof buildStudentRows>[number]; onOpen: () => void }) {
+/**
+ * Production mode: server-searched, server-paginated (GET /api/students/list)
+ * — see worker/students-list-api.ts. Replaces "fetch every student, filter
+ * in JS" with a bounded page fetched on demand.
+ */
+function ProductionStudentsTable({ query, setQuery, filter, setFilter, onOpen }: TableProps) {
+  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [page, setPage] = useState(1);
+  const [cursorsByPage, setCursorsByPage] = useState<Record<number, string | null>>({ 1: null });
+  const [items, setItems] = useState<readonly StudentListRow[]>([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+
+  // Debounce the raw search input so every keystroke doesn't fire a request —
+  // the server does the filtering now (no client-side scan of a full array).
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedQuery(query.trim()), 250);
+    return () => clearTimeout(timer);
+  }, [query]);
+
+  // Search/filter changes invalidate every previously-seen cursor and restart
+  // at page 1. Resetting during render (rather than in an effect) matches the
+  // same-shaped reset in use-pagination.ts and avoids a second render pass.
+  const filterKey = `${debouncedQuery}|${filter}`;
+  const [previousFilterKey, setPreviousFilterKey] = useState(filterKey);
+  if (filterKey !== previousFilterKey) {
+    setPreviousFilterKey(filterKey);
+    setPage(1);
+    setCursorsByPage({ 1: null });
+  }
+
+  // Same reasoning for the loading/error flip when a new request starts:
+  // derived during render from the request's own identity, not set
+  // imperatively at the top of the effect body.
+  const requestKey = `${page}|${filterKey}`;
+  const [pendingKey, setPendingKey] = useState(requestKey);
+  if (pendingKey !== requestKey) {
+    setPendingKey(requestKey);
+    setLoading(true);
+    setLoadError("");
+  }
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchStudentsList({ cursor: cursorsByPage[page] ?? null, limit: PAGE_SIZE, q: debouncedQuery || undefined, status: statusParam(filter) })
+      .then((response) => {
+        if (cancelled) return;
+        setItems(response.items);
+        setTotal(response.total);
+        setLoading(false);
+        if (response.nextCursor) setCursorsByPage((current) => ({ ...current, [page + 1]: response.nextCursor }));
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        setLoadError(error instanceof Error ? error.message : "Could not load students.");
+        setLoading(false);
+      });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [requestKey]);
+
+  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
+
+  return (
+    <Panel className="table-panel">
+      <div className="filter-bar">
+        <label className="search-field"><Icon glyph="⌕" /><span className="sr-only">Search students</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search name or student ID" /></label>
+        <label className="select-field"><span className="sr-only">Filter students</span><select value={filter} onChange={(event) => setFilter(event.target.value as StatusFilter)}><option>All students</option><option>Awaiting action</option><option>Active</option><option>Completed</option></select><Icon glyph="⌄" /></label>
+      </div>
+      <div className="table-meta"><span>{loading ? "Loading…" : `Showing ${items.length} of ${total} students`}</span></div>
+      {loadError ? <div className="form-error" role="alert">{loadError}</div> : null}
+      {!loading && items.length > 0 ? (
+        <div className="responsive-table-wrap">
+          <table className="data-table">
+            <caption className="sr-only">Students and current curriculum progress</caption>
+            <thead><tr><th>Student</th><th>Age</th><th>Programme</th><th>Stage</th><th>Progress</th><th>Latest activity</th><th><span className="sr-only">Actions</span></th></tr></thead>
+            <tbody>{items.map((row) => <StudentRow key={row.student.id} row={row} onOpen={() => onOpen(row.student.id)} />)}</tbody>
+          </table>
+        </div>
+      ) : !loading ? <EmptyRows hasFilters={Boolean(query.trim()) || filter !== "All students"} /> : null}
+      {!loading && items.length > 0 ? <div className="table-footer"><span>Showing {items.length} of {total} records</span><Pagination page={page} pageCount={pageCount} onPageChange={setPage} /></div> : null}
+    </Panel>
+  );
+}
+
+function StudentRow({ row, onOpen }: { row: StudentListRow; onOpen: () => void }) {
   return <tr className="clickable-row" onClick={onOpen} tabIndex={0} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") onOpen(); }}>
     <td data-label="Student"><div className="student-cell"><div className="avatar avatar-small">{row.student.initial}</div><div><strong>{row.student.name}</strong><span>Student {row.student.initial} · {row.student.id}</span></div></div></td>
     <td data-label="Age">{row.ageLabel}</td>
@@ -75,5 +195,5 @@ function StudentRow({ row, onOpen }: { row: ReturnType<typeof buildStudentRows>[
 }
 
 function EmptyRows({ hasFilters }: { hasFilters: boolean }) {
-  return <div className="empty-table"><div className="empty-mark">—</div><strong>{hasFilters ? "No students match your filters." : "No students yet."}</strong><span>{hasFilters ? "Try a different name, ID, curriculum, or status." : "Add a student to begin building the centre's learner records."}</span></div>;
+  return <div className="empty-table"><div className="empty-mark">—</div><strong>{hasFilters ? "No students match your filters." : "No students yet."}</strong><span>{hasFilters ? "Try a different name, ID, or status." : "Add a student to begin building the centre's learner records."}</span></div>;
 }

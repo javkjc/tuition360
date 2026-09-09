@@ -1,0 +1,41 @@
+// Unit-level regression guard for 1.7 ("no silent fallback to full-table
+// behavior"). This is deliberately a fast, DB-free test directly against
+// worker/pagination.ts's clamp/parse logic — the single choke point every
+// paginated list endpoint routes through — so that if the MAX_PAGE_SIZE
+// clamp, or the "malformed cursor is rejected rather than silently treated
+// as page one" behavior, is ever loosened or removed, this test fails
+// immediately rather than only showing up as a slow/expensive endpoint
+// later. tests/students-pagination.test.mjs additionally proves the same
+// invariant end-to-end over real HTTP + JWT + migrated SQLite.
+
+import assert from "node:assert/strict";
+import test from "node:test";
+import { decodeCursor, DEFAULT_PAGE_SIZE, encodeCursor, InvalidCursorError, MAX_PAGE_SIZE, parsePagination } from "../worker/pagination.ts";
+
+test("parsePagination clamps an oversized limit to MAX_PAGE_SIZE, never honouring it as-is", () => {
+  const url = new URL("https://tuition.example.invalid/api/students/list?limit=999999999");
+  const parsed = parsePagination(url);
+  assert.equal(parsed.limit, MAX_PAGE_SIZE, "a huge requested limit must be clamped, not passed through — passing it through is exactly the silent full-table fallback 1.7 forbids");
+});
+
+test("parsePagination falls back to DEFAULT_PAGE_SIZE for a missing, zero, or non-numeric limit — never 'no limit'", () => {
+  const missing = parsePagination(new URL("https://tuition.example.invalid/api/students/list"));
+  assert.equal(missing.limit, DEFAULT_PAGE_SIZE);
+  const zero = parsePagination(new URL("https://tuition.example.invalid/api/students/list?limit=0"));
+  assert.equal(zero.limit, DEFAULT_PAGE_SIZE);
+  const negative = parsePagination(new URL("https://tuition.example.invalid/api/students/list?limit=-5"));
+  assert.equal(negative.limit, DEFAULT_PAGE_SIZE);
+  const nonNumeric = parsePagination(new URL("https://tuition.example.invalid/api/students/list?limit=all"));
+  assert.equal(nonNumeric.limit, DEFAULT_PAGE_SIZE, "a non-numeric limit (e.g. ?limit=all) must not be interpreted as 'return everything'");
+});
+
+test("parsePagination rejects a malformed cursor instead of silently restarting at page one", () => {
+  const url = new URL("https://tuition.example.invalid/api/students/list?cursor=%25%25not-base64%25%25");
+  assert.throws(() => parsePagination(url), InvalidCursorError);
+});
+
+test("encodeCursor/decodeCursor round-trip, including sort keys containing spaces", () => {
+  const cursor = { sortKey: "Ari Rowan", id: "STU-0003" };
+  const decoded = decodeCursor(encodeCursor(cursor));
+  assert.deepEqual(decoded, cursor);
+});

@@ -33,6 +33,8 @@ import { handleShareRequest } from "./share-api";
 import { handleCurriculumRequest } from "./curriculum-api";
 import { handleNextCurriculumRequest } from "./next-curriculum-api";
 import { authenticationFailure, createTuition360AuthModule } from "./integration/access-control/route-guard";
+import { handleStudentExists, handleStudentsList } from "./students-list-api";
+import { logApiRequest } from "./request-observability";
 import { TUITION360_RESOURCES, type Tuition360Resource } from "../app/data/api-contract";
 import { TUITION360_ACCESS_CONTROL } from "./integration/access-control/application-manifest";
 
@@ -68,7 +70,7 @@ function imageFormat(value: string): "image/jpeg" | "image/png" | "image/gif" | 
 async function handleAccessControlSync(request: Request, env: Env): Promise<Response> {
   if (request.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST" } });
   if (!env.DB) return Response.json({ error: "production_storage_unavailable" }, { status: 503 });
-  const requestId = crypto.randomUUID();
+  const requestId = request.headers.get("X-Request-Id") || crypto.randomUUID();
   try {
     assertSameOriginMutation(request);
     const actor = await requireActiveUser(
@@ -108,12 +110,14 @@ async function handleApi(request: Request, env: Env): Promise<Response | null> {
   if (url.pathname === "/api/session/permissions") return handleSessionPermissions(request, env);
   if (url.pathname === "/api/admin" || url.pathname.startsWith("/api/admin/")) {
     if (!env.DB) return Response.json({ error: "production_storage_unavailable" }, { status: 503 });
-    const requestId = crypto.randomUUID();
+    const requestId = request.headers.get("X-Request-Id") || crypto.randomUUID();
     return handleAdminRequest(request, env.DB, {}, { ...createAccessIdentityConfiguration(env), requestId }, {
       createAccessProvisioner: () => new CloudflareAccessProvisioner(env, fetch, requestId),
       requestId,
     });
   }
+  if (url.pathname === "/api/students/list") return handleStudentsList(request, env);
+  if (url.pathname === "/api/students/exists") return handleStudentExists(request, env);
   if (url.pathname.startsWith("/api/parent/report/")) return handleParentReport(request, env.DB);
   if (url.pathname === "/api/lessons" || url.pathname.startsWith("/api/lessons/")) {
     const suffix = url.pathname.slice("/api/lessons".length).split("/").filter(Boolean);
@@ -156,33 +160,56 @@ async function handleApi(request: Request, env: Env): Promise<Response | null> {
   return resource === null ? null : handleResourceRequest(request, env, resource);
 }
 
+/**
+ * One correlation ID per incoming request, generated here and nowhere else.
+ * It's attached to the request itself (as X-Request-Id) so every downstream
+ * layer that wants it — authorizeTuition360Request's logging/audit context,
+ * in particular — reads the same value instead of minting its own, and it's
+ * attached to every outgoing response (success, 4xx, or the 500 below) so
+ * it's visible to whoever is debugging a specific failed request, not just
+ * to server-side logs.
+ */
+function finishResponse(response: Response, request: Request, requestId: string): Response {
+  const withHeaders = withSecurityHeaders(response, request);
+  const headers = new Headers(withHeaders.headers);
+  headers.set("X-Request-Id", requestId);
+  return new Response(withHeaders.body, { status: withHeaders.status, statusText: withHeaders.statusText, headers });
+}
+
 const worker = {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const requestId = crypto.randomUUID();
+    const headers = new Headers(request.headers);
+    headers.set("X-Request-Id", requestId);
+    const correlatedRequest = new Request(request, { headers });
+    const startedAt = performance.now();
     try {
       if (env.TUITION360_MODE === "production") loadIntegrationConfig(env);
-      const apiResponse = await handleApi(request, env);
-      if (apiResponse) return withSecurityHeaders(apiResponse, request);
+      const apiResponse = await handleApi(correlatedRequest, env);
+      if (apiResponse) {
+        logApiRequest(request, apiResponse, requestId, performance.now() - startedAt);
+        return finishResponse(apiResponse, request, requestId);
+      }
 
       if (new URL(request.url).pathname === "/_vinext/image") {
         const allowedWidths = [...DEFAULT_DEVICE_SIZES, ...DEFAULT_IMAGE_SIZES];
-        const response = await handleImageOptimization(request, {
+        const response = await handleImageOptimization(correlatedRequest, {
           fetchAsset: (path) => env.ASSETS.fetch(new Request(new URL(path, request.url))),
           transformImage: async (body, { width, format, quality }) => {
             const result = await env.IMAGES.input(body).transform(width > 0 ? { width } : {}).output({ format: imageFormat(format), quality });
             return result.response();
           },
         }, allowedWidths);
-        return withSecurityHeaders(response, request);
+        return finishResponse(response, request, requestId);
       }
 
-      return withSecurityHeaders(await handler.fetch(request, env, ctx), request);
+      return finishResponse(await handler.fetch(correlatedRequest, env, ctx), request, requestId);
     } catch (error: unknown) {
       createRuntimeLogger({ requestId }).error({
         event: "tuition360.worker.failed",
         fields: { errorName: errorName(error) },
       });
-      return withSecurityHeaders(Response.json({ error: "internal_error" }, { status: 500 }), request);
+      return finishResponse(Response.json({ error: "internal_error" }, { status: 500 }), request, requestId);
     }
   },
 } satisfies ExportedHandler<Env>;
