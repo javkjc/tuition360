@@ -211,4 +211,4 @@ SELECT NULL, '', ''
 WHERE EXISTS (SELECT 1 FROM pragma_foreign_key_check);
 
 PRAGMA foreign_keys = ON;
-PRAGMA foreign_key_check;
+SELECT * FROM pragma_foreign_key_check;

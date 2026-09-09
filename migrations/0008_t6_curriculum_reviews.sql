@@ -75,8 +75,8 @@ SET curriculum_version_id = (
 )
 WHERE enrolment_id IS NOT NULL AND curriculum_version_id IS NULL;
 
-CREATE TEMP TABLE t6_curriculum_provenance_check (id INTEGER NOT NULL);
-CREATE TEMP TRIGGER t6_curriculum_provenance_guard
+CREATE TABLE t6_curriculum_provenance_check (id INTEGER NOT NULL);
+CREATE TRIGGER t6_curriculum_provenance_guard
 BEFORE INSERT ON t6_curriculum_provenance_check
 WHEN EXISTS (
   SELECT 1
@@ -192,4 +192,4 @@ BEGIN
 END;
 
 PRAGMA foreign_keys = ON;
-PRAGMA foreign_key_check;
+SELECT * FROM pragma_foreign_key_check;

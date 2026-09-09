@@ -1,8 +1,10 @@
 # Production deployment
 
-Production mode is prepared for a later Cloudflare deployment but was not
-deployed during this retrofit. No D1 database, Access application, route, or
-secret was created.
+Production mode remains prepared for a later Cloudflare deployment and was not
+deployed. An isolated staging D1 named `tuition360-staging` and Worker named
+`tuition360-staging` were validated on 2026-09-10 at the workers.dev hostname
+documented in `docs/RELEASE_RC1.md`. No production D1, Access application,
+custom domain, DNS record, or secret was created or modified.
 
 ## Configuration
 
@@ -39,11 +41,24 @@ If no real Tuition360 D1 has ever applied migration 0005, replacing 0005
 before deployment is safer than layering another correction migration. It
 performs preflight validation, preserves historical IDs and payloads, and
 relies on Wrangler/D1 migration rollback semantics rather than embedding
-`BEGIN`/`COMMIT` in the SQL file. Do not mark the migration applied after an
-error or after any non-empty `PRAGMA foreign_key_check`. Migration 0006 then
-creates the constrained Lesson foundation. The local suite exercises valid
-upgrade, orphan rejection, copy failure/recovery, and FK checks; a real
-staging D1 rehearsal is still required before production.
+`BEGIN`/`COMMIT` in the SQL file. The unreleased D1-compatible form now uses
+equivalent `OR EXISTS` preflight predicates instead of one oversized compound
+SELECT. The standalone `PRAGMA foreign_key_check` output statements in the
+affected unreleased migrations use the D1-authorized table-valued form, and
+0008 uses ordinary within-migration provenance-check objects because D1 does
+not authorize temporary tables/triggers; those objects are still dropped
+before completion. These changes preserve the schema, foreign keys,
+uniqueness, provenance, and immutable/history protections. Do not mark a
+migration applied after an error or after any non-empty foreign-key check.
+Migration 0006 then creates the constrained Lesson foundation.
+
+The real isolated staging rehearsal completed all 0001→0015 and 9001→9008
+migrations with no pending ledger entries, 33 tables, 54 indexes, 19
+triggers, and zero rows from `SELECT * FROM pragma_foreign_key_check`. D1
+rejected `integrity_check` with `SQLITE_AUTH`; local SQLite returned `ok`, so
+that platform limitation remains documented rather than bypassed. The
+staging D1 also rejected a controlled six-arm compound SELECT and accepted
+five; this is an observed staging behavior, not a generic documented limit.
 
 If 0005 fails, leave it pending, use the reported resource type and safe
 constraint error to repair the legacy row, and rerun the same migration after
@@ -87,11 +102,12 @@ or unscoped student data.
 
 ## Current production readiness boundary
 
-The Worker entry point, D1 binding, normalized repository, resource APIs,
-reusable auth integration, audit/logging/security adapters, production mode,
-and safe configuration templates build locally. A successful build is not live
-deployment or authenticated Access proof. Live infrastructure, Access
-provisioning, D1 migration rehearsal, concurrency/network behavior, and
-authenticated route verification remain deployment-stage verification items.
+The Worker entry point, staging D1 binding, normalized repository, resource
+APIs, reusable auth integration, audit/logging/security adapters, production
+mode, and safe configuration templates build locally. A successful build and
+the isolated staging migration are not authenticated Access proof. Access
+provisioning, concurrency/network behavior, authenticated route verification,
+hosted golden journey, recovery, and production work remain out of scope for
+this validation.
 `/api/state` and generic resource PUT are already retired in source and return
 HTTP 410; their live response still needs to be confirmed after deployment.

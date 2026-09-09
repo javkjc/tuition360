@@ -36,5 +36,34 @@
     "CLOUDFLARE_ACCESS_AUD": "REPLACE_WITH_ACCESS_AUD",
     "CLOUDFLARE_ACCOUNT_ID": "REPLACE_WITH_CLOUDFLARE_ACCOUNT_ID",
     "CLOUDFLARE_ACCESS_GROUP_ID": "REPLACE_WITH_ACCESS_GROUP_ID"
+  },
+  "env": {
+    "staging": {
+      "name": "tuition360-staging",
+      "workers_dev": true,
+      "images": {
+        "binding": "IMAGES"
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "tuition360-staging",
+          "database_id": "b0557d74-6576-48c6-8359-0b92ab0d0849",
+          "migrations_dir": "migrations"
+        }
+      ],
+      "vars": {
+        "TUITION360_MODE": "production",
+        "APPLICATION_KEY": "tuition360",
+        "APPLICATION_DISPLAY_NAME": "Tuition360",
+        "APPLICATION_SHORT_NAME": "Tuition",
+        "APPLICATION_ENVIRONMENT": "staging",
+        "APPLICATION_HOSTNAME": "tuition360-staging.javierkohjc.workers.dev",
+        "CLOUDFLARE_ACCESS_TEAM_DOMAIN": "REPLACE_WITH_STAGING_ACCESS_TEAM_DOMAIN",
+        "CLOUDFLARE_ACCESS_AUD": "REPLACE_WITH_STAGING_ACCESS_AUD",
+        "CLOUDFLARE_ACCOUNT_ID": "f34910aab15e8d0b8668a94496046087",
+        "CLOUDFLARE_ACCESS_GROUP_ID": "REPLACE_WITH_STAGING_ACCESS_GROUP_ID"
+      }
+    }
   }
 }

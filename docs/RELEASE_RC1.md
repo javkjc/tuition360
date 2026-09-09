@@ -1,13 +1,11 @@
 # Tuition360 — RC1 release preparation
 
-Prepared locally. **Nothing in this document has been deployed.** No
-Cloudflare resource, live D1 database, or live Access application was
-created or touched while preparing it.
+Prepared locally. An isolated staging D1 and Worker validation was completed
+on 2026-09-10. Production resources, custom domains, DNS, production D1, and
+Cloudflare Access applications were not created or touched by that validation.
 
-Base commit at time of writing: `57a5a3e` (origin/main), plus an uncommitted
-working-tree diff from this session's R1 (demo/portfolio polish) and R2
-(clean-clone hygiene) work — see `git diff` / `git status` for the exact set,
-left for review rather than committed automatically.
+Current baseline: `69eddad` on `main` / `origin/main`, plus the uncommitted
+Cloudflare staging and real-D1 compatibility changes from this session.
 
 ---
 
@@ -23,8 +21,9 @@ RC1 is met when, on a clean checkout of the target commit:
 - [ ] Clean-clone install + build green (verified this session, see R2 report)
 - [ ] `npm run build:demo` green
 - [ ] `npm run build` (production mode) green
-- [ ] Full migration chain (0001→0014 app + 9001→9008 vendored auth) applies
-      in order with a clean `PRAGMA foreign_key_check`
+- [x] Full migration chain (0001→0015 app + 9001→9008 vendored auth) applies
+      in order with clean local `PRAGMA foreign_key_check` and real-D1
+      table-valued foreign-key check
 - [ ] Security baseline: Q3 findings closed (per commit `5f26a21`); no new
       finding surfaced this session
 - [ ] Performance baseline: Q4 findings closed (per commit `57a5a3e`); this
@@ -33,11 +32,11 @@ RC1 is met when, on a clean checkout of the target commit:
       own browser checks (Chromium/Playwright, demo mode, 9 nav routes, full
       mutate→refresh→reset cycle) found no new regression
 
-**Explicitly NOT part of RC1** — these are the next gate, not a completed
-item, and nothing below has been attempted this session:
+**Still NOT part of RC1** — authenticated staging and production-readiness
+checks remain the next gate:
 
-- [ ] Live Cloudflare Worker deployment
-- [ ] Live D1 migration application
+- [x] Isolated staging Worker deployment
+- [x] Isolated staging D1 migration application
 - [ ] Live Cloudflare Access verification
 - [ ] Authenticated end-to-end route verification against real infrastructure
 
@@ -55,14 +54,17 @@ item, and nothing below has been attempted this session:
       in `docs/DEPENDENCY_AUDIT.md`)
 
 ### Database
-- [ ] Migration order verified 0001→0014, then vendored auth 9001→9008
+- [x] Migration order verified 0001→0015, then vendored auth 9001→9008
       (`npm run db:sync-auth-migrations` regenerates the 900x files; they are
       gitignored by design)
-- [ ] `PRAGMA foreign_key_check` clean after full chain application
+- [x] Local SQLite `PRAGMA foreign_key_check` and `PRAGMA integrity_check` clean
+- [x] Real staging D1 `SELECT * FROM pragma_foreign_key_check` returned zero rows
+- [ ] Real D1 `integrity_check` remains unavailable: D1 returned
+      `SQLITE_AUTH`, while the same check returned `ok` locally
 - [ ] Rollback expectation: Wrangler/D1 migration rollback semantics per
       `docs/DEPLOYMENT.md`; no `BEGIN`/`COMMIT` embedded in migration SQL
-- [ ] Migration rehearsal plan: see §5 below — local SQLite only, never run
-      against live D1 in this session
+- [x] Fresh Wrangler local-D1 rehearsal and real isolated staging rehearsal
+      completed; no Drizzle push or manual ledger marking used
 
 ### Auth
 - [ ] Permissions manifest: `worker/integration/access-control/application-manifest.ts`
@@ -93,9 +95,9 @@ item, and nothing below has been attempted this session:
       (mutate → refresh → persists → reset → canonical seed returns)
 
 ### Deployment
-- [ ] **Still NOT performed.** No Worker deploy, no D1 create/migrate
-      against live infrastructure, no Access application, no DNS change.
-- [ ] Future staging steps: see §6 Staging validation plan.
+- [x] Isolated Worker/D1 staging validation performed; production deploy,
+      custom domains, DNS, and Access application changes were not performed.
+- [ ] Remaining staged checks: see §6 Staging validation status.
 
 ## 3. Release notes (RC1)
 
@@ -163,18 +165,17 @@ state and should not be read as a current debt source.
 | Demo persistence-key schema-version bump was implicit (string literal, no documented bump procedure) | done — fixed this session | found and fixed this session (R1) |
 | `npm install` (not `ci`) reports 15 dev-tooling vulnerabilities (1 low/6 moderate/8 high); `npm audit --omit=dev` reports 0 | LOW PRIORITY, tracked separately | `docs/DEPENDENCY_AUDIT.md`, confirmed current this session |
 | Stray unreferenced `screenings-clean.png` at repo root | done — removed this session | found this session (R2) — confirmed genuinely orphaned (no reference in any doc/markdown/source) and removed |
-| Live Cloudflare staging validation not yet performed | BLOCKER (for production, not for RC1 itself) | by design — see §6 |
+| Cloudflare Access admin visibility/configuration is unavailable for staging | BLOCKED (for authenticated production release) | no Zero Trust read/admin scope, team domain, audience, staging application, policy, or test identity was available; see §6 |
 | `curriculum-api.ts` didn't check HTTP method on 5 routes (amend/publish/archive/add-lesson/reorder) — a `DELETE` could archive a published curriculum version; every other worker route file gates on method, this one only did so where two handlers shared a route shape and needed disambiguating | done — fixed this session (MEDIUM, S1 security pass) | found and fixed this session — see the S1–S3 session report |
 | Review-completion retry returned 409 on a stale-revision replay of an already-completed review, instead of the idempotent 200 that lesson completion returns on the same kind of retry — caused by an early route-level revision check (and a matching service-level check ordered before the "already completed" branch) that lesson completion doesn't have | done — fixed this session (S3 stability pass) | found and fixed this session — see the S1–S3 session report |
 
-No BLOCKER-classified item was found against RC1 itself (i.e., nothing here
-blocks calling the local baseline done); live staging validation is a
-BLOCKER for production release, tracked as the explicit next gate.
+No BLOCKER-classified item was found against the local RC1 baseline;
+authenticated staging validation remains a blocker for production release.
 
-## 5. Database / migration runbook (local/staging, no live D1)
+## 5. Database / migration runbook (local/staging)
 
 1. **Identify current migration level.** `ls migrations/*.sql | sort` for
-   the app migrations (0001–0014, checked in); run
+    the app migrations (0001–0015, checked in); run
    `npm run db:sync-auth-migrations` to materialize the vendored auth
    migrations as `9001`–`9008` (gitignored, regenerated from
    `node_modules/@zeren/reusable-auth/migrations` on demand — do not hand-edit
@@ -190,26 +191,47 @@ BLOCKER for production release, tracked as the explicit next gate.
    — must return zero rows.
 4. **Verify key tables/indexes/triggers.** Query
    `sqlite_master` for `type IN ('table','index','trigger')` and diff against
-   the expected set (this session found 31 tables / 53 indexes / 19 triggers
-   for the current chain — record this baseline and diff future runs
-   against it).
+   the expected set. The completed chain has 33 tables / 54 indexes / 19
+   triggers in both local Wrangler D1 and real staging D1, including the
+   reusable-auth tables and D1 internal objects.
 5. **Backup before migrating** an environment with real data: D1 has no
    automatic point-in-time restore usable from this workflow, so export/backup
    before any migration in a staging or production D1 is required and is the
    deployer's responsibility at that time — not exercised in this session.
-6. **Stop-if-fails rule.** Per `docs/DEPLOYMENT.md`: never mark a migration
+6. **D1 compatibility note.** The isolated staging D1 rejected a controlled
+   compound SELECT with six arms and accepted five; this is an observed
+   staging behavior, not a documented generic D1 limit. Migration 0005 now
+   expresses its preflight as equivalent `OR EXISTS` predicates. Standalone
+   `PRAGMA foreign_key_check` statements were changed to the D1-authorized
+   table-valued form, and 0008's temporary provenance-check objects became
+   ordinary objects that are still dropped before migration completion. The
+   schema, foreign keys, uniqueness, provenance, and immutable/history rules
+   were not weakened.
+7. **Stop-if-fails rule.** Per `docs/DEPLOYMENT.md`: never mark a migration
    applied after an error or after any non-empty `PRAGMA foreign_key_check`.
    If a migration partially applies, do not manually patch state — repair the
    underlying data locally, rehearse again, and let the migration runner's
    own rollback semantics handle the failed attempt.
 
-## 6. Staging validation plan (future — not executed)
+## 6. Staging validation status (2026-09-10)
 
-Listed for the next gate. No Cloudflare call was made to produce this list.
+This records the completed isolated staging work and the remaining
+authenticated/production-readiness gate. Production resources remain out of
+scope.
 
-- [ ] Worker deployment to a staging environment
-- [ ] D1 binding wired and confirmed reachable
-- [ ] Migration chain applied against staging D1, FK check clean
+- [x] Worker `tuition360-staging` deployed to isolated workers.dev:
+      `https://tuition360-staging.javierkohjc.workers.dev`
+- [x] D1 `tuition360-staging` bound only to that staging environment
+- [x] Migration chain applied against staging D1; FK check clean
+- [x] C2 synthetic invalid writes rejected for FK, uniqueness, curriculum /
+      enrolment provenance, report/share relationships, guardian/student
+      scoping, and immutable/history protections; fixture removed afterward
+- [x] Local and real staging schema inventory matched: 33 tables, 54 indexes,
+      19 triggers
+- [ ] D1 `integrity_check` — unavailable on real D1 (`SQLITE_AUTH`); local
+      SQLite returned `ok`
+- [ ] Worker authenticated write → reload persistence proof — blocked by
+      fail-closed Access configuration; no auth bypass was used
 - [ ] Cloudflare Access identity verified end-to-end (real JWT, real team
       domain/audience)
 - [ ] Permission matrix exercised per role (CENTRE_ADMIN, TEACHER) against
@@ -222,7 +244,7 @@ Listed for the next gate. No Cloudflare call was made to produce this list.
       time, not the local relative-date seed trick used in demo mode)
 - [ ] Next-curriculum loop run against staging
 - [ ] Browser/device QA against the deployed staging URL
-- [ ] Logs/audit trail inspected for the above runs
+- [ ] Logs/audit trail inspected for authenticated staging runs
 - [ ] Backup/recovery rehearsed against staging D1 (not production)
 
 ## 7. Version / release identifier

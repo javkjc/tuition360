@@ -38,4 +38,4 @@ CREATE UNIQUE INDEX tuition360_parent_report_access_id_idx
   ON tuition360_parent_report_access(id);
 
 PRAGMA foreign_keys = ON;
-PRAGMA foreign_key_check;
+SELECT * FROM pragma_foreign_key_check;

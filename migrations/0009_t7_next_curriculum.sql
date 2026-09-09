@@ -164,4 +164,4 @@ BEGIN
   SELECT RAISE(ABORT, 'T7 target curriculum version is immutable');
 END;
 
-PRAGMA foreign_key_check;
+SELECT * FROM pragma_foreign_key_check;

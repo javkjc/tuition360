@@ -6,31 +6,37 @@ INSERT INTO tuition360_schools (id, payload, updated_at)
 SELECT NULL, '', ''
 WHERE EXISTS (
   SELECT 1 FROM pragma_foreign_key_check
-  UNION ALL
+  )
+  OR EXISTS (
   SELECT 1 FROM tuition360_staff_users
     WHERE school_id IS NULL OR NOT EXISTS (SELECT 1 FROM tuition360_schools parent WHERE parent.id = tuition360_staff_users.school_id)
-  UNION ALL
+  )
+  OR EXISTS (
   SELECT 1 FROM tuition360_students
     WHERE school_id IS NULL OR teacher_id IS NULL
       OR NOT EXISTS (SELECT 1 FROM tuition360_schools parent WHERE parent.id = tuition360_students.school_id)
       OR NOT EXISTS (SELECT 1 FROM tuition360_staff_users teacher WHERE teacher.id = tuition360_students.teacher_id)
       OR status NOT IN ('active', 'awaiting_action', 'completed')
-  UNION ALL
+  )
+  OR EXISTS (
   SELECT 1 FROM tuition360_assessment_versions
     WHERE definition_id IS NULL OR version_number IS NULL OR version_number < 1
       OR status NOT IN ('draft', 'published', 'archived')
       OR NOT EXISTS (SELECT 1 FROM tuition360_assessment_definitions parent WHERE parent.id = tuition360_assessment_versions.definition_id)
-  UNION ALL
+  )
+  OR EXISTS (
   SELECT 1 FROM tuition360_rubric_versions
     WHERE definition_id IS NULL OR version_number IS NULL OR version_number < 1
       OR status NOT IN ('draft', 'published', 'archived')
       OR NOT EXISTS (SELECT 1 FROM tuition360_rubric_definitions parent WHERE parent.id = tuition360_rubric_versions.definition_id)
-  UNION ALL
+  )
+  OR EXISTS (
   SELECT 1 FROM tuition360_curriculum_versions
     WHERE definition_id IS NULL OR version_number IS NULL OR version_number < 1
       OR status NOT IN ('draft', 'published', 'archived')
       OR NOT EXISTS (SELECT 1 FROM tuition360_curriculum_definitions parent WHERE parent.id = tuition360_curriculum_versions.definition_id)
-  UNION ALL
+  )
+  OR EXISTS (
   SELECT 1 FROM tuition360_assessment_sessions
     WHERE student_id IS NULL OR assessment_version_id IS NULL OR rubric_version_id IS NULL
       OR teacher_id IS NULL OR status NOT IN ('draft', 'completed')
@@ -42,7 +48,8 @@ WHERE EXISTS (
       OR (recommendation_curriculum_version_id IS NOT NULL AND NOT EXISTS (
         SELECT 1 FROM tuition360_curriculum_versions version WHERE version.id = tuition360_assessment_sessions.recommendation_curriculum_version_id
       ))
-  UNION ALL
+  )
+  OR EXISTS (
   SELECT 1 FROM tuition360_enrolments
     WHERE student_id IS NULL OR curriculum_version_id IS NULL OR teacher_id IS NULL
       OR status NOT IN ('recommended', 'parent_accepted', 'enrolled', 'in_progress', 'completed', 'cancelled')
@@ -56,14 +63,16 @@ WHERE EXISTS (
           AND session.status = 'completed'
           AND session.recommendation_curriculum_version_id = tuition360_enrolments.curriculum_version_id
       ))
-  UNION ALL
+  )
+  OR EXISTS (
   SELECT 1 FROM tuition360_assessment_sessions
     WHERE enrolment_id IS NOT NULL AND NOT EXISTS (
       SELECT 1 FROM tuition360_enrolments enrolment
       WHERE enrolment.id = tuition360_assessment_sessions.enrolment_id
         AND enrolment.student_id = tuition360_assessment_sessions.student_id
     )
-  UNION ALL
+  )
+  OR EXISTS (
   SELECT 1 FROM tuition360_report_versions
     WHERE student_id IS NULL OR status NOT IN ('current', 'superseded')
       OR NOT EXISTS (SELECT 1 FROM tuition360_students student WHERE student.id = tuition360_report_versions.student_id)
@@ -75,7 +84,8 @@ WHERE EXISTS (
       OR (recommendation_curriculum_version_id IS NOT NULL AND NOT EXISTS (
         SELECT 1 FROM tuition360_curriculum_versions version WHERE version.id = tuition360_report_versions.recommendation_curriculum_version_id
       ))
-  UNION ALL
+  )
+  OR EXISTS (
   SELECT 1 FROM tuition360_parent_report_access
     WHERE student_id IS NULL OR guardian_id IS NULL OR report_version_id IS NULL
       OR status NOT IN ('sent', 'viewed', 'expired', 'revoked')
@@ -86,7 +96,8 @@ WHERE EXISTS (
         WHERE report.id = tuition360_parent_report_access.report_version_id
           AND report.student_id = tuition360_parent_report_access.student_id
       )
-  UNION ALL
+  )
+  OR EXISTS (
   SELECT 1 FROM tuition360_parent_decisions
     WHERE student_id IS NULL OR guardian_id IS NULL OR report_version_id IS NULL
       OR NOT EXISTS (SELECT 1 FROM tuition360_students student WHERE student.id = tuition360_parent_decisions.student_id)
@@ -101,47 +112,57 @@ WHERE EXISTS (
         WHERE link.student_id = tuition360_parent_decisions.student_id
           AND link.guardian_id = tuition360_parent_decisions.guardian_id
       )
-  UNION ALL
+  )
+  OR EXISTS (
   SELECT 1 FROM tuition360_parent_report_access
     WHERE NOT EXISTS (
       SELECT 1 FROM tuition360_student_guardians link
       WHERE link.student_id = tuition360_parent_report_access.student_id
         AND link.guardian_id = tuition360_parent_report_access.guardian_id
     )
-  UNION ALL
+  )
+  OR EXISTS (
   SELECT 1 FROM tuition360_guardians guardian
     WHERE guardian.student_id IS NOT NULL
       AND NOT EXISTS (SELECT 1 FROM tuition360_students student WHERE student.id = guardian.student_id)
-  UNION ALL
+  )
+  OR EXISTS (
   SELECT 1 FROM tuition360_student_guardians link
     WHERE link.student_id IS NULL OR link.guardian_id IS NULL
       OR NOT EXISTS (SELECT 1 FROM tuition360_students student WHERE student.id = link.student_id)
       OR NOT EXISTS (SELECT 1 FROM tuition360_guardians guardian WHERE guardian.id = link.guardian_id)
-  UNION ALL
+  )
+  OR EXISTS (
   SELECT 1 FROM tuition360_screening_results result
     WHERE result.screening_session_id IS NULL OR result.student_id IS NULL
       OR NOT EXISTS (
         SELECT 1 FROM tuition360_assessment_sessions session
         WHERE session.id = result.screening_session_id AND session.student_id = result.student_id
       )
-  UNION ALL
+  )
+  OR EXISTS (
   SELECT 1 FROM tuition360_assessment_versions
     GROUP BY definition_id, version_number HAVING COUNT(*) > 1
-  UNION ALL
+  )
+  OR EXISTS (
   SELECT 1 FROM tuition360_rubric_versions
     GROUP BY definition_id, version_number HAVING COUNT(*) > 1
-  UNION ALL
+  )
+  OR EXISTS (
   SELECT 1 FROM tuition360_curriculum_versions
     GROUP BY definition_id, version_number HAVING COUNT(*) > 1
-  UNION ALL
+  )
+  OR EXISTS (
   SELECT 1 FROM tuition360_enrolments
     WHERE source_screening_id IS NOT NULL
     GROUP BY source_screening_id HAVING COUNT(*) > 1
-  UNION ALL
+  )
+  OR EXISTS (
   SELECT 1 FROM tuition360_student_guardians
     WHERE is_primary = 1
     GROUP BY student_id HAVING COUNT(*) > 1
-  UNION ALL
+  )
+  OR EXISTS (
   SELECT 1 FROM tuition360_parent_decisions
     GROUP BY report_version_id, guardian_id HAVING COUNT(*) > 1
 );
@@ -436,5 +457,5 @@ CREATE INDEX tuition360_parent_report_access_token_idx ON tuition360_parent_repo
 CREATE INDEX tuition360_activity_records_entity_idx ON tuition360_activity_records(entity_id);
 
 PRAGMA foreign_keys = ON;
-PRAGMA foreign_key_check;
+SELECT * FROM pragma_foreign_key_check;
 PRAGMA legacy_alter_table = OFF;

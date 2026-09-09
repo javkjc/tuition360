@@ -51,3 +51,5 @@ graphify-out/
 # Local developer tooling state — machine-specific, not part of the source tree
 .codegraph
 .omo/
+
+.wrangler/
