@@ -82,7 +82,14 @@ export async function authorizeTuition360Request(
     readonly now?: () => Date;
   }> = {},
 ): Promise<Tuition360AuthorizedRequest | Response> {
-  const requestId = createRequestId();
+  // Reuses the correlation ID the outer worker.fetch() wrapper generated
+  // once per incoming request (set as the X-Request-Id header before
+  // dispatch — see worker/index.ts) so every log line, audit event, and
+  // error response for one HTTP request shares one ID end to end, instead
+  // of each route handler minting its own. Falls back to a fresh id for
+  // direct/test invocations that call this function without going through
+  // that wrapper (every existing test does this, unaffected).
+  const requestId = request.headers.get("X-Request-Id") || createRequestId();
   if (!environment.DB) {
     return Response.json({ error: "production_storage_unavailable" }, { status: 503 });
   }

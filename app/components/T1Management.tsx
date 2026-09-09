@@ -6,9 +6,10 @@ import type { FormEvent } from "react";
 import { enrolmentsForStudent, guardiansForStudent, staffName } from "../data/selectors";
 import { curriculumDefinitions } from "../data/selectors";
 import { contentVersionStatusLabel, enrolmentStatusLabel, enrolmentStatusTone } from "../lib/domain/status-labels";
-import { useEduTrackDatabase, useEduTrackService, useTuition360Permission } from "../hooks/edu-track";
+import { useEduTrackDatabase, useEduTrackService, useTuition360Mode, useTuition360Permission } from "../hooks/edu-track";
 import type { EnrolmentStatus, Student } from "../lib/domain/types";
 import type { CreateStudentInput } from "../services/edu-track-service";
+import { checkStudentExists } from "../data/students-list";
 import { Button, Icon, Panel, StatusPill } from "./ui";
 
 type StudentFormValues = CreateStudentInput;
@@ -24,6 +25,7 @@ const EMPTY_STUDENT: StudentFormValues = {
 export function StudentProfileForm({ student, onComplete, onCancel }: { student?: Student; onComplete?: () => void; onCancel?: () => void }) {
   const db = useEduTrackDatabase();
   const service = useEduTrackService();
+  const mode = useTuition360Mode();
   const [values, setValues] = useState<StudentFormValues>(() => student ? {
     name: student.name,
     dateOfBirth: student.dateOfBirth,
@@ -37,7 +39,7 @@ export function StudentProfileForm({ student, onComplete, onCancel }: { student?
 
   const update = (field: keyof StudentFormValues, value: string) => setValues((current) => ({ ...current, [field]: value }));
 
-  const submit = (event: FormEvent<HTMLFormElement>) => {
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const nextErrors: Partial<Record<keyof StudentFormValues, string>> = {};
     if (!values.name.trim()) nextErrors.name = "Enter the student's name.";
@@ -48,6 +50,18 @@ export function StudentProfileForm({ student, onComplete, onCancel }: { student?
     if (Object.keys(nextErrors).length > 0) return;
     setSaving(true);
     try {
+      // Production mode no longer holds the full roster in memory, so the
+      // best-effort duplicate check inside edu-track-service.ts only sees
+      // whatever's currently loaded there. This authoritative server check
+      // is additive — it doesn't change what edu-track-service.ts does.
+      if (mode === "production") {
+        const duplicate = await checkStudentExists(values.name.trim(), values.dateOfBirth, student?.id);
+        if (duplicate) {
+          setSubmitError("A student with this name and date of birth already exists.");
+          setSaving(false);
+          return;
+        }
+      }
       if (student) service.updateStudent(student.id, values);
       else service.createStudent(values);
       onComplete?.();
