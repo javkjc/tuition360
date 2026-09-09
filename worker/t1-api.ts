@@ -311,7 +311,7 @@ async function readStudent(request: Request, environment: Tuition360AuthEnvironm
   if (authorization instanceof Response) return authorization;
   if (!environment.DB) return Response.json({ error: "production_storage_unavailable" }, { status: 503 });
   try {
-    const database = await new D1EduTrackRepository(environment.DB, authorization.scope).loadForResources(["students", "enrolments"]);
+    const database = await new D1EduTrackRepository(environment.DB, authorization.scope).loadStudentDetail(studentId);
     const student = database.students.find((item) => item.id === studentId);
     if (!student) return Response.json({ error: "student_not_found" }, { status: 404 });
     const guardianIds = new Set(database.studentGuardians.filter((link) => link.studentId === studentId).map((link) => link.guardianId));
@@ -328,7 +328,7 @@ async function readGuardians(request: Request, environment: Tuition360AuthEnviro
   if (authorization instanceof Response) return authorization;
   if (!environment.DB) return Response.json({ error: "production_storage_unavailable" }, { status: 503 });
   try {
-    const database = await new D1EduTrackRepository(environment.DB, authorization.scope).loadForResources(["students"]);
+    const database = await new D1EduTrackRepository(environment.DB, authorization.scope).loadStudentDetail(studentId);
     if (!database.students.some((student) => student.id === studentId)) return Response.json({ error: "student_not_found" }, { status: 404 });
     const guardianIds = new Set(database.studentGuardians.filter((link) => link.studentId === studentId).map((link) => link.guardianId));
     const guardians = database.guardians.filter((guardian) => guardianIds.has(guardian.id));
@@ -345,8 +345,7 @@ async function readEnrolment(request: Request, environment: Tuition360AuthEnviro
   if (authorization instanceof Response) return authorization;
   if (!environment.DB) return Response.json({ error: "production_storage_unavailable" }, { status: 503 });
   try {
-    const database = await new D1EduTrackRepository(environment.DB, authorization.scope).loadForResources(["enrolments"]);
-    const enrolment = database.enrolments.find((item) => item.id === enrolmentId);
+    const enrolment = await new D1EduTrackRepository(environment.DB, authorization.scope).loadEnrolmentById(enrolmentId);
     return enrolment ? Response.json({ enrolment }) : Response.json({ error: "enrolment_not_found" }, { status: 404 });
   } catch (error: unknown) {
     createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({ event: "tuition360.t1.enrolment_read_failed", fields: { resource: "enrolments", errorName: error instanceof Error ? error.name : "UnknownError", ...payloadIntegrityLogFields(error) } });

@@ -151,7 +151,7 @@ state and should not be read as a current debt source.
 
 | Item | Classification | Source |
 |---|---|---|
-| Unbounded list resources at current centre scale | POST-V1 | from Q4/Q5, not re-verified this session |
+| Unbounded list resources at current centre scale — confirmed and quantified this session: `/api/lessons` and sibling full-collection list routes (students/enrolments/screenings/reviews/reports) are genuine full-table scans backing the client's whole-app snapshot/sync protocol (`app/data/remote-storage.ts`); 128ms median / 10.5MB payload at an 800-student synthetic dataset, confirmed `SCAN` via `EXPLAIN QUERY PLAN`. **This is now the single largest piece of technical debt in the project.** Fixing it means redesigning the client's full-snapshot sync into a paginated protocol — a cross-cutting architectural change, correctly out of scope for a surgical S1–S3 hardening pass. Two narrower, related unbounded-read defects (Student360/enrolment/screening single-record lookups; the dashboard activity feed) were found and fixed this session — see the S1–S3 session report. | POST-V1 (largest item) | confirmed and quantified this session (S2 performance pass) |
 | Full activity-log sorting cost | POST-V1 | from Q4/Q5, not re-verified this session |
 | Broad mutation snapshots (whole-aggregate rewrite on write) | POST-V1 | from Q4/Q5, not re-verified this session |
 | react-doctor warnings | LOW PRIORITY | from Q4/Q5, not re-verified this session — no react-doctor output or report found in the repo to confirm scope |
@@ -164,6 +164,8 @@ state and should not be read as a current debt source.
 | `npm install` (not `ci`) reports 15 dev-tooling vulnerabilities (1 low/6 moderate/8 high); `npm audit --omit=dev` reports 0 | LOW PRIORITY, tracked separately | `docs/DEPENDENCY_AUDIT.md`, confirmed current this session |
 | Stray unreferenced `screenings-clean.png` at repo root | done — removed this session | found this session (R2) — confirmed genuinely orphaned (no reference in any doc/markdown/source) and removed |
 | Live Cloudflare staging validation not yet performed | BLOCKER (for production, not for RC1 itself) | by design — see §6 |
+| `curriculum-api.ts` didn't check HTTP method on 5 routes (amend/publish/archive/add-lesson/reorder) — a `DELETE` could archive a published curriculum version; every other worker route file gates on method, this one only did so where two handlers shared a route shape and needed disambiguating | done — fixed this session (MEDIUM, S1 security pass) | found and fixed this session — see the S1–S3 session report |
+| Review-completion retry returned 409 on a stale-revision replay of an already-completed review, instead of the idempotent 200 that lesson completion returns on the same kind of retry — caused by an early route-level revision check (and a matching service-level check ordered before the "already completed" branch) that lesson completion doesn't have | done — fixed this session (S3 stability pass) | found and fixed this session — see the S1–S3 session report |
 
 No BLOCKER-classified item was found against RC1 itself (i.e., nothing here
 blocks calling the local baseline done); live staging validation is a
