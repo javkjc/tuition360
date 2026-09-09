@@ -45,6 +45,17 @@ const SCHOOL_ID = "SCH-001";
 const TAN = "STF-tan";
 const LIM = "STF-lim";
 
+/**
+ * Report-share expiry gates an "active" boolean off the real clock
+ * (see isActiveParentShare), so seed shares are timestamped relative to
+ * when the demo boots rather than fixed 2026 dates — otherwise every share
+ * would read as expired the moment enough real-world time had passed.
+ */
+const SEED_NOW = Date.now();
+function daysFromSeedNow(days: number): string {
+  return new Date(SEED_NOW + days * 24 * 60 * 60 * 1000).toISOString();
+}
+
 export const LESSON_TITLES = [
   "Baseline Communication",
   "Listening and Response",
@@ -167,6 +178,7 @@ export function buildSeedDatabase(): EduTrackDatabase {
     { id: "STU-0003", schoolId: SCHOOL_ID, initial: "A", name: "Ari Rowan", dateOfBirth: "2019-06-03", schoolLevel: "Primary 1", assignedTeacherId: TAN, status: "awaiting_action", notes: "Profile created; screening not started.", createdAt: "2026-08-20T09:12:00.000Z", updatedAt: "2026-08-20T09:12:00.000Z" },
     { id: "STU-0004", schoolId: SCHOOL_ID, initial: "K", name: "Kai Mercer", dateOfBirth: "2018-07-19", schoolLevel: "Primary 2", assignedTeacherId: LIM, status: "completed", notes: "", createdAt: "2026-04-20T10:00:00.000Z", updatedAt: "2026-08-16T11:00:00.000Z" },
     { id: "STU-0005", schoolId: SCHOOL_ID, initial: "R", name: "Rhea Tan", dateOfBirth: "2019-02-11", schoolLevel: "Primary 1", assignedTeacherId: TAN, status: "active", notes: "Lessons complete; curriculum review pending.", createdAt: "2026-07-29T08:00:00.000Z", updatedAt: "2026-08-28T11:00:00.000Z" },
+    { id: "STU-0006", schoolId: SCHOOL_ID, initial: "N", name: "Nadia Cole", dateOfBirth: "2019-09-08", schoolLevel: "Kindergarten 2", assignedTeacherId: LIM, status: "awaiting_action", notes: "Screening started; two criteria still to observe.", createdAt: "2026-08-25T09:00:00.000Z", updatedAt: "2026-08-27T10:20:00.000Z" },
   ];
   const guardians: Guardian[] = [
     { id: "GRD-j", name: "Sera Arden", studentId: "STU-0001", relationship: "Mother", email: "sera.arden@example.invalid", phone: "+65 0000 0001", status: "active" },
@@ -174,6 +186,7 @@ export function buildSeedDatabase(): EduTrackDatabase {
     { id: "GRD-a", name: "Lina Rowan", studentId: "STU-0003", relationship: "Mother", email: "lina.rowan@example.invalid", phone: "+65 0000 0003", status: "active" },
     { id: "GRD-k", name: "Evan Mercer", studentId: "STU-0004", relationship: "Father", email: "evan.mercer@example.invalid", phone: "+65 0000 0004", status: "active" },
     { id: "GRD-family", name: "Morgan Arden", relationship: "Parent", email: "morgan.arden@example.invalid", phone: "+65 0000 0012", status: "active" },
+    { id: "GRD-n", name: "Priya Cole", studentId: "STU-0006", relationship: "Mother", email: "priya.cole@example.invalid", phone: "+65 0000 0006", status: "active" },
   ];
   const studentGuardians: StudentGuardian[] = [
     { studentId: "STU-0001", guardianId: "GRD-j", isPrimary: true, createdAt: "2026-04-28T08:31:00.000Z" },
@@ -182,6 +195,7 @@ export function buildSeedDatabase(): EduTrackDatabase {
     { studentId: "STU-0003", guardianId: "GRD-a", isPrimary: false, createdAt: "2026-08-20T09:13:00.000Z" },
     { studentId: "STU-0003", guardianId: "GRD-family", isPrimary: true, createdAt: "2026-08-20T09:14:00.000Z" },
     { studentId: "STU-0004", guardianId: "GRD-k", isPrimary: true, createdAt: "2026-04-20T10:01:00.000Z" },
+    { studentId: "STU-0006", guardianId: "GRD-n", isPrimary: true, createdAt: "2026-08-25T09:01:00.000Z" },
   ];
 
   // -- assessment & rubric content -----------------------------------------
@@ -223,11 +237,16 @@ export function buildSeedDatabase(): EduTrackDatabase {
   ];
 
   const curriculumVersions: CurriculumVersion[] = [
+    // Historical FCP-A versions — superseded by v3, kept for version-history context.
+    { id: "CV-fcp-a-v1", definitionId: DEFINITION_IDS.curriculumFcpA, versionNumber: 1, status: "archived", midReviewLessonNumber: 6, expectedDurationWeeks: 12, finalReviewRequirements: "All 12 lessons completed; overall score and tier recorded against the Communication Assessment.", publishedAt: "2026-01-06T09:00:00.000Z", lessonTemplateIds: [] },
+    { id: "CV-fcp-a-v2", definitionId: DEFINITION_IDS.curriculumFcpA, versionNumber: 2, status: "archived", midReviewLessonNumber: 6, expectedDurationWeeks: 12, finalReviewRequirements: "All 12 lessons completed; overall score and tier recorded against the Communication Assessment. Added explicit recognition-drill guidance.", publishedAt: "2026-04-20T09:00:00.000Z", lessonTemplateIds: [] },
     { id: "CV-fcp-a-v3", definitionId: DEFINITION_IDS.curriculumFcpA, versionNumber: 3, status: "published", midReviewLessonNumber: 6, expectedDurationWeeks: 12, finalReviewRequirements: "All 12 lessons completed; overall score and tier recorded against the Communication Assessment.", publishedAt: "2026-08-12T09:00:00.000Z", lessonTemplateIds: [] },
     { id: "CV-fdp-b-v2", definitionId: DEFINITION_IDS.curriculumFdpB, versionNumber: 2, status: "published", midReviewLessonNumber: 6, expectedDurationWeeks: 12, finalReviewRequirements: "All 12 lessons completed; overall score and tier recorded against the Communication Assessment.", publishedAt: "2026-08-09T09:00:00.000Z", lessonTemplateIds: [] },
     { id: "CV-acp-c-v1", definitionId: DEFINITION_IDS.curriculumAcpC, versionNumber: 1, status: "published", midReviewLessonNumber: 8, expectedDurationWeeks: 16, finalReviewRequirements: "All 16 lessons completed; overall score and tier recorded against the Communication Assessment.", publishedAt: "2026-08-18T09:00:00.000Z", lessonTemplateIds: [] },
   ];
   const lessonTemplates: LessonTemplate[] = [
+    ...buildLessonTemplates("CV-fcp-a-v1", 12),
+    ...buildLessonTemplates("CV-fcp-a-v2", 12),
     ...buildLessonTemplates("CV-fcp-a-v3", 12),
     ...buildLessonTemplates("CV-fdp-b-v2", 12),
     ...buildLessonTemplates("CV-acp-c-v1", 16),
@@ -299,6 +318,13 @@ export function buildSeedDatabase(): EduTrackDatabase {
       status: "completed", observations: "Good foundation with clear readiness for structured development work.",
       criterionResults: criterionResults([64, 66, 63, 67]), overallScore: overallOf([64, 66, 63, 67]),
       tierResult: tierOf(overallOf([64, 66, 63, 67])), completedAt: "2026-07-29T09:30:00.000Z", recommendationCurriculumVersionId: "CV-fdp-b-v2",
+    },
+    {
+      id: "SES-n-screening", studentId: "STU-0006", enrolmentId: null, kind: "screening",
+      assessmentVersionId: assessmentV1.id, rubricVersionId: rubricV1.id, teacherId: LIM,
+      status: "draft", observations: "Confident with object recognition so far; still to observe attention and motor-skill criteria.",
+      criterionResults: criterionResults([60, 68, 0, 0]).slice(0, 2), overallScore: null, tierResult: null, completedAt: null,
+      createdAt: "2026-08-25T09:30:00.000Z", updatedAt: "2026-08-27T10:20:00.000Z",
     },
   ];
 
@@ -398,9 +424,14 @@ export function buildSeedDatabase(): EduTrackDatabase {
   ];
 
   const reportShares: ReportShare[] = [
-    { id: "SHR-j-mid", reportVersionId: "RPV-j-mid-v2", guardianId: "GRD-j", token: "share-token-j-mid", createdAt: "2026-08-04T09:05:00.000Z", expiresAt: "2026-09-03T09:05:00.000Z", status: "viewed", firstViewedAt: "2026-08-04T19:52:00.000Z", lastViewedAt: "2026-08-05T08:14:00.000Z" },
-    { id: "SHR-m-scr", reportVersionId: "RPV-m-scr-v1", guardianId: "GRD-m", token: "share-token-m-scr", createdAt: "2026-08-19T12:05:00.000Z", expiresAt: "2026-09-18T12:05:00.000Z", status: "sent", firstViewedAt: null, lastViewedAt: null },
-    { id: "SHR-k-comp", reportVersionId: "RPV-k-comp-v1", guardianId: "GRD-k", token: "share-token-k-comp", createdAt: "2026-07-30T09:05:00.000Z", expiresAt: "2026-08-29T09:05:00.000Z", status: "viewed", firstViewedAt: "2026-07-31T20:10:00.000Z", lastViewedAt: "2026-08-01T07:45:00.000Z" },
+    // Active — guardian has viewed the current mid-programme report.
+    { id: "SHR-j-mid", reportVersionId: "RPV-j-mid-v2", guardianId: "GRD-j", token: "share-token-j-mid", createdAt: daysFromSeedNow(-6), expiresAt: daysFromSeedNow(24), status: "viewed", firstViewedAt: daysFromSeedNow(-5), lastViewedAt: daysFromSeedNow(-4) },
+    // Active, awaiting the guardian to open it — pairs with M's recommendation awaiting a parent decision.
+    { id: "SHR-m-scr", reportVersionId: "RPV-m-scr-v1", guardianId: "GRD-m", token: "share-token-m-scr", createdAt: daysFromSeedNow(-1), expiresAt: daysFromSeedNow(29), status: "sent", firstViewedAt: null, lastViewedAt: null },
+    // Expired — the guardian viewed it, but the link's 30-day window has lapsed.
+    { id: "SHR-k-comp", reportVersionId: "RPV-k-comp-v1", guardianId: "GRD-k", token: "share-token-k-comp", createdAt: daysFromSeedNow(-40), expiresAt: daysFromSeedNow(-10), status: "viewed", firstViewedAt: daysFromSeedNow(-39), lastViewedAt: daysFromSeedNow(-38) },
+    // Revoked — an early screening share the centre withdrew after a correction.
+    { id: "SHR-j-scr", reportVersionId: "RPV-j-scr-v1", guardianId: "GRD-j", token: "share-token-j-scr", createdAt: daysFromSeedNow(-30), expiresAt: daysFromSeedNow(0), status: "revoked", firstViewedAt: daysFromSeedNow(-29), lastViewedAt: daysFromSeedNow(-29) },
   ];
 
   const parentDecisions: Array<{
@@ -422,6 +453,7 @@ export function buildSeedDatabase(): EduTrackDatabase {
     { id: "ACT-seed-03", type: "parent_decision", studentId: "STU-0004", entityType: "parent_decision", entityId: "PD-k-comp", actorStaffId: null, occurredAt: "2026-08-16T00:32:00.000Z", summary: "Parent accepted Advanced Communication Programme recommendation", tone: "teal" },
     { id: "ACT-seed-04", type: "review_completed", studentId: "STU-0004", entityType: "assessment_session", entityId: "SES-k-e1-final", actorStaffId: LIM, occurredAt: "2026-07-27T02:00:00.000Z", summary: "Final review completed · 82 / 100 · Tier A", tone: "blue" },
     { id: "ACT-seed-05", type: "student_created", studentId: "STU-0003", entityType: "student", entityId: "STU-0003", actorStaffId: TAN, occurredAt: "2026-08-20T01:12:00.000Z", summary: "Student profile created · assigned to Demo Administrator", tone: "blue" },
+    { id: "ACT-seed-06", type: "screening_started", studentId: "STU-0006", entityType: "assessment_session", entityId: "SES-n-screening", actorStaffId: LIM, occurredAt: "2026-08-27T02:20:00.000Z", summary: "Screening started · 2 of 4 criteria observed", tone: "blue" },
   ];
 
   return {

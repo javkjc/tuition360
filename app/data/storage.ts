@@ -128,7 +128,15 @@ export class MemoryStorageAdapter implements StorageAdapter {
   }
 }
 
-const PERSISTENCE_KEY = "tuition360-demo-database-v1";
+/**
+ * Bump this whenever a domain type's shape changes in a way that would make
+ * an older localStorage snapshot unsafe to load (a renamed/removed field, a
+ * new required field, etc). Bumping it changes the storage key below, so any
+ * snapshot written under the previous version is simply never read again and
+ * the demo falls back to the current seed instead of crashing on stale data.
+ */
+const DEMO_SCHEMA_VERSION = 1;
+const PERSISTENCE_KEY = `tuition360-demo-database-v${DEMO_SCHEMA_VERSION}`;
 
 /**
  * Development adapter: SSR-safe seed reads with a whole-database JSON

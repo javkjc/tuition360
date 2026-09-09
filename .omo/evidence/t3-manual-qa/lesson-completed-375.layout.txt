@@ -1,1 +1,0 @@
-"{\"width\":375,\"height\":800,\"bodyScrollWidth\":375,\"bodyClientWidth\":375,\"htmlScrollWidth\":375,\"htmlClientWidth\":375}"

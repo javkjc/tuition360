@@ -636,6 +636,7 @@ ul, ol { margin: 0; padding: 0; }
 .workflow-footer { display: flex; justify-content: space-between; align-items: center; color: var(--text-tertiary); font-size: 12px; }
 
 .split-layout { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 16px; align-items: start; }
+.curriculum-preview-pane { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .library-panel { overflow: hidden; }
 .library-panel .filter-bar { padding: 12px; }
 .library-list { display: grid; }

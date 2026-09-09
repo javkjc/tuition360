@@ -1,6 +1,0 @@
-Command:
-rtk npm run typecheck
-
-Result: exit_code=0.
-Output:
-> npx tsc --noEmit
