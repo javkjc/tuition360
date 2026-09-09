@@ -94,6 +94,13 @@ export function AppShell({ children }: { children: ReactNode }) {
     pathname === item.matchPrefix || pathname.startsWith(item.matchPrefix + "/");
   const globalBreadcrumbs = globalBreadcrumbsForPath(pathname, db);
 
+  const [resetAcknowledged, setResetAcknowledged] = useState(false);
+  const handleResetDemoData = () => {
+    resetDemoData?.();
+    setResetAcknowledged(true);
+    window.setTimeout(() => setResetAcknowledged(false), 3000);
+  };
+
   const [isNavigationOpen, setIsNavigationOpen] = useState(false);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const drawerRef = useRef<HTMLElement>(null);
@@ -241,8 +248,8 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div className="content-scroll">
           {mode === "demo" && resetDemoData ? (
             <div className="portfolio-demo-banner" role="status" aria-live="polite">
-              <span>Portfolio Demo — synthetic data</span>
-              <button type="button" className="button button-ghost button-compact" onClick={resetDemoData}>
+              <span>{resetAcknowledged ? "Demo data reset to the starting scenario." : "Portfolio Demo — synthetic data"}</span>
+              <button type="button" className="button button-ghost button-compact" onClick={handleResetDemoData}>
                 Reset demo data
               </button>
             </div>

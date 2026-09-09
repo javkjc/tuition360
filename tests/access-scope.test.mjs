@@ -103,7 +103,7 @@ test("CENTRE_ADMIN (full scope) bulk reads see every student regardless of assig
   const database = await seededDatabase();
   const repository = repositoryFor(database, FULL_ACCESS_SCOPE);
   const students = (await repository.readResource("students")).payload.students.map((item) => item.id).sort();
-  assert.deepEqual(students, ["STU-0001", "STU-0002", "STU-0003", "STU-0004", "STU-0005"]);
+  assert.deepEqual(students, ["STU-0001", "STU-0002", "STU-0003", "STU-0004", "STU-0005", "STU-0006"]);
   const enrolments = (await repository.readResource("enrolments")).payload.enrolments.map((item) => item.id).sort();
   assert.ok(enrolments.includes("ENR-j-1") && enrolments.includes("ENR-k-1"), "sees both teachers' enrolments");
 });
@@ -116,7 +116,7 @@ test("a TEACHER's bulk reads are limited to their own students across every reso
   const tanStudents = (await tan.readResource("students")).payload.students.map((item) => item.id).sort();
   assert.deepEqual(tanStudents, ["STU-0001", "STU-0002", "STU-0003", "STU-0005"]);
   const limStudents = (await lim.readResource("students")).payload.students.map((item) => item.id).sort();
-  assert.deepEqual(limStudents, ["STU-0004"]);
+  assert.deepEqual(limStudents, ["STU-0004", "STU-0006"]);
 
   const tanEnrolments = (await tan.readResource("enrolments")).payload.enrolments.map((item) => item.id).sort();
   assert.deepEqual(tanEnrolments, ["ENR-j-1", "ENR-j-2", "ENR-j-3", "ENR-m-1", "ENR-r-1"]);

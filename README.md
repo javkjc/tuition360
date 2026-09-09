@@ -113,7 +113,11 @@ continue to the next session. Lesson templates are immutable version-bound
 reference content; delivery sessions preserve their enrolment, student,
 template, planned-activity snapshot, final record, and audit history. Production
 uses targeted D1 Lesson commands with `lessons.read`/`lessons.manage`; the demo
-uses the same lifecycle rules. Take-home Support is intentionally not included.
+uses the same lifecycle rules. Take-home notes are a separate, optional record
+attached to a lesson session — staff can add one after delivery when useful
+for a student, independent of the lesson-completion flow. A completion
+report surfaces only a take-home note count; note content itself is never
+included in the parent-facing report.
 
 See docs/AUTH_INTEGRATION.md and docs/API_PERMISSIONS.md for the integration
 boundary and route matrix. The application manifest does not change

@@ -37,7 +37,7 @@ test("dashboard renders derived workspace figures from seed records", async () =
   assert.match(html, /Portfolio Demo — synthetic data/);
   assert.match(html, /Reset demo data/);
   assert.match(html, /Total students/);
-  assert.match(html, /aria-label="Total students: 5\./);
+  assert.match(html, /aria-label="Total students: 6\./);
   assert.match(html, /GMT[+]8 Singapore/);
   assert.match(html, /Ready to continue/);
   assert.match(html, /Student (<!-- -->)?J/);

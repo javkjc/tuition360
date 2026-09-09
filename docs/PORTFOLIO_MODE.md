@@ -37,6 +37,15 @@ secret configuration and are not needed by a static host.
 - Identifying-looking seed content uses demo names, reserved .invalid email
   addresses, and non-routable placeholder phone values.
 
+The demo snapshot is written to `localStorage` on every mutation and
+hydrated back on load, so a full browser refresh preserves in-progress demo
+state instead of reverting to the seed. This is purely a browser-local
+convenience for whoever is viewing the demo — it never touches a server, and
+it shares no code or storage key with the production `RemoteStorageAdapter`.
+The storage key is versioned (`DEMO_SCHEMA_VERSION` in `app/data/storage.ts`);
+bump it when a domain type's shape changes so an old cached snapshot is never
+loaded against newer code.
+
 Resetting the demo restores the full seed snapshot and not just the current
 screen. Browser-local settings such as timezone remain separate from the
 domain snapshot.

@@ -1,6 +1,0 @@
-> eslint . --ignore-pattern dist --ignore-pattern .next
-/Users/javk/projects/tuition360/worker-configuration.d.ts
-  10447:44  warning  Unused eslint-disable directive (no problems were reported)
-  10464:70  warning  Unused eslint-disable directive (no problems were reported)
-✖ 2 problems (0 errors, 2 warnings)
-  0 errors and 2 warnings potentially fixable with the `--fix` option.

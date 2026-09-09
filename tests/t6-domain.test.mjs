@@ -215,6 +215,10 @@ test("review narrative bounds reject oversized values without truncation", () =>
 
 test("demo parent shares use the same active predicate for viewing and decisions", () => {
   const { repository, service } = readyRuntime();
+  repository.replaceSnapshot({
+    ...repository.getSnapshot(),
+    reportShares: repository.getSnapshot().reportShares.map((share) => share.id === "SHR-j-mid" ? { ...share, expiresAt: "2020-01-01T00:00:00.000Z" } : share),
+  });
   const before = repository.getSnapshot();
   assert.throws(() => service.markShareViewed("share-token-j-mid"), /not active/);
   assert.deepEqual(repository.getSnapshot().reportShares.find((share) => share.id === "SHR-j-mid"), before.reportShares.find((share) => share.id === "SHR-j-mid"));

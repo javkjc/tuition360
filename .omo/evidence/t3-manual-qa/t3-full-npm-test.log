@@ -1,8 +1,0 @@
-Command:
-rtk npm test
-
-Result: exit_code=0.
-The command ran `npm run build:demo`, the configured Node test list, and `node --test tests/rendered-html.test.mjs`.
-Non-rendered result: tests=97; pass=97; fail=0; skipped=0; todo=0.
-Rendered result: tests=15; pass=15; fail=0; skipped=0; todo=0.
-The demo build completed all five Vinext stages. Vinext emitted only its existing dynamic-route classification warning.

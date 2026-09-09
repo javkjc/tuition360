@@ -398,7 +398,9 @@ export function buildStudentRows(
     let stageLabel = screening ? "No active curriculum" : "Awaiting screening";
     let stageTone: StudentRowModel["stageTone"] = "neutral";
     if (detail?.enrolment.status === "in_progress") {
-      stageLabel = `Curriculum ${definition?.code ?? ""} · Lesson ${detail.currentLesson?.lessonOrder ?? 1}`;
+      stageLabel = detail.currentLesson
+        ? `Curriculum ${definition?.code ?? ""} · Lesson ${detail.currentLesson.lessonOrder}`
+        : `Curriculum ${definition?.code ?? ""} · Lessons complete · Review pending`;
       stageTone = "blue";
     } else if (detail && isCurrentEnrolmentStatus(detail.enrolment.status)) {
       stageLabel = enrolmentStatusLabel(detail.enrolment.status);

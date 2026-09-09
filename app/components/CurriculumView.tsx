@@ -155,7 +155,7 @@ export function CurriculumDetailView({ definitionId, embedded = false }: { defin
   }
   if (embedded) {
     return (
-      <>
+      <div className="curriculum-preview-pane">
         <VersionSelectorList
           versions={detail.versions}
           code={detail.definition.code}
@@ -171,7 +171,7 @@ export function CurriculumDetailView({ definitionId, embedded = false }: { defin
           onVersionSelect={setSelectedVersionId}
           onDraftDiscarded={() => setSelectedVersionId(null)}
         />
-      </>
+      </div>
     );
   }
   return (

@@ -1,1 +1,0 @@
-The visual-QA procedure calls for two independent read-only oracle passes. No subagent/spawn tool is exposed in this session, so those passes could not be dispatched. This is recorded as an evidence limitation, not as a product finding.
