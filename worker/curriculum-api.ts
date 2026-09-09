@@ -298,10 +298,25 @@ export async function handleCurriculumRequest(
   const id = segments[0];
   if (segments.length === 1 && request.method === "PATCH") return handleUpdateCurriculumVersion(request, environment, id, authorizationOptions);
   if (segments.length === 1 && request.method === "DELETE") return handleDiscardCurriculumDraft(request, environment, id, authorizationOptions);
-  if (segments.length === 2 && segments[1] === "amend") return handleAmendCurriculum(request, environment, id, authorizationOptions);
-  if (segments.length === 2 && segments[1] === "publish") return handlePublishCurriculumVersion(request, environment, id, authorizationOptions);
-  if (segments.length === 2 && segments[1] === "archive") return handleArchiveCurriculumVersion(request, environment, id, authorizationOptions);
-  if (segments.length === 2 && segments[1] === "lessons") return handleAddLessonTemplate(request, environment, id, authorizationOptions);
-  if (segments.length === 3 && segments[1] === "lessons" && segments[2] === "reorder") return handleReorderLessonTemplates(request, environment, id, authorizationOptions);
+  if (segments.length === 2 && segments[1] === "amend") {
+    if (request.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST" } });
+    return handleAmendCurriculum(request, environment, id, authorizationOptions);
+  }
+  if (segments.length === 2 && segments[1] === "publish") {
+    if (request.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST" } });
+    return handlePublishCurriculumVersion(request, environment, id, authorizationOptions);
+  }
+  if (segments.length === 2 && segments[1] === "archive") {
+    if (request.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST" } });
+    return handleArchiveCurriculumVersion(request, environment, id, authorizationOptions);
+  }
+  if (segments.length === 2 && segments[1] === "lessons") {
+    if (request.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST" } });
+    return handleAddLessonTemplate(request, environment, id, authorizationOptions);
+  }
+  if (segments.length === 3 && segments[1] === "lessons" && segments[2] === "reorder") {
+    if (request.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST" } });
+    return handleReorderLessonTemplates(request, environment, id, authorizationOptions);
+  }
   return null;
 }

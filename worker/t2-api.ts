@@ -182,7 +182,7 @@ async function readScreening(request: Request, environment: Tuition360AuthEnviro
   if (authorization instanceof Response) return authorization;
   if (!environment.DB) return Response.json({ error: "production_storage_unavailable" }, { status: 503 });
   try {
-    const database = await new D1EduTrackRepository(environment.DB, authorization.scope).loadForResources(["screenings", "students", "curricula"]);
+    const database = await new D1EduTrackRepository(environment.DB, authorization.scope).loadScreeningDetail(screeningId);
     const screening = database.assessmentSessions.find((item) => item.id === screeningId && item.kind === "screening");
     if (!screening) return Response.json({ error: "screening_not_found" }, { status: 404 });
     const student = database.students.find((item) => item.id === screening.studentId);

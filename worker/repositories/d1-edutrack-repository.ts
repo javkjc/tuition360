@@ -70,6 +70,14 @@ const PERSISTENCE_ORDER: readonly CollectionKey[] = [
 
 const RESOURCE_REVISION_TABLE = "tuition360_resource_revisions";
 
+/**
+ * Ceiling on how many activity records GET /api/dashboard returns. The
+ * client only ever renders a handful of the most recent entries (see
+ * ContentView's curriculum-activity feed), so this is generous headroom
+ * rather than a tight limit — see readResource("dashboard").
+ */
+const DASHBOARD_ACTIVITY_LIMIT = 300;
+
 type StoredRow = Readonly<{ readonly id?: string; readonly payload: string }>;
 type RevisionRow = Readonly<{ readonly revision: number }>;
 type ColumnRow = Readonly<{ readonly name: string }>;
@@ -625,13 +633,43 @@ export class D1EduTrackRepository {
   constructor(private readonly database: D1Database, private readonly scope: Tuition360AccessScope) {}
 
   async readResource(resource: Tuition360Resource): Promise<Tuition360ResourceResponse> {
-    const database = await this.loadCollections(resourceCollections(resource));
+    // The dashboard resource is a forever-growing activity feed — every lesson,
+    // review, report, screening, and enrolment event appends a row and nothing
+    // ever removes one. Every other resource's list read is at least bounded by
+    // real-world class size (students, curricula, enrolments...), but this one
+    // gets strictly worse over the lifetime of the centre with no natural
+    // ceiling, and the client only ever renders a small recent slice of it
+    // (see ContentView's curriculum activity feed) — so it's read bounded and
+    // recency-ordered instead of loading the whole table like the other
+    // resources' loadCollections() path does.
+    const database = resource === "dashboard"
+      ? (({ ...emptyDatabase(), activityRecords: await this.loadDashboardActivity() }) satisfies EduTrackDatabase)
+      : await this.loadCollections(resourceCollections(resource));
     const revisionRow = await this.database
       .prepare(`SELECT revision FROM ${RESOURCE_REVISION_TABLE} WHERE resource_key = ?`)
       .bind(revisionKey(resource))
       .first<RevisionRow>();
     const envelope = extractTuition360Resource(database, resource);
     return { resource, revision: revisionRow?.revision ?? 0, payload: envelope.payload };
+  }
+
+  /**
+   * Most recent activity records across the caller's scope, newest first.
+   * Bounded by DASHBOARD_ACTIVITY_LIMIT — see readResource("dashboard").
+   */
+  private async loadDashboardActivity(): Promise<ActivityRecord[]> {
+    const { sql, params } = scopeCondition("activityRecords", this.scope);
+    let rows: { readonly results: StoredRow[] };
+    try {
+      rows = await this.database
+        .prepare(`SELECT id, payload FROM tuition360_activity_records WHERE ${sql} ORDER BY json_extract(payload, '$.occurredAt') DESC, id DESC LIMIT ${DASHBOARD_ACTIVITY_LIMIT}`)
+        .bind(...params)
+        .all<StoredRow>();
+    } catch (error: unknown) {
+      if (isMissingTableError(error)) return [];
+      throw error;
+    }
+    return rows.results.map(parseActivityRecord);
   }
 
   async replaceResource(
@@ -768,6 +806,99 @@ export class D1EduTrackRepository {
 
   async loadForResources(resources: readonly Tuition360Resource[]): Promise<EduTrackDatabase> {
     return this.loadCollections([...new Set(resources.flatMap(resourceCollections))]);
+  }
+
+  /**
+   * Single-student detail (Student360 / GET /api/students/:id and its guardians
+   * sub-route): scoped, targeted queries for exactly this student's own rows.
+   * t1-api.ts's readStudent()/readGuardians() previously called
+   * loadForResources(["students", "enrolments"]), which — via loadCollections —
+   * read the ENTIRE students, guardians, studentGuardians, and enrolments
+   * tables on every single-student page load, then filtered to one student in
+   * JS. That's an O(total centre size) read for an O(1) lookup, and it gets
+   * strictly worse as the centre grows even though this route only ever needs
+   * one student's own data.
+   */
+  async loadStudentDetail(studentId: string): Promise<EduTrackDatabase> {
+    const studentScope = scopeCondition("students", this.scope);
+    const enrolmentScope = scopeCondition("enrolments", this.scope);
+    const [studentRows, linkRows, enrolmentRows] = await Promise.all([
+      this.database
+        .prepare(`SELECT id, payload FROM tuition360_students WHERE id = ? AND (${studentScope.sql}) LIMIT 1`)
+        .bind(studentId, ...studentScope.params)
+        .all<StoredRow>(),
+      this.database
+        .prepare("SELECT student_id, guardian_id, is_primary, created_at FROM tuition360_student_guardians WHERE student_id = ?")
+        .bind(studentId)
+        .all<StudentGuardianRow>(),
+      this.database
+        .prepare(`SELECT id, payload FROM tuition360_enrolments WHERE student_id = ? AND (${enrolmentScope.sql})`)
+        .bind(studentId, ...enrolmentScope.params)
+        .all<StoredRow>(),
+    ]);
+    const guardianIds = linkRows.results.map((link) => link.guardian_id);
+    const guardianRows = await this.rowsForValues("tuition360_guardians", "id", guardianIds);
+    const candidate = {
+      ...emptyDatabase(),
+      students: parseRows(studentRows.results, "students"),
+      guardians: parseRows(guardianRows, "guardians"),
+      studentGuardians: linkRows.results.map((link) => ({
+        studentId: link.student_id,
+        guardianId: link.guardian_id,
+        isPrimary: link.is_primary === true || link.is_primary === 1,
+        createdAt: link.created_at,
+      })),
+      enrolments: enrolmentRows.results.map(parseEnrolment),
+    };
+    return isEduTrackDatabase(candidate) ? candidate : emptyDatabase();
+  }
+
+  /**
+   * Single-screening detail (GET /api/screenings/:id). Same shape of fix as
+   * loadStudentDetail() above — t2-api.ts's readScreening() previously read
+   * the entire assessment_sessions table (every screening AND every mid/final
+   * review across the whole centre) and the entire students table via
+   * loadForResources(["screenings", "students", "curricula"]) just to look up
+   * one screening by id. Curriculum content stays via loadCollections since
+   * it's small and bounded regardless of centre size.
+   */
+  async loadScreeningDetail(screeningId: string): Promise<EduTrackDatabase> {
+    const sessionScope = scopeCondition("assessmentSessions", this.scope);
+    const sessionRow = await this.database
+      .prepare(`SELECT id, payload FROM tuition360_assessment_sessions WHERE id = ? AND (${sessionScope.sql}) LIMIT 1`)
+      .bind(screeningId, ...sessionScope.params)
+      .first<StoredRow>();
+    const curricula = await this.loadCollections(resourceCollections("curricula"));
+    if (!sessionRow) return curricula;
+    const studentId = stringField(parseRows([sessionRow], "assessmentSessions")[0] ?? {}, "studentId");
+    const studentScope = scopeCondition("students", this.scope);
+    const studentRow = studentId
+      ? await this.database
+        .prepare(`SELECT id, payload FROM tuition360_students WHERE id = ? AND (${studentScope.sql}) LIMIT 1`)
+        .bind(studentId, ...studentScope.params)
+        .first<StoredRow>()
+      : null;
+    const candidate = {
+      ...curricula,
+      assessmentSessions: parseRows([sessionRow], "assessmentSessions"),
+      students: studentRow ? parseRows([studentRow], "students") : [],
+    };
+    return isEduTrackDatabase(candidate) ? candidate : emptyDatabase();
+  }
+
+  /**
+   * Single-enrolment detail (GET /api/enrolments/:id). Same shape of fix as
+   * loadStudentDetail() above — t1-api.ts's readEnrolment() previously read
+   * the entire enrolments table via loadForResources(["enrolments"]) to find
+   * one row by id.
+   */
+  async loadEnrolmentById(enrolmentId: string): Promise<Enrolment | null> {
+    const enrolmentScope = scopeCondition("enrolments", this.scope);
+    const row = await this.database
+      .prepare(`SELECT id, payload FROM tuition360_enrolments WHERE id = ? AND (${enrolmentScope.sql}) LIMIT 1`)
+      .bind(enrolmentId, ...enrolmentScope.params)
+      .first<StoredRow>();
+    return row ? parseEnrolment(row) : null;
   }
 
   async getReviewBundle(reviewId: string): Promise<Readonly<{ review: Review; assessmentSession: AssessmentSession | null; report: ReportVersion | null }> | null> {

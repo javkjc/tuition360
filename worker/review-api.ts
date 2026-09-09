@@ -195,7 +195,8 @@ async function executeReviewMutation(
     if (!current) return Response.json({ error: "review_not_found" }, { status: 404 });
     const entityRevision = reviewRevision(body);
     if (entityRevision === null) return Response.json({ error: "invalid_review_request" }, { status: 400 });
-    if (entityRevision !== (current.revision ?? 1)) {
+    const isCompletedRetry = operation === "complete" && current.status === "completed";
+    if (entityRevision !== (current.revision ?? 1) && !isCompletedRetry) {
       return conflict(new Map([["reviews", await repository.readResource("reviews").then((resource) => resource.revision)]]));
     }
     const permissions = mutationPermissions(operation, current.kind);

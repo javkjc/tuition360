@@ -550,6 +550,61 @@ test("D1 path: the archive route blocks when active enrolments exist, and the fo
   );
 });
 
+test("method abuse: archive/publish/amend/add-lesson/reorder routes reject non-POST methods instead of executing the mutation", async () => {
+  const application = await applicationDatabase();
+  const { privateKey, publicKey } = await generateKeyPair("RS256");
+  const token = await identityToken(privateKey);
+  const environment = { ...baseEnvironment, DB: compositeDatabase(application, ["curricula.read", "curricula.manage"]) };
+  const headers = { "Cf-Access-Jwt-Assertion": token, Origin: "https://tuition.example.invalid", "Content-Type": "application/json" };
+  const options = { keySet: async () => publicKey };
+
+  // CV-fdp-b-v2 is seeded published — a DELETE to its /archive route must not archive it.
+  const deleteArchive = await handleCurriculumRequest(
+    new Request("https://tuition.example.invalid/api/curricula/CV-fdp-b-v2/archive", { method: "DELETE", headers, body: JSON.stringify({ expectedRevision: 1, force: true }) }),
+    environment,
+    ["CV-fdp-b-v2", "archive"],
+    options,
+  );
+  assert.equal(deleteArchive?.status, 405, "archive must reject a DELETE — only POST may execute the mutation");
+  assert.equal(
+    application.database.prepare("SELECT status FROM tuition360_curriculum_versions WHERE id = ?").get("CV-fdp-b-v2").status,
+    "published",
+    "the version must remain published — the DELETE must not have archived it",
+  );
+
+  const putPublish = await handleCurriculumRequest(
+    new Request("https://tuition.example.invalid/api/curricula/CV-fdp-b-v2/publish", { method: "PUT", headers, body: JSON.stringify({ expectedRevision: 1 }) }),
+    environment,
+    ["CV-fdp-b-v2", "publish"],
+    options,
+  );
+  assert.equal(putPublish?.status, 405);
+
+  const patchAmend = await handleCurriculumRequest(
+    new Request("https://tuition.example.invalid/api/curricula/CUR-fdp-b/amend", { method: "PATCH", headers, body: JSON.stringify({ expectedRevision: 1 }) }),
+    environment,
+    ["CUR-fdp-b", "amend"],
+    options,
+  );
+  assert.equal(patchAmend?.status, 405);
+
+  const deleteAddLesson = await handleCurriculumRequest(
+    new Request("https://tuition.example.invalid/api/curricula/CV-fdp-b-v2/lessons", { method: "DELETE", headers, body: JSON.stringify({ title: "x", overview: "x", objectives: [], plannedActivities: [], expectedRevision: 1 }) }),
+    environment,
+    ["CV-fdp-b-v2", "lessons"],
+    options,
+  );
+  assert.equal(deleteAddLesson?.status, 405);
+
+  const putReorder = await handleCurriculumRequest(
+    new Request("https://tuition.example.invalid/api/curricula/CV-fdp-b-v2/lessons/reorder", { method: "PUT", headers, body: JSON.stringify({ orderedTemplateIds: [], expectedRevision: 1 }) }),
+    environment,
+    ["CV-fdp-b-v2", "lessons", "reorder"],
+    options,
+  );
+  assert.equal(putReorder?.status, 405);
+});
+
 test("D1 path: reordering lesson templates against a stale revision is rejected with a 409 conflict, and the persisted order is untouched", async () => {
   const application = await applicationDatabase();
   const { privateKey, publicKey } = await generateKeyPair("RS256");

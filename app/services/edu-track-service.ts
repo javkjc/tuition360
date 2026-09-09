@@ -1764,15 +1764,15 @@ export class EduTrackService {
     if (!review) throw new DomainError(`Unknown review: ${reviewId}`);
     const enrolment = assertReviewOwnership(db, review);
     if (!details || typeof details !== "object") throw new DomainError("Review completion details are required");
-    const currentRevision = review.revision ?? 1;
-    if (!Number.isInteger(details.expectedRevision) || details.expectedRevision < 1) throw new DomainError("Review revision is invalid");
-    if (details.expectedRevision !== currentRevision) throw new DomainError("Review revision is stale");
     if (review.status === "completed") {
       if (!review.reportVersionId || !db.reportVersions.some((report) => report.id === review.reportVersionId && report.reviewId === review.id)) {
         throw new DomainError("Completed review is missing its final report");
       }
-      return true;
+      return true; // idempotent — matches completeLesson: a stale-revision retry of an already-completed review is a no-op, not a conflict
     }
+    const currentRevision = review.revision ?? 1;
+    if (!Number.isInteger(details.expectedRevision) || details.expectedRevision < 1) throw new DomainError("Review revision is invalid");
+    if (details.expectedRevision !== currentRevision) throw new DomainError("Review revision is stale");
     if (review.status !== "in_progress") throw new DomainError("Review must be in progress before it can be completed");
     assertReviewEligibility(db, review, enrolment);
     if (!review.sessionId) throw new DomainError("Review has no session — start it first");
