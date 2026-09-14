@@ -1,7 +1,8 @@
 // L1 pagination/sync redesign — before/after performance proof for the
-// Students list (paginated this session) plus current-state profiling of
-// Reviews/Reports/Lessons/Activity (not yet paginated — see the L1 final
-// report's "remaining pagination debt" section).
+// Students, Reviews, Reports, and Lessons lists (all four paginated as of
+// this session) plus the already-bounded Activity/dashboard feed for
+// comparison. Lessons is the highest-growth remaining resource this session
+// addressed — one row per lesson per enrolment, every week, forever.
 //
 // Real migrated SQLite + real repository write path + real HTTP route
 // handlers + real (test) JWT identity — same harness as scripts/perf/profile.mjs.
@@ -13,6 +14,9 @@ import { buildLargeDataset } from "./dataset.mjs";
 import { createMigratedDatabase, seedDatabase, withQueryCounter, compositeD1, buildAuthOptions, makeCaller, ALL_PERMISSIONS, BASE_ENVIRONMENT } from "./harness.mjs";
 import { handleResourceRequest } from "../../worker/resource-api.ts";
 import { handleStudentsList } from "../../worker/students-list-api.ts";
+import { handleReviewsList } from "../../worker/reviews-list-api.ts";
+import { handleReportsList } from "../../worker/reports-list-api.ts";
+import { handleLessonsList } from "../../worker/lessons-list-api.ts";
 
 const studentCount = Number(process.argv[2] ?? 800);
 
@@ -82,14 +86,23 @@ async function main() {
     run: (request, environment, opts) => handleStudentsList(request, environment, opts),
   }));
 
-  // --- Current-state baselines for the other high-value list resources (not yet paginated this session) ---
+  // --- Reviews/Reports/Lessons: BEFORE (full snapshot) vs AFTER (paginated) — this session ---
+  const listHandlers = { reviews: handleReviewsList, reports: handleReportsList, lessons: handleLessonsList };
+  const beforeAfterPairs = [["students"]];
   for (const resource of ["reviews", "reports", "lessons"]) {
     results.push(await measure({
-      name: `GET /api/${resource} (full snapshot — current state, not yet paginated)`,
+      name: `GET /api/${resource} (full snapshot — was StudentsView/ReviewsView/etc.'s only fetch before this session)`,
       applicationD1, options,
       caller: async (environment) => makeCaller(privateKey, environment)("GET", `/api/${resource}`),
       run: (request, environment) => handleResourceRequest(request, environment, resource),
     }));
+    results.push(await measure({
+      name: `GET /api/${resource}/list?limit=25 (NEW — the view's actual fetch now)`,
+      applicationD1, options,
+      caller: async (environment) => makeCaller(privateKey, environment)("GET", `/api/${resource}/list?limit=25`),
+      run: (request, environment, opts) => listHandlers[resource](request, environment, opts),
+    }));
+    beforeAfterPairs.push([resource]);
   }
   results.push(await measure({
     name: "GET /api/dashboard (activity feed — already bounded, prior session)",
@@ -101,13 +114,18 @@ async function main() {
   console.log(`Results (studentCount=${studentCount}):\n`);
   for (const row of results) console.log(formatRow(row));
 
-  const before = results[0];
-  const after = results[1];
-  console.log("\nStudents list improvement:");
-  console.log(`  response size: ${before.responseBytes} -> ${after.responseBytes} bytes (${((1 - after.responseBytes / before.responseBytes) * 100).toFixed(1)}% smaller)`);
-  console.log(`  items returned: ${before.itemCount} -> ${after.itemCount}`);
-  console.log(`  latency: ${before.ms}ms -> ${after.ms}ms`);
-  console.log(`  query count: ${before.queryCount} -> ${after.queryCount}`);
+  console.log("\nList-view improvements (full snapshot -> paginated):");
+  let cursor = 0;
+  for (const [label] of beforeAfterPairs) {
+    const before = results[cursor];
+    const after = results[cursor + 1];
+    cursor += 2;
+    console.log(`  ${label}:`);
+    console.log(`    response size: ${before.responseBytes} -> ${after.responseBytes} bytes (${((1 - after.responseBytes / before.responseBytes) * 100).toFixed(1)}% smaller)`);
+    console.log(`    items returned: ${before.itemCount} -> ${after.itemCount}`);
+    console.log(`    latency: ${before.ms}ms -> ${after.ms}ms`);
+    console.log(`    query count: ${before.queryCount} -> ${after.queryCount}`);
+  }
 }
 
 main().catch((error) => {

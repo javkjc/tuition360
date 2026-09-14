@@ -153,6 +153,24 @@ function nameFromPayload(payload: string): string {
   }
 }
 
+function numberFromPayload(payload: string, key: string): number {
+  try {
+    const value: unknown = JSON.parse(payload);
+    return isRecord(value) && typeof value[key] === "number" ? (value[key] as number) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function stringFromPayload(payload: string, key: string): string {
+  try {
+    const value: unknown = JSON.parse(payload);
+    return isRecord(value) && typeof value[key] === "string" ? (value[key] as string) : "";
+  } catch {
+    return "";
+  }
+}
+
 function stringField(entity: Readonly<Record<string, unknown>>, key: string): string | null {
   const value = Object.fromEntries(Object.entries(entity))[key];
   return typeof value === "string" ? value : null;
@@ -1030,6 +1048,218 @@ export class D1EduTrackRepository {
       .bind(...studentScope.params, name, dateOfBirth, ...(excludeId ? [excludeId] : []))
       .first();
     return row !== null;
+  }
+
+  /**
+   * Paginated, searchable reviews list for GET /api/reviews/list (backs
+   * ReviewsIndexView's table) — same split as listStudentsPage: GET /api/reviews
+   * (readResource("reviews")) stays a full snapshot because review mutations
+   * carry a whole-resource revision counter that the client's optimistic-
+   * concurrency checks depend on, so it can't be narrowed to a page without
+   * changing that contract. This endpoint loads only the requested page's own
+   * review rows, ordered by their due-after-lesson milestone (always present,
+   * unlike the optional timestamp fields) with id as the tiebreaker, plus
+   * every other review/lesson/assessment-session record belonging to the same
+   * enrolments — not just the ones on this page — because buildReviewRows'
+   * "ready" flag runs getEnrolmentProgress, which needs an enrolment's
+   * complete review/lesson history to compute correctly, not a slice of it.
+   */
+  async listReviewsPage(params: {
+    readonly cursor: PageCursor | null;
+    readonly limit: number;
+    readonly q: string | null;
+    readonly kind: "mid_review" | "final_review" | null;
+  }): Promise<Readonly<{ readonly database: EduTrackDatabase; readonly reviewIds: readonly string[]; readonly nextCursor: PageCursor | null; readonly total: number }>> {
+    const reviewScope = scopeCondition("reviews", this.scope);
+    const conditions: string[] = [`(${reviewScope.sql})`];
+    const args: SqlValue[] = [...reviewScope.params];
+    if (params.kind) {
+      conditions.push("json_extract(payload, '$.kind') = ?");
+      args.push(params.kind);
+    }
+    if (params.q) {
+      conditions.push("(student_id LIKE ? OR id LIKE ?)");
+      const like = `%${params.q}%`;
+      args.push(like, like);
+    }
+    const whereBase = conditions.join(" AND ");
+    const totalRow = await this.database
+      .prepare(`SELECT COUNT(*) AS count FROM tuition360_reviews WHERE ${whereBase}`)
+      .bind(...args)
+      .first<{ count: number }>();
+    const sortExpr = "CAST(json_extract(payload, '$.dueAfterLessonOrder') AS INTEGER)";
+    const cursorClause = params.cursor
+      ? ` AND (${sortExpr} > CAST(? AS INTEGER) OR (${sortExpr} = CAST(? AS INTEGER) AND id > ?))`
+      : "";
+    const cursorArgs = params.cursor ? [params.cursor.sortKey, params.cursor.sortKey, params.cursor.id] : [];
+    const rows = await this.database
+      .prepare(`SELECT id, payload FROM tuition360_reviews WHERE ${whereBase}${cursorClause} ORDER BY ${sortExpr} ASC, id ASC LIMIT ?`)
+      .bind(...args, ...cursorArgs, params.limit + 1)
+      .all<StoredRow>();
+    const hasMore = rows.results.length > params.limit;
+    const pageRows = hasMore ? rows.results.slice(0, params.limit) : rows.results;
+    const reviewIds = pageRows.map((row) => row.id ?? "");
+    const lastRow = pageRows[pageRows.length - 1];
+    const nextCursor = hasMore && lastRow
+      ? { sortKey: String(numberFromPayload(lastRow.payload, "dueAfterLessonOrder")), id: lastRow.id ?? "" }
+      : null;
+
+    const reviewsThisPage = parseRows(pageRows, "reviews") as unknown as readonly Review[];
+    const enrolmentIds = [...new Set(reviewsThisPage.map((review) => review.enrolmentId))];
+    const studentIds = [...new Set(reviewsThisPage.map((review) => review.studentId))];
+    const [enrolmentRows, studentRows, allReviewRows, reportRows, curricula] = await Promise.all([
+      this.rowsForValues("tuition360_enrolments", "id", enrolmentIds),
+      this.rowsForValues("tuition360_students", "id", studentIds),
+      this.rowsForValues("tuition360_reviews", "enrolment_id", enrolmentIds),
+      this.rowsForValues("tuition360_report_versions", "enrolment_id", enrolmentIds),
+      this.loadCollections(resourceCollections("curricula")),
+    ]);
+    const [lessonRows, assessmentSessionRows] = await Promise.all([
+      this.rowsForValues("tuition360_lesson_sessions", "enrolment_id", enrolmentIds),
+      this.rowsForValues("tuition360_assessment_sessions", "student_id", studentIds),
+    ]);
+    const candidate = {
+      ...curricula,
+      students: parseRows(studentRows, "students"),
+      enrolments: enrolmentRows.map(parseEnrolment),
+      lessonSessions: lessonRows.map(parseLessonSession),
+      assessmentSessions: parseRows(assessmentSessionRows, "assessmentSessions"),
+      reviews: parseRows(allReviewRows, "reviews"),
+      reportVersions: parseRows(reportRows, "reportVersions"),
+    };
+    const database = isEduTrackDatabase(candidate) ? candidate : emptyDatabase();
+    return { database, reviewIds, nextCursor, total: totalRow?.count ?? 0 };
+  }
+
+  /**
+   * Paginated, searchable reports list for GET /api/reports/list (backs
+   * ReportsIndexView's table). GET /api/reports stays a full snapshot for the
+   * same whole-resource-revision reason as reviews above. Ordered newest
+   * first by publishedAt (matches the existing client-side sort), id as
+   * tiebreaker. Only the page's own students and parent decisions are needed
+   * — unlike reviews, report rows don't recompute cohort-wide progress.
+   */
+  async listReportsPage(params: {
+    readonly cursor: PageCursor | null;
+    readonly limit: number;
+    readonly q: string | null;
+    readonly displayType: string | null;
+  }): Promise<Readonly<{ readonly database: EduTrackDatabase; readonly reportIds: readonly string[]; readonly nextCursor: PageCursor | null; readonly total: number }>> {
+    const reportScope = scopeCondition("reportVersions", this.scope);
+    const conditions: string[] = [`(${reportScope.sql})`];
+    const args: SqlValue[] = [...reportScope.params];
+    if (params.displayType) {
+      conditions.push("json_extract(payload, '$.displayType') = ?");
+      args.push(params.displayType);
+    }
+    if (params.q) {
+      conditions.push("(student_id LIKE ? OR id LIKE ? OR json_extract(payload, '$.displayType') LIKE ?)");
+      const like = `%${params.q}%`;
+      args.push(like, like, like);
+    }
+    const whereBase = conditions.join(" AND ");
+    const totalRow = await this.database
+      .prepare(`SELECT COUNT(*) AS count FROM tuition360_report_versions WHERE ${whereBase}`)
+      .bind(...args)
+      .first<{ count: number }>();
+    const sortExpr = "json_extract(payload, '$.publishedAt')";
+    const cursorClause = params.cursor
+      ? ` AND (${sortExpr} < ? OR (${sortExpr} = ? AND id < ?))`
+      : "";
+    const cursorArgs = params.cursor ? [params.cursor.sortKey, params.cursor.sortKey, params.cursor.id] : [];
+    const rows = await this.database
+      .prepare(`SELECT id, payload FROM tuition360_report_versions WHERE ${whereBase}${cursorClause} ORDER BY ${sortExpr} DESC, id DESC LIMIT ?`)
+      .bind(...args, ...cursorArgs, params.limit + 1)
+      .all<StoredRow>();
+    const hasMore = rows.results.length > params.limit;
+    const pageRows = hasMore ? rows.results.slice(0, params.limit) : rows.results;
+    const reportIds = pageRows.map((row) => row.id ?? "");
+    const lastRow = pageRows[pageRows.length - 1];
+    const nextCursor = hasMore && lastRow
+      ? { sortKey: stringFromPayload(lastRow.payload, "publishedAt"), id: lastRow.id ?? "" }
+      : null;
+
+    const reports = parseRows(pageRows, "reportVersions") as unknown as readonly ReportVersion[];
+    const reportVersionIds = reports.map((report) => report.id);
+    const studentIds = [...new Set(reports.map((report) => report.studentId))];
+    const [studentRows, decisionRows] = await Promise.all([
+      this.rowsForValues("tuition360_students", "id", studentIds),
+      this.rowsForValues("tuition360_parent_decisions", "report_version_id", reportVersionIds),
+    ]);
+    const candidate = {
+      ...emptyDatabase(),
+      students: parseRows(studentRows, "students"),
+      reportVersions: reports,
+      parentDecisions: parseRows(decisionRows, "parentDecisions"),
+    };
+    const database = isEduTrackDatabase(candidate) ? candidate : emptyDatabase();
+    return { database, reportIds, nextCursor, total: totalRow?.count ?? 0 };
+  }
+
+  /**
+   * Paginated, searchable lessons list for GET /api/lessons/list (backs
+   * LessonsView's table) — the highest-growth remaining unbounded resource
+   * (one row per lesson per enrolment, every week, forever). GET /api/lessons
+   * stays a full snapshot for the same whole-resource-revision reason as
+   * reviews/reports above. Ordered by lessonOrder ascending (matches the
+   * existing client-side sort), id as tiebreaker.
+   */
+  async listLessonsPage(params: {
+    readonly cursor: PageCursor | null;
+    readonly limit: number;
+    readonly q: string | null;
+    readonly status: string | null;
+  }): Promise<Readonly<{ readonly database: EduTrackDatabase; readonly lessonIds: readonly string[]; readonly nextCursor: PageCursor | null; readonly total: number }>> {
+    const lessonScope = scopeCondition("lessonSessions", this.scope);
+    const conditions: string[] = [`(${lessonScope.sql})`];
+    const args: SqlValue[] = [...lessonScope.params];
+    if (params.status) {
+      conditions.push("status = ?");
+      args.push(params.status);
+    }
+    if (params.q) {
+      conditions.push("(student_id LIKE ? OR id LIKE ? OR json_extract(payload, '$.title') LIKE ?)");
+      const like = `%${params.q}%`;
+      args.push(like, like, like);
+    }
+    const whereBase = conditions.join(" AND ");
+    const totalRow = await this.database
+      .prepare(`SELECT COUNT(*) AS count FROM tuition360_lesson_sessions WHERE ${whereBase}`)
+      .bind(...args)
+      .first<{ count: number }>();
+    const sortExpr = "CAST(json_extract(payload, '$.lessonOrder') AS INTEGER)";
+    const cursorClause = params.cursor
+      ? ` AND (${sortExpr} > CAST(? AS INTEGER) OR (${sortExpr} = CAST(? AS INTEGER) AND id > ?))`
+      : "";
+    const cursorArgs = params.cursor ? [params.cursor.sortKey, params.cursor.sortKey, params.cursor.id] : [];
+    const rows = await this.database
+      .prepare(`SELECT id, payload FROM tuition360_lesson_sessions WHERE ${whereBase}${cursorClause} ORDER BY ${sortExpr} ASC, id ASC LIMIT ?`)
+      .bind(...args, ...cursorArgs, params.limit + 1)
+      .all<StoredRow>();
+    const hasMore = rows.results.length > params.limit;
+    const pageRows = hasMore ? rows.results.slice(0, params.limit) : rows.results;
+    const lessonIds = pageRows.map((row) => row.id ?? "");
+    const lastRow = pageRows[pageRows.length - 1];
+    const nextCursor = hasMore && lastRow
+      ? { sortKey: String(numberFromPayload(lastRow.payload, "lessonOrder")), id: lastRow.id ?? "" }
+      : null;
+
+    const sessions = pageRows.map(parseLessonSession);
+    const enrolmentIds = [...new Set(sessions.map((session) => session.enrolmentId))];
+    const studentIds = [...new Set(sessions.map((session) => session.studentId))];
+    const [studentRows, enrolmentRows] = await Promise.all([
+      this.rowsForValues("tuition360_students", "id", studentIds),
+      this.rowsForValues("tuition360_enrolments", "id", enrolmentIds),
+    ]);
+    const curricula = await this.loadCollections(resourceCollections("curricula"));
+    const candidate = {
+      ...curricula,
+      students: parseRows(studentRows, "students"),
+      enrolments: enrolmentRows.map(parseEnrolment),
+      lessonSessions: sessions,
+    };
+    const database = isEduTrackDatabase(candidate) ? candidate : emptyDatabase();
+    return { database, lessonIds, nextCursor, total: totalRow?.count ?? 0 };
   }
 
   async getReviewBundle(reviewId: string): Promise<Readonly<{ review: Review; assessmentSession: AssessmentSession | null; report: ReportVersion | null }> | null> {

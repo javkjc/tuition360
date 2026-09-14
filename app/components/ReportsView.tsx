@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { Guardian, ReportVersion } from "../lib/domain/types";
-import { guardiansForStudent } from "../data/selectors";
-import { useEduTrackDatabase, useEduTrackService, useTuition360Permission } from "../hooks/edu-track";
+import { buildReportRows, guardiansForStudent, type ReportRowModel } from "../data/selectors";
+import { fetchReportsList } from "../data/reports-list";
+import { useEduTrackDatabase, useEduTrackService, useTuition360Mode, useTuition360Permission } from "../hooks/edu-track";
 import { isActiveParentShare } from "../lib/domain/parent-share";
 import { reportVersionStatusLabel, reportVersionStatusTone, reviewOutcomeLabel, shareStatusLabel, shareStatusTone } from "../lib/domain/status-labels";
 import { usePagination } from "../hooks/use-pagination";
@@ -13,33 +14,33 @@ import { ContextualNavigation, PageHeader } from "./AppShell";
 import { NotFoundView } from "./not-found-view";
 import { Button, Icon, Pagination, Panel, ScoreBar, StatusPill } from "./ui";
 
+const REPORT_DISPLAY_TYPES = ["Screening Evaluation", "Mid-Curriculum Progress", "Curriculum Completion"];
+const PAGE_SIZE = 25;
+
 export function ReportsIndexView() {
-  const db = useEduTrackDatabase();
-  const router = useRouter();
+  const mode = useTuition360Mode();
   const [query, setQuery] = useState("");
   const [reportType, setReportType] = useState("All report types");
-  const normalized = query.trim().toLowerCase();
 
+  return (
+    <div className="page-stack">
+      <PageHeader eyebrow="Workspace / Reports" title="Reports" description="Published reports are immutable snapshots of a student's record at that moment." />
+      <div className="filter-bar filter-bar-panel"><label className="search-field"><Icon glyph="⌕" /><span className="sr-only">Search reports</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search student or report" /></label><label className="select-field"><span className="sr-only">Report type</span><select value={reportType} onChange={(event) => setReportType(event.target.value)}><option>All report types</option>{REPORT_DISPLAY_TYPES.map((label) => <option key={label}>{label}</option>)}</select><Icon glyph="⌄" /></label></div>
+      {mode === "production"
+        ? <ProductionReportsTable query={query} reportType={reportType} />
+        : <DemoReportsTable query={query} reportType={reportType} />}
+    </div>
+  );
+}
+
+function DemoReportsTable({ query, reportType }: { query: string; reportType: string }) {
+  const db = useEduTrackDatabase();
+  const router = useRouter();
+  const normalized = query.trim().toLowerCase();
   const rows = useMemo(
-    () =>
-      [...db.reportVersions]
-        .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt))
-        .map((report) => {
-          const student = db.students.find((item) => item.id === report.studentId);
-          const decision = db.parentDecisions.find((item) => item.reportVersionId === report.id);
-          return {
-            report,
-            studentInitial: student?.initial ?? "—",
-            decisionLabel: decision
-              ? decision.decision === "accepted"
-                ? "Accepted"
-                : "Discussion requested"
-              : "Awaiting response",
-          };
-        }),
+    () => buildReportRows(db, [...db.reportVersions].sort((a, b) => b.publishedAt.localeCompare(a.publishedAt))),
     [db],
   );
-
   const visibleRows = rows.filter(({ report, studentInitial }) => {
     const matchesQuery =
       !normalized ||
@@ -50,24 +51,104 @@ export function ReportsIndexView() {
     return matchesQuery && matchesFilter;
   });
   const { page, pageCount, pageRows, goToPage } = usePagination(visibleRows, `${query}|${reportType}`);
+  return (
+    <ReportsTablePanel
+      pageRows={pageRows}
+      isEmpty={visibleRows.length === 0}
+      footer={<div className="table-footer"><span>Showing {pageRows.length} of {visibleRows.length} records</span><Pagination page={page} pageCount={pageCount} onPageChange={goToPage} /></div>}
+      onOpen={(row) => router.push(`/reports/${row.report.id}`)}
+    />
+  );
+}
+
+/** Production mode: server-searched, server-paginated (GET /api/reports/list) — see worker/reports-list-api.ts. */
+function ProductionReportsTable({ query, reportType }: { query: string; reportType: string }) {
+  const router = useRouter();
+  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [page, setPage] = useState(1);
+  const [cursorsByPage, setCursorsByPage] = useState<Record<number, string | null>>({ 1: null });
+  const [items, setItems] = useState<readonly ReportRowModel[]>([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedQuery(query.trim()), 250);
+    return () => clearTimeout(timer);
+  }, [query]);
+
+  const filterKey = `${debouncedQuery}|${reportType}`;
+  const [previousFilterKey, setPreviousFilterKey] = useState(filterKey);
+  if (filterKey !== previousFilterKey) {
+    setPreviousFilterKey(filterKey);
+    setPage(1);
+    setCursorsByPage({ 1: null });
+  }
+
+  const requestKey = `${page}|${filterKey}`;
+  const [pendingKey, setPendingKey] = useState(requestKey);
+  if (pendingKey !== requestKey) {
+    setPendingKey(requestKey);
+    setLoading(true);
+    setLoadError("");
+  }
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchReportsList({ cursor: cursorsByPage[page] ?? null, limit: PAGE_SIZE, q: debouncedQuery || undefined, displayType: reportType === "All report types" ? undefined : reportType })
+      .then((response) => {
+        if (cancelled) return;
+        setItems(response.items);
+        setTotal(response.total);
+        setLoading(false);
+        if (response.nextCursor) setCursorsByPage((current) => ({ ...current, [page + 1]: response.nextCursor }));
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        setLoadError(error instanceof Error ? error.message : "Could not load reports.");
+        setLoading(false);
+      });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [requestKey]);
+
+  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   return (
-    <div className="page-stack">
-      <PageHeader eyebrow="Workspace / Reports" title="Reports" description="Published reports are immutable snapshots of a student's record at that moment." />
-      <div className="filter-bar filter-bar-panel"><label className="search-field"><Icon glyph="⌕" /><span className="sr-only">Search reports</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search student or report" /></label><label className="select-field"><span className="sr-only">Report type</span><select value={reportType} onChange={(event) => setReportType(event.target.value)}><option>All report types</option><option>Screening Evaluation</option><option>Mid-Curriculum Progress</option><option>Curriculum Completion</option></select><Icon glyph="⌄" /></label></div>
-      <Panel className="table-panel"><div className="responsive-table-wrap"><table className="data-table"><caption className="sr-only">Reports and parent decisions</caption><thead><tr><th>Student</th><th>Report type</th><th>Date</th><th>Status</th><th>Parent decision</th><th /></tr></thead><tbody>{pageRows.map(({ report, studentInitial, decisionLabel }) => (
-        <tr className={`clickable-row`} key={report.id} tabIndex={0} onClick={() => router.push(`/reports/${report.id}`)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); router.push(`/reports/${report.id}`); } }}>
+    <ReportsTablePanel
+      pageRows={items}
+      isEmpty={!loading && items.length === 0}
+      loading={loading}
+      loadError={loadError}
+      footer={<div className="table-footer"><span>{loading ? "Loading…" : `Showing ${items.length} of ${total} records`}</span><Pagination page={page} pageCount={pageCount} onPageChange={setPage} /></div>}
+      onOpen={(row) => router.push(`/reports/${row.report.id}`)}
+    />
+  );
+}
+
+function ReportsTablePanel({ pageRows, isEmpty, footer, onOpen, loading, loadError }: {
+  pageRows: readonly ReportRowModel[];
+  isEmpty: boolean;
+  footer: ReactNode;
+  onOpen: (row: ReportRowModel) => void;
+  loading?: boolean;
+  loadError?: string;
+}) {
+  return (
+    <Panel className="table-panel">
+      {loadError ? <div className="form-error" role="alert">{loadError}</div> : null}
+      <div className="responsive-table-wrap"><table className="data-table"><caption className="sr-only">Reports and parent decisions</caption><thead><tr><th>Student</th><th>Report type</th><th>Date</th><th>Status</th><th>Parent decision</th><th /></tr></thead><tbody>{!loading && pageRows.map(({ report, studentInitial, decisionLabel }) => (
+        <tr className={`clickable-row`} key={report.id} tabIndex={0} onClick={() => onOpen({ report, studentInitial, decisionLabel })} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onOpen({ report, studentInitial, decisionLabel }); } }}>
           <td data-label="Student"><div className="student-cell"><div className="avatar avatar-tiny">{studentInitial}</div><div><strong>Student {studentInitial}</strong><span>{`${report.id} · v${report.versionNumber}`}</span></div></div></td>
           <td data-label="Report type">{report.displayType}</td>
           <td data-label="Date">{report.publishedAt.slice(0, 10)}</td>
           <td data-label="Status"><StatusPill tone={reportVersionStatusTone(report.status)}>{reportVersionStatusLabel(report.status)}</StatusPill></td>
           <td data-label="Parent decision">{decisionLabel}</td>
-          <td className="row-action"><Button variant="ghost" size="compact" aria-label={`Open ${report.displayType} for Student ${studentInitial}`} onClick={(event) => { event.stopPropagation(); router.push(`/reports/${report.id}`); }}><Icon glyph="›" /></Button></td>
+          <td className="row-action"><Button variant="ghost" size="compact" aria-label={`Open ${report.displayType} for Student ${studentInitial}`} onClick={(event) => { event.stopPropagation(); onOpen({ report, studentInitial, decisionLabel }); }}><Icon glyph="›" /></Button></td>
         </tr>
       ))}</tbody></table></div>
-      {visibleRows.length === 0 ? <p className="table-secondary">No reports match your filters.</p> : <div className="table-footer"><span>Showing {pageRows.length} of {visibleRows.length} records</span><Pagination page={page} pageCount={pageCount} onPageChange={goToPage} /></div>}
-      </Panel>
-    </div>
+      {isEmpty ? <p className="table-secondary">No reports match your filters.</p> : footer}
+    </Panel>
   );
 }
 

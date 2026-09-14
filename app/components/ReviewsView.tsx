@@ -2,14 +2,15 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { CriterionResult, Enrolment, ReportVersion, Review } from "../lib/domain/types";
 import { TIER_PROFILES } from "../lib/domain/types";
 import { parseScore } from "../lib/domain/scoring";
-import { completedScreening, curriculumLabelFor } from "../data/selectors";
+import { buildReviewRows, completedScreening, curriculumLabelFor, type ReviewRowModel } from "../data/selectors";
+import { fetchReviewsList } from "../data/reviews-list";
 import { getEnrolmentProgress } from "../data/progress";
 import { enrolmentStatusLabel, reviewStatusLabel } from "../lib/domain/status-labels";
-import { useEduTrackDatabase, useEduTrackService, useTuition360Permission } from "../hooks/edu-track";
+import { useEduTrackDatabase, useEduTrackService, useTuition360Mode, useTuition360Permission } from "../hooks/edu-track";
 import { usePagination } from "../hooks/use-pagination";
 import { ContextualNavigation, PageHeader } from "./AppShell";
 import { NotFoundView } from "./not-found-view";
@@ -20,37 +21,41 @@ const REVIEW_KIND_LABELS = {
   final_review: "Final Review",
 } as const;
 
+const PAGE_SIZE = 25;
+
+type ReviewsIndexProps = {
+  query: string;
+  setQuery: (value: string) => void;
+  filter: string;
+  setFilter: (value: string) => void;
+};
+
+function reviewKindParam(filter: string): "mid_review" | "final_review" | undefined {
+  return filter === "Mid Review" ? "mid_review" : filter === "Final Review" ? "final_review" : undefined;
+}
+
 export function ReviewsIndexView() {
-  const db = useEduTrackDatabase();
-  const router = useRouter();
+  const mode = useTuition360Mode();
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("All review types");
-  const normalized = query.trim().toLowerCase();
 
-  const rows = useMemo(
-    () =>
-      db.reviews.map((review) => {
-        const student = db.students.find((item) => item.id === review.studentId);
-        const session = review.sessionId
-          ? db.assessmentSessions.find((item) => item.id === review.sessionId)
-          : null;
-        return {
-          review,
-          studentInitial: student?.initial ?? "—",
-          programme: curriculumLabelFor(db, review.enrolmentId),
-          score: session?.overallScore ?? null,
-          report: db.reportVersions.find((item) => item.reviewId === review.id && item.status === "current") ?? null,
-          ready: (() => {
-            const enrolment = db.enrolments.find((item) => item.id === review.enrolmentId && item.studentId === review.studentId);
-            if (!enrolment) return false;
-            const progress = getEnrolmentProgress(db, enrolment);
-            return progress.reviewProgress.find((item) => item.review.id === review.id)?.eligible ?? false;
-          })(),
-        };
-      }),
-    [db],
+  return (
+    <div className="page-stack">
+      <PageHeader eyebrow="Workspace / Reviews" title="Reviews" description="Compare measurable progress at the moments that matter in each curriculum." />
+      <div className="filter-bar filter-bar-panel"><label className="search-field"><Icon glyph="⌕" /><span className="sr-only">Search reviews</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search student or review" /></label><label className="select-field"><span className="sr-only">Review type</span><select value={filter} onChange={(event) => setFilter(event.target.value)}><option>All review types</option><option>Mid Review</option><option>Final Review</option></select><Icon glyph="⌄" /></label></div>
+      {mode === "production"
+        ? <ProductionReviewsTable query={query} filter={filter} />
+        : <DemoReviewsTable query={query} filter={filter} />}
+    </div>
   );
+}
 
+/** Demo mode keeps the full-array client-side filter + usePagination slice — see StudentsView's DemoStudentsTable for the same reasoning. */
+function DemoReviewsTable({ query, filter }: Pick<ReviewsIndexProps, "query" | "filter">) {
+  const db = useEduTrackDatabase();
+  const router = useRouter();
+  const normalized = query.trim().toLowerCase();
+  const rows = useMemo(() => buildReviewRows(db), [db]);
   const visibleRows = rows.filter(({ review, studentInitial }) => {
     const matchesQuery =
       !normalized ||
@@ -61,25 +66,105 @@ export function ReviewsIndexView() {
     return matchesQuery && matchesFilter;
   });
   const { page, pageCount, pageRows, goToPage } = usePagination(visibleRows, `${query}|${filter}`);
+  return (
+    <ReviewsTablePanel
+      pageRows={pageRows}
+      isEmpty={visibleRows.length === 0}
+      footer={<div className="table-footer"><span>Showing {pageRows.length} of {visibleRows.length} records</span><Pagination page={page} pageCount={pageCount} onPageChange={goToPage} /></div>}
+      onOpen={(row) => router.push(`/students/${row.review.studentId}/reviews/${row.review.id}`)}
+    />
+  );
+}
+
+/** Production mode: server-searched, server-paginated (GET /api/reviews/list) — see worker/reviews-list-api.ts. */
+function ProductionReviewsTable({ query, filter }: Pick<ReviewsIndexProps, "query" | "filter">) {
+  const router = useRouter();
+  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [page, setPage] = useState(1);
+  const [cursorsByPage, setCursorsByPage] = useState<Record<number, string | null>>({ 1: null });
+  const [items, setItems] = useState<readonly ReviewRowModel[]>([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedQuery(query.trim()), 250);
+    return () => clearTimeout(timer);
+  }, [query]);
+
+  const filterKey = `${debouncedQuery}|${filter}`;
+  const [previousFilterKey, setPreviousFilterKey] = useState(filterKey);
+  if (filterKey !== previousFilterKey) {
+    setPreviousFilterKey(filterKey);
+    setPage(1);
+    setCursorsByPage({ 1: null });
+  }
+
+  const requestKey = `${page}|${filterKey}`;
+  const [pendingKey, setPendingKey] = useState(requestKey);
+  if (pendingKey !== requestKey) {
+    setPendingKey(requestKey);
+    setLoading(true);
+    setLoadError("");
+  }
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchReviewsList({ cursor: cursorsByPage[page] ?? null, limit: PAGE_SIZE, q: debouncedQuery || undefined, kind: reviewKindParam(filter) })
+      .then((response) => {
+        if (cancelled) return;
+        setItems(response.items);
+        setTotal(response.total);
+        setLoading(false);
+        if (response.nextCursor) setCursorsByPage((current) => ({ ...current, [page + 1]: response.nextCursor }));
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        setLoadError(error instanceof Error ? error.message : "Could not load reviews.");
+        setLoading(false);
+      });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [requestKey]);
+
+  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   return (
-    <div className="page-stack">
-      <PageHeader eyebrow="Workspace / Reviews" title="Reviews" description="Compare measurable progress at the moments that matter in each curriculum." />
-      <div className="filter-bar filter-bar-panel"><label className="search-field"><Icon glyph="⌕" /><span className="sr-only">Search reviews</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search student or review" /></label><label className="select-field"><span className="sr-only">Review type</span><select value={filter} onChange={(event) => setFilter(event.target.value)}><option>All review types</option><option>Mid Review</option><option>Final Review</option></select><Icon glyph="⌄" /></label></div>
-      <Panel className="table-panel"><div className="responsive-table-wrap"><table className="data-table reviews-table"><caption className="sr-only">Curriculum reviews and report status</caption><thead><tr><th>Student</th><th>Curriculum</th><th>Review type</th><th>Review point</th><th>Status</th><th>Report</th><th /></tr></thead><tbody>{pageRows.map((row) => (
-        <tr className="clickable-row" key={row.review.id} tabIndex={0} onClick={() => router.push(`/students/${row.review.studentId}/reviews/${row.review.id}`)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); router.push(`/students/${row.review.studentId}/reviews/${row.review.id}`); } }}>
+    <ReviewsTablePanel
+      pageRows={items}
+      isEmpty={!loading && items.length === 0}
+      loading={loading}
+      loadError={loadError}
+      footer={<div className="table-footer"><span>{loading ? "Loading…" : `Showing ${items.length} of ${total} records`}</span><Pagination page={page} pageCount={pageCount} onPageChange={setPage} /></div>}
+      onOpen={(row) => router.push(`/students/${row.review.studentId}/reviews/${row.review.id}`)}
+    />
+  );
+}
+
+function ReviewsTablePanel({ pageRows, isEmpty, footer, onOpen, loading, loadError }: {
+  pageRows: readonly ReviewRowModel[];
+  isEmpty: boolean;
+  footer: ReactNode;
+  onOpen: (row: ReviewRowModel) => void;
+  loading?: boolean;
+  loadError?: string;
+}) {
+  return (
+    <Panel className="table-panel">
+      {loadError ? <div className="form-error" role="alert">{loadError}</div> : null}
+      <div className="responsive-table-wrap"><table className="data-table reviews-table"><caption className="sr-only">Curriculum reviews and report status</caption><thead><tr><th>Student</th><th>Curriculum</th><th>Review type</th><th>Review point</th><th>Status</th><th>Report</th><th /></tr></thead><tbody>{!loading && pageRows.map((row) => (
+        <tr className="clickable-row" key={row.review.id} tabIndex={0} onClick={() => onOpen(row)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onOpen(row); } }}>
           <td data-label="Student"><div className="student-cell"><div className="avatar avatar-tiny">{row.studentInitial}</div><div><strong>Student {row.studentInitial}</strong><span>{row.review.studentId}</span></div></div></td>
           <td data-label="Curriculum">{row.programme}</td>
           <td data-label="Review type">{REVIEW_KIND_LABELS[row.review.kind]}</td>
           <td data-label="Review point">{`Due after lesson ${row.review.dueAfterLessonOrder}${row.score !== null ? ` · scored ${row.score} / 100` : ""}`}</td>
           <td data-label="Status"><StatusPill tone={row.review.status === "completed" ? "teal" : row.review.status === "in_progress" ? "blue" : row.ready ? "amber" : "neutral"}>{row.review.status === "completed" ? "Completed" : row.review.status === "in_progress" ? "In progress" : row.ready ? "Ready" : "Not ready"}</StatusPill></td>
           <td data-label="Report"><StatusPill tone={row.report ? "teal" : "neutral"}>{row.report ? `Available · v${row.report.versionNumber}` : "Not finalized"}</StatusPill></td>
-          <td className="row-action"><Button variant="ghost" size="compact" aria-label={`Open ${REVIEW_KIND_LABELS[row.review.kind]} for Student ${row.studentInitial}`} onClick={(event) => { event.stopPropagation(); router.push(`/students/${row.review.studentId}/reviews/${row.review.id}`); }}><Icon glyph="›" /></Button></td>
+          <td className="row-action"><Button variant="ghost" size="compact" aria-label={`Open ${REVIEW_KIND_LABELS[row.review.kind]} for Student ${row.studentInitial}`} onClick={(event) => { event.stopPropagation(); onOpen(row); }}><Icon glyph="›" /></Button></td>
         </tr>
       ))}</tbody></table></div>
-      {visibleRows.length === 0 ? <p className="table-secondary">No reviews match your filters.</p> : <div className="table-footer"><span>Showing {pageRows.length} of {visibleRows.length} records</span><Pagination page={page} pageCount={pageCount} onPageChange={goToPage} /></div>}
-      </Panel>
-    </div>
+      {isEmpty ? <p className="table-secondary">No reviews match your filters.</p> : footer}
+    </Panel>
   );
 }
 

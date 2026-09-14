@@ -3,6 +3,7 @@ import type {
   AssessmentSession,
   CurriculumDefinition,
   Enrolment,
+  LessonSession,
   ReportVersion,
   Review,
   Guardian,
@@ -196,6 +197,82 @@ export function curriculumLabelFor(db: EduTrackDatabase, enrolmentId: string): s
     ? db.curriculumDefinitions.find((item) => item.id === version.definitionId)
     : undefined;
   return definition?.name ?? "—";
+}
+
+export interface ReviewRowModel {
+  readonly review: Review;
+  readonly studentInitial: string;
+  readonly programme: string;
+  readonly score: number | null;
+  readonly report: ReportVersion | null;
+  readonly ready: boolean;
+}
+
+/**
+ * Row view-model shared by ReviewsIndexView's client-side (demo mode) render
+ * and GET /api/reviews/list's server-side page build — same reuse shape as
+ * buildStudentRows/students-list-api.ts, kept as one function so the two
+ * paths can never quietly diverge in what a review row shows.
+ */
+export function buildReviewRows(db: EduTrackDatabase, reviews: readonly Review[] = db.reviews): readonly ReviewRowModel[] {
+  return reviews.map((review) => {
+    const student = db.students.find((item) => item.id === review.studentId);
+    const session = review.sessionId ? db.assessmentSessions.find((item) => item.id === review.sessionId) : null;
+    return {
+      review,
+      studentInitial: student?.initial ?? "—",
+      programme: curriculumLabelFor(db, review.enrolmentId),
+      score: session?.overallScore ?? null,
+      report: db.reportVersions.find((item) => item.reviewId === review.id && item.status === "current") ?? null,
+      ready: (() => {
+        const enrolment = db.enrolments.find((item) => item.id === review.enrolmentId && item.studentId === review.studentId);
+        if (!enrolment) return false;
+        const progress = getEnrolmentProgress(db, enrolment);
+        return progress.reviewProgress.find((item) => item.review.id === review.id)?.eligible ?? false;
+      })(),
+    };
+  });
+}
+
+export interface ReportRowModel {
+  readonly report: ReportVersion;
+  readonly studentInitial: string;
+  readonly decisionLabel: string;
+}
+
+/** Row view-model shared by ReportsIndexView and GET /api/reports/list. */
+export function buildReportRows(db: EduTrackDatabase, reports: readonly ReportVersion[] = db.reportVersions): readonly ReportRowModel[] {
+  return reports.map((report) => {
+    const student = db.students.find((item) => item.id === report.studentId);
+    const decision = db.parentDecisions.find((item) => item.reportVersionId === report.id);
+    return {
+      report,
+      studentInitial: student?.initial ?? "—",
+      decisionLabel: decision ? (decision.decision === "accepted" ? "Accepted" : "Discussion requested") : "Awaiting response",
+    };
+  });
+}
+
+export interface LessonRowModel {
+  readonly session: LessonSession;
+  readonly studentInitial: string;
+  readonly studentId: string;
+  readonly programme: string;
+  readonly programmeCode: string | null;
+}
+
+/** Row view-model shared by LessonsView and GET /api/lessons/list. */
+export function buildLessonRows(db: EduTrackDatabase, sessions: readonly LessonSession[] = db.lessonSessions): readonly LessonRowModel[] {
+  return sessions.map((session) => {
+    const student = db.students.find((item) => item.id === session.studentId);
+    return {
+      session,
+      studentInitial: student?.initial ?? "—",
+      studentId: session.studentId,
+      programme: curriculumLabelFor(db, session.enrolmentId),
+      programmeCode: null,
+    };
+  });
 }
 
 export interface JourneyEntry {
