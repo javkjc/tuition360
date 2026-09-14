@@ -1,8 +1,17 @@
 # Tuition360
 
-Tuition360 is the canonical product repository for a teacher-facing student
-journey workspace. It preserves the existing screening, curriculum, lesson,
-review, report, and parent-report workflows while providing two runtime modes.
+Tuition360 is a tuition / special-education centre operations system. It
+covers one student's journey end to end — screening, curriculum
+recommendation, a parent's decision, enrolment against a specific
+curriculum version, lesson-by-lesson delivery, review, an immutable
+report, and a shareable link to it — for three actors: a centre
+administrator, teaching staff, and a parent/guardian through a read-only
+report link. It is teacher-facing operational software, not a CRM,
+billing, or scheduling tool — see `docs/product/DECISIONS.md` for the exact
+scope boundary.
+
+It preserves the existing screening, curriculum, lesson, review, report,
+and parent-report workflows while providing two runtime modes.
 
 Production mode is a Cloudflare Worker application with a D1 persistence seam,
 safe deployment templates, and an explicit integration boundary for the
@@ -140,12 +149,20 @@ SUPER_ADMIN semantics.
 
 ## Documentation
 
-- docs/ARCHITECTURE.md
-- docs/DOMAIN_INVARIANTS.md
-- docs/AUTH_INTEGRATION.md
-- docs/API_PERMISSIONS.md
-- docs/PORTFOLIO_MODE.md
-- docs/DEPLOYMENT.md
+Start at `docs/README.md` for the full index. Most useful entry points:
+
+- **What it is / why it works this way**: `docs/product/PRODUCT.md`,
+  `docs/product/DECISIONS.md`
+- **Is this a real product I can trust?**: `docs/CASE_STUDY.md`,
+  `docs/QUALITY_EVIDENCE.md`
+- **Onboarding a new centre**: `docs/implementation/
+  VARIABILITY_AND_CONFIGURATION.md`, `docs/implementation/
+  ONBOARDING_PLAYBOOK.md`
+- **Architecture and integration**: `docs/ARCHITECTURE.md`,
+  `docs/DOMAIN_INVARIANTS.md`, `docs/AUTH_INTEGRATION.md`,
+  `docs/API_PERMISSIONS.md`, `docs/PORTFOLIO_MODE.md`, `docs/DEPLOYMENT.md`
+- **Current release status** (read before assuming production-readiness):
+  `docs/product/RISKS.md`
 
 No deployment, database, Access application, or other Cloudflare resource was
 created by this retrofit.
