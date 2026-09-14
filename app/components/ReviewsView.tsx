@@ -153,7 +153,7 @@ function ReviewsTablePanel({ pageRows, isEmpty, footer, onOpen, loading, loadErr
     <Panel className="table-panel">
       {loadError ? <div className="form-error" role="alert">{loadError}</div> : null}
       <div className="responsive-table-wrap"><table className="data-table reviews-table"><caption className="sr-only">Curriculum reviews and report status</caption><thead><tr><th>Student</th><th>Curriculum</th><th>Review type</th><th>Review point</th><th>Status</th><th>Report</th><th /></tr></thead><tbody>{!loading && pageRows.map((row) => (
-        <tr className="clickable-row" key={row.review.id} tabIndex={0} onClick={() => onOpen(row)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onOpen(row); } }}>
+        <tr className="clickable-row" key={row.review.id} tabIndex={0} role="button" aria-label={`Open ${REVIEW_KIND_LABELS[row.review.kind]} for Student ${row.studentInitial}`} onClick={() => onOpen(row)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onOpen(row); } }}>
           <td data-label="Student"><div className="student-cell"><div className="avatar avatar-tiny">{row.studentInitial}</div><div><strong>Student {row.studentInitial}</strong><span>{row.review.studentId}</span></div></div></td>
           <td data-label="Curriculum">{row.programme}</td>
           <td data-label="Review type">{REVIEW_KIND_LABELS[row.review.kind]}</td>

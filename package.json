@@ -26,7 +26,6 @@
   "dependencies": {
     "@zeren/reusable-auth": "file:packages/zeren-reusable-auth.tgz",
     "drizzle-orm": "0.45.2",
-    "jose": "^6.2.10",
     "ky": "^1.7.5",
     "react": "19.2.8",
     "react-dom": "19.2.8"
@@ -47,6 +46,7 @@
     "eslint-plugin-react": "7.37.5",
     "eslint-plugin-react-hooks": "7.1.1",
     "globals": "16.4.0",
+    "jose": "^6.2.10",
     "react-server-dom-webpack": "^19.2.8",
     "tailwindcss": "4.2.1",
     "typescript": "5.9.3",

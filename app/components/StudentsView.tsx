@@ -183,7 +183,7 @@ function ProductionStudentsTable({ query, setQuery, filter, setFilter, onOpen }:
 }
 
 function StudentRow({ row, onOpen }: { row: StudentListRow; onOpen: () => void }) {
-  return <tr className="clickable-row" onClick={onOpen} tabIndex={0} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") onOpen(); }}>
+  return <tr className="clickable-row" onClick={onOpen} tabIndex={0} role="button" aria-label={`Open Student ${row.student.initial}`} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onOpen(); } }}>
     <td data-label="Student"><div className="student-cell"><div className="avatar avatar-small">{row.student.initial}</div><div><strong>{row.student.name}</strong><span>Student {row.student.initial} · {row.student.id}</span></div></div></td>
     <td data-label="Age">{row.ageLabel}</td>
     <td data-label="Programme"><span className="table-primary">{row.programmeLabel}</span>{row.programmeCode ? <span className="table-secondary">{row.programmeCode}</span> : null}</td>
