@@ -138,7 +138,7 @@ function ReportsTablePanel({ pageRows, isEmpty, footer, onOpen, loading, loadErr
     <Panel className="table-panel">
       {loadError ? <div className="form-error" role="alert">{loadError}</div> : null}
       <div className="responsive-table-wrap"><table className="data-table"><caption className="sr-only">Reports and parent decisions</caption><thead><tr><th>Student</th><th>Report type</th><th>Date</th><th>Status</th><th>Parent decision</th><th /></tr></thead><tbody>{!loading && pageRows.map(({ report, studentInitial, decisionLabel }) => (
-        <tr className={`clickable-row`} key={report.id} tabIndex={0} onClick={() => onOpen({ report, studentInitial, decisionLabel })} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onOpen({ report, studentInitial, decisionLabel }); } }}>
+        <tr className={`clickable-row`} key={report.id} tabIndex={0} role="button" aria-label={`Open ${report.displayType} for Student ${studentInitial}`} onClick={() => onOpen({ report, studentInitial, decisionLabel })} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onOpen({ report, studentInitial, decisionLabel }); } }}>
           <td data-label="Student"><div className="student-cell"><div className="avatar avatar-tiny">{studentInitial}</div><div><strong>Student {studentInitial}</strong><span>{`${report.id} · v${report.versionNumber}`}</span></div></div></td>
           <td data-label="Report type">{report.displayType}</td>
           <td data-label="Date">{report.publishedAt.slice(0, 10)}</td>

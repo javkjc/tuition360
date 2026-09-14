@@ -220,7 +220,7 @@ function LessonRow({ row, onOpen }: { row: LessonRowModel; onOpen: () => void })
   const { session } = row;
   const isCompleted = session.status === "completed";
   const actionLabel = isCompleted ? "View lesson" : "Open lesson";
-  return <tr className="clickable-row" onClick={onOpen} tabIndex={0} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") onOpen(); }}>
+  return <tr className="clickable-row" onClick={onOpen} tabIndex={0} role="button" aria-label={`${actionLabel} for Student ${row.studentInitial}, Lesson ${session.lessonOrder}`} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onOpen(); } }}>
     <td data-label="Student"><div className="student-cell"><div className="avatar avatar-small">{row.studentInitial}</div><div><strong>Student {row.studentInitial}</strong><span>{row.studentId}</span></div></div></td>
     <td data-label="Lesson"><span className="table-primary">Lesson {session.lessonOrder}</span><span className="table-secondary">{session.title}</span></td>
     <td data-label="Programme"><span className="table-primary">{row.programme}</span>{row.programmeCode ? <span className="table-secondary">{row.programmeCode}</span> : null}</td>

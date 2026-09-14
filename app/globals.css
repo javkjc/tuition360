@@ -353,6 +353,7 @@ ul, ol { margin: 0; padding: 0; }
 .search-field { flex: 1; padding: 0 var(--control-inline-padding); }
 .search-field .icon { color: var(--text-tertiary); }
 .search-field input { min-width: 0; flex: 1; border: 0; outline: 0; background: transparent; color: var(--text-primary); font-size: 13px; }
+.search-field input:focus-visible, .select-field select:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
 .search-field input::placeholder { color: var(--text-tertiary); }
 .select-field { min-width: var(--select-field-min-width); padding: 0 var(--control-inline-padding); }
 .select-field select { width: 100%; appearance: none; border: 0; outline: 0; background: transparent; color: var(--text-primary); font-size: 13px; }
@@ -561,6 +562,7 @@ ul, ol { margin: 0; padding: 0; }
 .field { display: grid; gap: 6px; color: var(--text-secondary); font-size: 12px; }
 .field input, .field select, .field textarea { width: 100%; border: 1px solid var(--border-default); border-radius: 4px; background: var(--surface-panel); color: var(--text-primary); padding: 9px 10px; outline: 0; font-size: 13px; }
 .field input:focus, .field select:focus, .field textarea:focus { border-color: var(--accent-primary); }
+.field input:focus-visible, .field select:focus-visible, .field textarea:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
 .field textarea { resize: vertical; line-height: 1.5; }
 .t1-form { display: grid; gap: 16px; padding-top: 16px; }
 .t1-form .session-fields { padding: 0 16px; }
