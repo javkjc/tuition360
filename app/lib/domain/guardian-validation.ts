@@ -13,7 +13,12 @@ export type GuardianMutationPayload = Readonly<{
 }>;
 
 const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const PHONE_ALLOWED_CHARACTERS = /^[+0-9()\-\s]+$/;
+// Note: deliberately a literal space (" "), not `\s` — `\s` also matches
+// tabs, newlines and other unicode whitespace, which would let a phone
+// number like "1\t2\n3(4)5-6\t7\n8 9" through as long as its digit count
+// happened to land in range (found by M2 fuzz testing — see
+// tests/m2-fuzz-validators.test.mjs).
+const PHONE_ALLOWED_CHARACTERS = /^[+0-9() -]+$/;
 
 /** Guardians may legitimately have no email on file (phone-only contact), so an
  * empty string is allowed; a non-empty value must at least look like an email. */
