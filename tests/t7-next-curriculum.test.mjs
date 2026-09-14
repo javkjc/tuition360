@@ -154,6 +154,32 @@ test("T7 rejects incomplete, cancelled, cross-student, and wrong-version sources
   assert.throws(() => service.createNextEnrolment("ENR-j-1", "REV-j-e1-final", nextInput()), /completed enrolment/);
 });
 
+// M3 mutation-testing gap fix: a mutant that weakened the report-provenance
+// guard in createNextEnrolment() to a bare `!report` existence check (i.e.
+// dropped every field comparison — type/status/reviewId/sessionId/studentId/
+// enrolmentId/curriculumVersionId — while leaving the earlier review-match
+// checks intact) survived the full T7 suite. review.reportVersionId always
+// resolves to *some* report object, so the bare existence check alone can
+// never distinguish a correctly-linked report from an incorrectly-linked
+// one — only the field comparisons do that. This proves the field
+// comparisons themselves were untested: no existing fixture ever pointed a
+// matched, completed final review at a report whose own fields disagree
+// with it. This test closes that gap directly.
+test("T7 rejects a next-curriculum request whose matched review points at a report with mismatched provenance", () => {
+  const { service, repository } = serviceFixture();
+  // REV-j-e1-final passes every review-side check (enrolment/student/
+  // curriculum-version/kind/status all match ENR-j-1) and its
+  // reportVersionId still resolves to a real, "current" report — but that
+  // report's own studentId no longer agrees with the enrolment it's
+  // supposedly finalizing for. A bare `!report` check would not catch this;
+  // only the field-by-field provenance guard does.
+  repository.mutate((database) => ({
+    ...database,
+    reportVersions: database.reportVersions.map((item) => item.id === "RPV-j-comp-v1" ? { ...item, studentId: "STU-0002" } : item),
+  }));
+  assert.throws(() => service.createNextEnrolment("ENR-j-1", "REV-j-e1-final", nextInput()), /exact finalized curriculum report/);
+});
+
 async function seededRepository(failAfter = null, stats = null, files = migrationFiles) {
   const database = new DatabaseSync(":memory:");
   await applyMigrations(database, files);

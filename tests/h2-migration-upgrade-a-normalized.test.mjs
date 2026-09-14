@@ -17,6 +17,7 @@
 // standalone reproduction.
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFile } from "node:fs/promises";
 import {
   MILESTONES, applyMigrationRange, newDatabase, add, payload,
   rowCount, integrityCheck, foreignKeyCheck,
@@ -142,4 +143,41 @@ test("H2-A: continuing the upgrade into 0011 hits the drop-then-rename FK-rebuil
   }
   assert.deepEqual(integrityCheck(database), ["ok"]);
   assert.deepEqual(foreignKeyCheck(database), []);
+});
+
+test("H2-A: M1 Option A corrected-0011 proposal unblocks this exact richest historical fixture through to HEAD (0015), preserving every row", async () => {
+  const database = newDatabase();
+  await seedMilestoneA(database);
+  await applyMigrationRange(database, MILESTONES.A_early_normalized, 10);
+  const before = new Map(HISTORICAL_TABLES.map((table) => [table, rowCount(database, table)]));
+
+  // Apply the non-authoritative M1 Option A proposal (see
+  // tests/fixtures/0011-corrected-proposal.sql and
+  // tests/h2-migration-upgrade-0011-corrected-proposal.test.mjs) in place of
+  // the authoritative migrations/0011 for this exact fixture, which is the
+  // richest populated pre-0011 database this suite exercises (screening
+  // results, enrolment, report, parent access/decision, activity record —
+  // six different tables all holding live foreign keys into
+  // tuition360_students, plus guardians linked via the junction table).
+  const proposalSql = await readFile(new URL("./fixtures/0011-corrected-proposal.sql", import.meta.url), "utf8");
+  database.exec(proposalSql);
+
+  await applyMigrationRange(database, 11, 15);
+
+  for (const table of HISTORICAL_TABLES) {
+    assert.equal(rowCount(database, table), before.get(table), `${table} row count preserved across corrected-0011 + 0012..0015`);
+  }
+  assert.deepEqual(integrityCheck(database), ["ok"]);
+  assert.deepEqual(foreignKeyCheck(database), []);
+
+  // Spot-check that references survived pointing at the SAME ids, not just
+  // the same counts (rules out an accidental id-remap silently "fixing" the count).
+  const enrolment = database.prepare("SELECT student_id, curriculum_version_id FROM tuition360_enrolments WHERE id = 'ENR-h2a-1'").get();
+  assert.equal(enrolment.student_id, "STU-h2a-1");
+  assert.equal(enrolment.curriculum_version_id, "CV-h2a");
+  const access = database.prepare("SELECT student_id, guardian_id, report_version_id FROM tuition360_parent_report_access WHERE id = 'SHR-h2a-1'").get();
+  assert.equal(access.student_id, "STU-h2a-1");
+  assert.equal(access.guardian_id, "GRD-h2a-1");
+  assert.equal(access.report_version_id, "RPV-h2a-1");
+  assert.equal(database.prepare("SELECT length(json_extract(payload, '$.name')) AS n FROM tuition360_students WHERE id = 'STU-h2a-1'").get().n <= 160, true);
 });

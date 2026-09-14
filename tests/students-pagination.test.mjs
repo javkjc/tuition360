@@ -287,6 +287,55 @@ test("students list: stable ordering is name-then-id, deterministic across repea
   assert.deepEqual(names, sorted, "rows must be ordered by name ascending");
 });
 
+// M3 mutation-testing gap fix: a mutant that dropped the `, id ASC`
+// tiebreak from listStudentsPage's real SQL ORDER BY clause
+// (worker/repositories/d1-edutrack-repository.ts) survived every existing
+// pagination test, including "first page, next page, last page..." above
+// and "stable ordering is name-then-id" — because every fixture in this
+// file gives bulk-inserted students distinct names, so SQLite's own
+// (unspecified, but in practice often insertion-order-ish) tiebreaking
+// happened to still look stable. Only a dataset with a genuine duplicate
+// sort key (identical student names), split across a page boundary,
+// actually exercises the tiebreak. This closes that gap directly against
+// the real HTTP + real D1EduTrackRepository + real migrated SQLite path.
+test("students list: identical student names (duplicate sort key) traverse deterministically, broken by id, across a page boundary", async () => {
+  const application = await applicationDatabase();
+  const { privateKey, publicKey } = await generateKeyPair("RS256");
+  const options = { keySet: async () => publicKey };
+  const environment = { ...baseEnvironment, DB: compositeDatabase(application, readPermissions) };
+
+  const repository = new D1EduTrackRepository(application.applicationD1, FULL_ACCESS_SCOPE);
+  const current = await repository.readResource("students");
+  const template = current.payload.students[0];
+  // 6 students sharing the exact same name, ids NOT inserted in sorted
+  // order, so only an explicit id tiebreak in the SQL can make traversal
+  // order deterministic and page-boundary-safe.
+  const duplicateIds = ["STU-dup-c", "STU-dup-a", "STU-dup-f", "STU-dup-b", "STU-dup-e", "STU-dup-d"];
+  const duplicates = duplicateIds.map((id) => ({
+    id, schoolId: template.schoolId, initial: "D", name: "Exact Same Name", dateOfBirth: "2016-01-01",
+    schoolLevel: "Primary 2", assignedTeacherId: template.assignedTeacherId, status: "active", notes: "",
+    createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z",
+  }));
+  await repository.replaceResource({ resource: "students", payload: { ...current.payload, students: [...current.payload.students, ...duplicates] } }, current.revision);
+
+  // limit=2 forces the 6 tied rows across at least 3 page boundaries.
+  const seen = [];
+  let cursor = null;
+  let guard = 0;
+  for (;;) {
+    guard += 1;
+    assert.ok(guard < 20, "traversal did not terminate");
+    const query = `?limit=2${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
+    const response = await handleStudentsList(await listRequest(privateKey, query), environment, options);
+    const body = await response.json();
+    for (const row of body.items) if (row.student.name === "Exact Same Name") seen.push(row.student.id);
+    if (!body.nextCursor) break;
+    cursor = body.nextCursor;
+  }
+
+  assert.deepEqual(seen, [...duplicateIds].sort(), "identically-named rows must be visited exactly once each, in id order, with no duplicates or omissions across page boundaries");
+});
+
 test("students list: a concurrent insert between page requests does not corrupt already-visited pages", async () => {
   const application = await applicationDatabase({ extraStudents: 20 });
   const { privateKey, publicKey } = await generateKeyPair("RS256");
