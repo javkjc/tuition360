@@ -2,7 +2,7 @@ import { buildReviewRows } from "../app/data/selectors";
 import { authorizeTuition360Request, type Tuition360AuthEnvironment } from "./integration/access-control/route-guard";
 import { D1EduTrackRepository, payloadIntegrityLogFields } from "./repositories/d1-edutrack-repository";
 import { createApplicationRuntimeLogger } from "@zeren/reusable-auth/integration";
-import { encodeCursor, InvalidCursorError, parsePagination } from "./pagination";
+import { encodeCursor, InvalidCursorError, parsePagination, projectPage } from "./pagination";
 import type { AccessIdentityConfiguration } from "@zeren/reusable-auth/auth";
 
 type ReviewsListAuthorizationOptions = Readonly<Pick<AccessIdentityConfiguration, "keySet" | "now">>;
@@ -35,11 +35,7 @@ export async function handleReviewsList(request: Request, environment: Tuition36
   try {
     const repository = new D1EduTrackRepository(environment.DB, authorization.scope);
     const page = await repository.listReviewsPage({ cursor: pagination.cursor, limit: pagination.limit, q: pagination.q, kind });
-    const rowsById = new Map(buildReviewRows(page.database).map((row) => [row.review.id, row]));
-    const items = page.reviewIds.flatMap((id) => {
-      const row = rowsById.get(id);
-      return row ? [row] : [];
-    });
+    const items = projectPage(page.reviewIds, buildReviewRows(page.database), (row) => row.review.id);
     return Response.json({
       items,
       nextCursor: page.nextCursor ? encodeCursor(page.nextCursor) : null,

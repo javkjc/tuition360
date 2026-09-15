@@ -100,3 +100,24 @@ export function parsePagination(url: URL): ParsedPagination {
   const q = qParam && qParam.trim() ? qParam.trim() : null;
   return { cursor, limit, q };
 }
+
+/**
+ * Projects a page of ids (in cursor order, from a repository's `list*Page`
+ * result) onto the richer row objects a selector built for the current
+ * in-memory database snapshot. An id absent from `rows` (a row that fell
+ * out of scope between the id lookup and the selector build) is dropped
+ * rather than throwing — the same silent-skip behavior every list endpoint
+ * already relied on before this was extracted, so page rendering never
+ * breaks over a single stale id. Order always follows `ids`, not `rows`.
+ */
+export function projectPage<TId, TRow>(
+  ids: readonly TId[],
+  rows: readonly TRow[],
+  keyOf: (row: TRow) => TId,
+): TRow[] {
+  const rowsById = new Map(rows.map((row) => [keyOf(row), row] as const));
+  return ids.flatMap((id) => {
+    const row = rowsById.get(id);
+    return row ? [row] : [];
+  });
+}

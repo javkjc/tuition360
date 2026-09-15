@@ -2,7 +2,7 @@ import { buildStudentRows } from "../app/data/selectors";
 import { authorizeTuition360Request, type Tuition360AuthEnvironment } from "./integration/access-control/route-guard";
 import { D1EduTrackRepository, payloadIntegrityLogFields } from "./repositories/d1-edutrack-repository";
 import { createApplicationRuntimeLogger } from "@zeren/reusable-auth/integration";
-import { encodeCursor, InvalidCursorError, parsePagination } from "./pagination";
+import { encodeCursor, InvalidCursorError, parsePagination, projectPage } from "./pagination";
 import type { AccessIdentityConfiguration } from "@zeren/reusable-auth/auth";
 
 type StudentsListAuthorizationOptions = Readonly<Pick<AccessIdentityConfiguration, "keySet" | "now">>;
@@ -49,11 +49,7 @@ export async function handleStudentsList(request: Request, environment: Tuition3
   try {
     const repository = new D1EduTrackRepository(environment.DB, authorization.scope);
     const page = await repository.listStudentsPage({ cursor: pagination.cursor, limit: pagination.limit, q: pagination.q, status });
-    const rowsById = new Map(buildStudentRows(page.database).map((row) => [row.student.id, row]));
-    const items = page.studentIds.flatMap((id) => {
-      const row = rowsById.get(id);
-      return row ? [row] : [];
-    });
+    const items = projectPage(page.studentIds, buildStudentRows(page.database), (row) => row.student.id);
     return Response.json({
       items,
       nextCursor: page.nextCursor ? encodeCursor(page.nextCursor) : null,
