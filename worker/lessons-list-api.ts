@@ -2,7 +2,7 @@ import { buildLessonRows } from "../app/data/selectors";
 import { authorizeTuition360Request, type Tuition360AuthEnvironment } from "./integration/access-control/route-guard";
 import { D1EduTrackRepository, payloadIntegrityLogFields } from "./repositories/d1-edutrack-repository";
 import { createApplicationRuntimeLogger } from "@zeren/reusable-auth/integration";
-import { encodeCursor, InvalidCursorError, parsePagination } from "./pagination";
+import { encodeCursor, InvalidCursorError, parsePagination, projectPage } from "./pagination";
 import type { AccessIdentityConfiguration } from "@zeren/reusable-auth/auth";
 
 type LessonsListAuthorizationOptions = Readonly<Pick<AccessIdentityConfiguration, "keySet" | "now">>;
@@ -37,11 +37,7 @@ export async function handleLessonsList(request: Request, environment: Tuition36
   try {
     const repository = new D1EduTrackRepository(environment.DB, authorization.scope);
     const page = await repository.listLessonsPage({ cursor: pagination.cursor, limit: pagination.limit, q: pagination.q, status });
-    const rowsById = new Map(buildLessonRows(page.database).map((row) => [row.session.id, row]));
-    const items = page.lessonIds.flatMap((id) => {
-      const row = rowsById.get(id);
-      return row ? [row] : [];
-    });
+    const items = projectPage(page.lessonIds, buildLessonRows(page.database), (row) => row.session.id);
     return Response.json({
       items,
       nextCursor: page.nextCursor ? encodeCursor(page.nextCursor) : null,

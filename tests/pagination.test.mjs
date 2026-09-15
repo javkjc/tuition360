@@ -10,7 +10,7 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { decodeCursor, DEFAULT_PAGE_SIZE, encodeCursor, InvalidCursorError, MAX_PAGE_SIZE, parsePagination } from "../worker/pagination.ts";
+import { decodeCursor, DEFAULT_PAGE_SIZE, encodeCursor, InvalidCursorError, MAX_PAGE_SIZE, parsePagination, projectPage } from "../worker/pagination.ts";
 
 test("parsePagination clamps an oversized limit to MAX_PAGE_SIZE, never honouring it as-is", () => {
   const url = new URL("https://tuition.example.invalid/api/students/list?limit=999999999");
@@ -38,4 +38,26 @@ test("encodeCursor/decodeCursor round-trip, including sort keys containing space
   const cursor = { sortKey: "Ari Rowan", id: "STU-0003" };
   const decoded = decodeCursor(encodeCursor(cursor));
   assert.deepEqual(decoded, cursor);
+});
+
+// projectPage extracted from reports-list-api.ts/reviews-list-api.ts/
+// lessons-list-api.ts/students-list-api.ts, which each hand-rolled an
+// identical rowsById-Map-plus-flatMap projection before this was factored
+// out (V2 modularity review). These tests lock the exact behavior every
+// one of those call sites already depended on.
+test("projectPage preserves the order of ids, not the order of rows", () => {
+  const rows = [{ id: "b", v: 2 }, { id: "a", v: 1 }, { id: "c", v: 3 }];
+  const result = projectPage(["c", "a", "b"], rows, (row) => row.id);
+  assert.deepEqual(result.map((row) => row.id), ["c", "a", "b"]);
+});
+
+test("projectPage silently drops an id with no matching row instead of throwing", () => {
+  const rows = [{ id: "a", v: 1 }];
+  const result = projectPage(["a", "missing", "a-again-but-different-object"], rows, (row) => row.id);
+  assert.deepEqual(result.map((row) => row.id), ["a"]);
+});
+
+test("projectPage returns an empty array for an empty id list, even with rows present", () => {
+  const rows = [{ id: "a", v: 1 }];
+  assert.deepEqual(projectPage([], rows, (row) => row.id), []);
 });
