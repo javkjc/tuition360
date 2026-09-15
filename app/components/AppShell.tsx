@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useEduTrackDatabase, useResetDemoData, useTuition360Mode } from "../hooks/edu-track";
+import { getCentreDisplayName } from "../lib/config/centre";
 import { Icon } from "./ui";
 
 export interface NavLinkItem {
@@ -172,7 +173,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div className="drawer-header">
           <div className="brand-lockup">
             <div className="brand-mark">T3</div>
-            <div><strong>Tuition360</strong><span>Teacher workspace</span></div>
+            <div><strong>{getCentreDisplayName()}</strong><span>Teacher workspace</span></div>
           </div>
           <button type="button" className="drawer-close icon-button" onClick={closeNavigation} aria-label="Close navigation" tabIndex={navigationTabIndex}>
             <Icon glyph="×" />
@@ -229,7 +230,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             >
               <Icon glyph="☰" />
             </button>
-            <div className="mobile-brand"><div className="brand-mark">T3</div><strong>Tuition360</strong></div>
+            <div className="mobile-brand"><div className="brand-mark">T3</div><strong>{getCentreDisplayName()}</strong></div>
             <nav ref={breadcrumbRef} className="breadcrumb" aria-label="Breadcrumb">
               <ol>
                 {globalBreadcrumbs.map((item, index) => {
