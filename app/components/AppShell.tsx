@@ -18,6 +18,7 @@ export interface NavLinkItem {
 /** Workspace navigation — real routes, aria-current driven by usePathname. */
 export const WORKSPACE_NAV: Array<NavLinkItem> = [
   { href: "/dashboard", matchPrefix: "/dashboard", label: "Dashboard", glyph: "⌂" },
+  { href: "/work", matchPrefix: "/work", label: "Work queue", glyph: "☑" },
   { href: "/students", matchPrefix: "/students", label: "Students", glyph: "♙" },
   { href: "/screenings", matchPrefix: "/screenings", label: "Screening", glyph: "◌" },
   { href: "/curriculum", matchPrefix: "/curriculum", label: "Curriculum", glyph: "▦" },
@@ -30,6 +31,7 @@ export const WORKSPACE_NAV: Array<NavLinkItem> = [
 
 const SEGMENT_LABELS: Record<string, string> = {
   dashboard: "Dashboard",
+  work: "Work queue",
   students: "Students",
   screenings: "Screening",
   curriculum: "Curriculum",

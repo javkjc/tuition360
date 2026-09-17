@@ -37,6 +37,7 @@ import { handleStudentExists, handleStudentsList } from "./students-list-api";
 import { handleReviewsList } from "./reviews-list-api";
 import { handleReportsList } from "./reports-list-api";
 import { handleLessonsList } from "./lessons-list-api";
+import { handleWorkQueue } from "./work-queue-api";
 import { logApiRequest } from "./request-observability";
 import { TUITION360_RESOURCES, type Tuition360Resource } from "../app/data/api-contract";
 import { TUITION360_ACCESS_CONTROL } from "./integration/access-control/application-manifest";
@@ -124,6 +125,7 @@ async function handleApi(request: Request, env: Env): Promise<Response | null> {
   if (url.pathname === "/api/lessons/list") return handleLessonsList(request, env);
   if (url.pathname === "/api/reviews/list") return handleReviewsList(request, env);
   if (url.pathname === "/api/reports/list") return handleReportsList(request, env);
+  if (url.pathname === "/api/work-queue") return handleWorkQueue(request, env);
   if (url.pathname.startsWith("/api/parent/report/")) return handleParentReport(request, env.DB);
   if (url.pathname === "/api/lessons" || url.pathname.startsWith("/api/lessons/")) {
     const suffix = url.pathname.slice("/api/lessons".length).split("/").filter(Boolean);
