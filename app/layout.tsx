@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import Script from "next/script";
 import { EduTrackProvider } from "./hooks/edu-track";
+import { getCentreDisplayName } from "./lib/config/centre";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -15,7 +16,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Tuition360 · Student journey operations",
+  title: `${getCentreDisplayName()} · Student journey operations`,
   description: "A calm professional workspace for screening, curriculum delivery, reviews, and parent reports.",
   icons: {
     icon: "/favicon.svg",

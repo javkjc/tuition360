@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useEduTrackDatabase, useResetDemoData, useTuition360Mode } from "../hooks/edu-track";
+import { getCentreDisplayName } from "../lib/config/centre";
 import { Icon } from "./ui";
 
 export interface NavLinkItem {
@@ -17,6 +18,7 @@ export interface NavLinkItem {
 /** Workspace navigation — real routes, aria-current driven by usePathname. */
 export const WORKSPACE_NAV: Array<NavLinkItem> = [
   { href: "/dashboard", matchPrefix: "/dashboard", label: "Dashboard", glyph: "⌂" },
+  { href: "/work", matchPrefix: "/work", label: "Work queue", glyph: "☑" },
   { href: "/students", matchPrefix: "/students", label: "Students", glyph: "♙" },
   { href: "/screenings", matchPrefix: "/screenings", label: "Screening", glyph: "◌" },
   { href: "/curriculum", matchPrefix: "/curriculum", label: "Curriculum", glyph: "▦" },
@@ -29,6 +31,7 @@ export const WORKSPACE_NAV: Array<NavLinkItem> = [
 
 const SEGMENT_LABELS: Record<string, string> = {
   dashboard: "Dashboard",
+  work: "Work queue",
   students: "Students",
   screenings: "Screening",
   curriculum: "Curriculum",
@@ -172,7 +175,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div className="drawer-header">
           <div className="brand-lockup">
             <div className="brand-mark">T3</div>
-            <div><strong>Tuition360</strong><span>Teacher workspace</span></div>
+            <div><strong>{getCentreDisplayName()}</strong><span>Teacher workspace</span></div>
           </div>
           <button type="button" className="drawer-close icon-button" onClick={closeNavigation} aria-label="Close navigation" tabIndex={navigationTabIndex}>
             <Icon glyph="×" />
@@ -229,7 +232,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             >
               <Icon glyph="☰" />
             </button>
-            <div className="mobile-brand"><div className="brand-mark">T3</div><strong>Tuition360</strong></div>
+            <div className="mobile-brand"><div className="brand-mark">T3</div><strong>{getCentreDisplayName()}</strong></div>
             <nav ref={breadcrumbRef} className="breadcrumb" aria-label="Breadcrumb">
               <ol>
                 {globalBreadcrumbs.map((item, index) => {

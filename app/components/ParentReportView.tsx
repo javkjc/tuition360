@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { parseParentDecisionResponse, parseParentReportResponse, type ParentReportResponse } from "../data/parent-report-api";
 import { useEduTrackDatabase, useEduTrackService, useTuition360Mode } from "../hooks/edu-track";
+import { getCentreDisplayName } from "../lib/config/centre";
 import { isActiveParentShare } from "../lib/domain/parent-share";
 import { reviewOutcomeLabel } from "../lib/domain/status-labels";
 import { Button, Icon, Panel, ScoreBar, StatusPill } from "./ui";
@@ -76,7 +77,7 @@ export function ParentReportView({ token }: { token: string }) {
   if (mode === "production" && parentReportLoading) {
     return (
       <div className="parent-shell">
-        <header className="parent-header"><div className="parent-brand"><div className="brand-mark">T3</div><div><strong>Tuition360</strong><span>Portfolio Learning Studio</span></div></div></header>
+        <header className="parent-header"><div className="parent-brand"><div className="brand-mark">T3</div><div><strong>{getCentreDisplayName()}</strong><span>Portfolio Learning Studio</span></div></div></header>
         <main className="parent-report"><div className="empty-state" role="status"><div className="empty-mark">—</div><h1>Loading report</h1><p>Checking this secure report link.</p></div></main>
       </div>
     );
@@ -85,7 +86,7 @@ export function ParentReportView({ token }: { token: string }) {
   if (!report || !student || (mode === "demo" && !share)) {
     return (
       <div className="parent-shell">
-        <header className="parent-header"><div className="parent-brand"><div className="brand-mark">T3</div><div><strong>Tuition360</strong><span>Portfolio Learning Studio</span></div></div>{mode === "demo" ? <span className="portfolio-demo-label">Portfolio Demo — synthetic data</span> : null}</header>
+        <header className="parent-header"><div className="parent-brand"><div className="brand-mark">T3</div><div><strong>{getCentreDisplayName()}</strong><span>Portfolio Learning Studio</span></div></div>{mode === "demo" ? <span className="portfolio-demo-label">Portfolio Demo — synthetic data</span> : null}</header>
         <main className="parent-report">
           <div className="empty-state" role="status">
             <div className="empty-mark">—</div>
@@ -136,7 +137,7 @@ export function ParentReportView({ token }: { token: string }) {
 
   return (
     <div className="parent-shell">
-      <header className="parent-header"><div className="parent-brand"><div className="brand-mark">T3</div><div><strong>Tuition360</strong><span>Portfolio Learning Studio</span></div></div><div className="parent-header-meta">{mode === "demo" ? <span className="portfolio-demo-label">Portfolio Demo — synthetic data</span> : null}<span>Secure report preview</span>{viewedAt ? <StatusPill tone="teal">Opened</StatusPill> : null}</div></header>
+      <header className="parent-header"><div className="parent-brand"><div className="brand-mark">T3</div><div><strong>{getCentreDisplayName()}</strong><span>Portfolio Learning Studio</span></div></div><div className="parent-header-meta">{mode === "demo" ? <span className="portfolio-demo-label">Portfolio Demo — synthetic data</span> : null}<span>Secure report preview</span>{viewedAt ? <StatusPill tone="teal">Opened</StatusPill> : null}</div></header>
       <main className="parent-report">
         <div className="parent-report-intro"><span className="overline">{`${report.displayType} · ${report.publishedAt.slice(0, 10)}`}</span><h1>Student {student.initial}</h1><p>A clear view of the recorded results and the recommended next step for your child.</p></div>
         <div className="parent-report-grid">

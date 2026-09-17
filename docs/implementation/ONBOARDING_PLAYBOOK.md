@@ -139,22 +139,21 @@ step.
   `docs/ARCHITECTURE.md`), `email`, `phone`.
 - `StudentGuardian` mandatory: `studentId`, `guardianId`, `isPrimary`.
 
-### Lightweight CSV shape (illustrative, not a shipped import tool)
+### Students/guardians CSV import (shipped this session)
+
+The illustrative shape below is now a real, scoped importer — not a general
+import engine. See `docs/implementation/DATA_PORTABILITY.md` for the full
+column reference, validation rules, and duplicate/failure semantics.
+`GET /api/import/students/template` serves the exact CSV template; the
+Students page's "Import CSV" action drives preview → confirm → result.
 
 ```csv
-# students.csv
-id,schoolLevel,name,dateOfBirth,assignedTeacherId,status
-STU-1001,Primary 1,Example Student,2019-03-01,STF-001,active
-
-# guardians.csv
-id,name,relationship,email,phone,status
-GRD-1001,Example Guardian,Mother,guardian@example.invalid,+00 0000 0000,active
-
-# student_guardians.csv
-studentId,guardianId,isPrimary
-STU-1001,GRD-1001,true
+student_name,student_date_of_birth,student_school_level,assigned_teacher_id,student_notes,guardian_name,guardian_relationship,guardian_email,guardian_phone
+Example Student,2019-03-01,Primary 1,STF-001,,Example Guardian,Mother,guardian@example.invalid,+00 0000 0000
 ```
 
-Treat these as illustrative shapes matching the actual entity fields above,
-not as a committed schema or tool — no general-purpose import engine exists
-in this codebase today, and building one is out of scope for this session.
+Every row is written through the same route manual "Add student" creation
+uses, one guardian (the primary) per student per row. Everything else in
+this section — curriculum/assessment/rubric content, staff, historical
+journey data — remains a guided/manual onboarding step, not a bulk import,
+for the reasons given above.

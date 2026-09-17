@@ -9,6 +9,7 @@ import { usePagination } from "../hooks/use-pagination";
 import { PageHeader } from "./AppShell";
 import { Button, Icon, Pagination, Panel, ProgressBar, StatusPill } from "./ui";
 import { StudentProfileForm } from "./T1Management";
+import { ImportStudentsPanel } from "./ImportStudentsPanel";
 
 const PAGE_SIZE = 25;
 
@@ -30,11 +31,29 @@ export function StudentsView() {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<StatusFilter>("All students");
   const [showCreate, setShowCreate] = useState(false);
+  const [showImport, setShowImport] = useState(false);
   const openStudent = (studentId: string) => router.push(`/students/${studentId}`);
 
   return (
     <div className="page-stack">
-      <PageHeader eyebrow="Workspace / Students" title="Students" description="Find a profile, review the journey, and take the next appropriate action." action={canManage ? <Button variant="primary" onClick={() => setShowCreate((current) => !current)}>{showCreate ? "Close" : "Add student"} <Icon glyph={showCreate ? "×" : "+"} /></Button> : undefined} />
+      <PageHeader
+        eyebrow="Workspace / Students"
+        title="Students"
+        description="Find a profile, review the journey, and take the next appropriate action."
+        action={canManage ? (
+          <div className="header-action-group">
+            {mode === "production" ? (
+              <Button variant="secondary" onClick={() => { setShowImport((current) => !current); setShowCreate(false); }}>
+                {showImport ? "Close" : "Import CSV"} <Icon glyph={showImport ? "×" : "↑"} />
+              </Button>
+            ) : null}
+            <Button variant="primary" onClick={() => { setShowCreate((current) => !current); setShowImport(false); }}>
+              {showCreate ? "Close" : "Add student"} <Icon glyph={showCreate ? "×" : "+"} />
+            </Button>
+          </div>
+        ) : undefined}
+      />
+      {showImport && canManage && mode === "production" ? <ImportStudentsPanel onClose={() => setShowImport(false)} /> : null}
       {showCreate && canManage ? <Panel title="Add student" eyebrow="New profile"><StudentProfileForm onComplete={() => setShowCreate(false)} onCancel={() => setShowCreate(false)} /></Panel> : null}
       {mode === "production"
         ? <ProductionStudentsTable query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} onOpen={openStudent} />

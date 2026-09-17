@@ -1,3 +1,20 @@
+> **N1 update (new-product-development-phase session)**: the UI-wiring gap
+> this document flagged in §2/§3 — `APPLICATION_DISPLAY_NAME` existing as a
+> `wrangler.jsonc` var but not being read anywhere in `app/**` — has been
+> closed. `app/lib/config/centre.ts` is now the single source of truth for
+> centre display/short name in the UI (`getCentreDisplayName()` /
+> `getCentreShortName()`), read via the same build-time `process.env`
+> pattern as `app/lib/runtime/mode.ts` (wired in `vite.config.ts`). The
+> hard-coded `"Tuition360"` brand strings in `AppShell.tsx`,
+> `ParentReportView.tsx`, `access-denied/page.tsx`, and `layout.tsx` now call
+> this module instead. No `wrangler*.jsonc` file, binding, or default value
+> was changed — this closes the code-reading gap only. The Administration
+> page (`AdminView.tsx`) gained a read-only "Centre" panel (display name,
+> short name, mode) and a "Setup readiness" panel derived from live domain
+> state (published curriculum, staff, students, published assessment
+> content) — no new persisted state. See `tests/centre-config.test.mjs` for
+> regression coverage.
+
 # Tuition360 — variability audit, hard-coded assumption audit, and configuration boundary
 
 This document answers three related questions for anyone evaluating

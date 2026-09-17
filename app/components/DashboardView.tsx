@@ -13,18 +13,22 @@ import {
 } from "../data/selectors";
 import { buildStudentProgressIndex } from "../data/progress";
 import { reviewStatusLabel, reviewStatusTone } from "../lib/domain/status-labels";
-import { useEduTrackDatabase } from "../hooks/edu-track";
+import { useEduTrackDatabase, useTuition360Mode, useTuition360Permissions } from "../hooks/edu-track";
+import { buildWorkQueue, visibleWorkQueueForClient, type WorkItem } from "../data/work-queue";
 import { PageHeader } from "./AppShell";
 import { Icon, Panel, StatusPill } from "./ui";
 
 /** Dashboard — every figure derives from domain records; no demo constants. */
 export function DashboardView({ staffName }: { staffName: string }) {
   const db = useEduTrackDatabase();
+  const mode = useTuition360Mode();
+  const permissions = useTuition360Permissions();
   const progressByStudent = buildStudentProgressIndex(db);
   const stats = getDashboardStats(db, progressByStudent);
   const activities = latestActivities(db, 5);
   const rows = buildStudentRows(db, progressByStudent);
   const inProgressLessons = db.lessonSessions.filter((session) => session.status === "current");
+  const workItems = visibleWorkQueueForClient(buildWorkQueue(db), mode, permissions);
 
   return (
     <div className="page-stack">
@@ -68,11 +72,10 @@ export function DashboardView({ staffName }: { staffName: string }) {
             {stats.dueReviews.length === 0 ? <p className="table-secondary">No reviews are due.</p> : null}
           </div>
         </Panel>
-        <Panel title="Attention" action={<Link href="/screenings" className="button button-ghost button-compact">Open screenings <Icon glyph="→" /></Link>}>
+        <Panel title="Needs attention" action={<Link href="/work" className="button button-ghost button-compact">All work <Icon glyph="→" /></Link>}>
           <div className="attention-list">
-            <AttentionRow label="Awaiting screening" count={stats.awaitingScreeningCount} href="/screenings" />
-            <AttentionRow label="Awaiting parent decision" count={stats.awaitingParentDecisionCount} tone="teal" href="/reports" />
-            <AttentionRow label="Ready for curriculum review" count={stats.readyForReviewCount} tone="teal" href="/reviews" />
+            {workItems.slice(0, 5).map((item) => <WorkItemRow key={item.id} item={item} />)}
+            {workItems.length === 0 ? <p className="table-secondary">No items currently need attention.</p> : null}
           </div>
         </Panel>
       </div>
@@ -98,8 +101,8 @@ export function DashboardView({ staffName }: { staffName: string }) {
         </Panel>
       </div>
       <Panel className="dashboard-callout">
-        <div className="callout-copy"><div className="overline">Attention queue</div><h2>{stats.attentionTotal} records need a next step.</h2><p>Review parent decisions, curriculum readiness, and the next screening.</p></div>
-        <Link href="/students" className="button button-primary">Open attention queue <Icon glyph="→" /></Link>
+        <div className="callout-copy"><div className="overline">Work queue</div><h2>{workItems.length} item{workItems.length === 1 ? "" : "s"} need a next step.</h2><p>Review parent decisions, curriculum readiness, and lesson delivery in one place.</p></div>
+        <Link href="/work" className="button button-primary">Open work queue <Icon glyph="→" /></Link>
       </Panel>
     </div>
   );
@@ -151,10 +154,12 @@ function ReviewRow({ review }: { review: Review & { studentInitial: string } }) 
   );
 }
 
-function AttentionRow({ label, count, tone = "blue", href }: { label: string; count: number; tone?: "blue" | "teal"; href: string }) {
+function WorkItemRow({ item }: { item: WorkItem }) {
   return (
-    <Link href={href} className="attention-row">
-      <span className={`attention-icon icon-${tone}`}>◌</span><span>{label}</span><strong>{count}</strong><Icon glyph="›" />
+    <Link href={item.href} className="attention-row" aria-label={`${item.title}${item.studentInitial ? ` — Student ${item.studentInitial}` : ""}. ${item.reason}`}>
+      <span className="attention-icon icon-blue">◌</span>
+      <div className="row-copy"><strong>{item.title}</strong><span>{item.studentInitial ? `Student ${item.studentInitial} · ` : ""}{item.status}</span></div>
+      <Icon glyph="›" />
     </Link>
   );
 }
