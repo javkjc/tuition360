@@ -10,6 +10,7 @@ import { REPORT_SHARE_TTL_DAYS } from "../lib/domain/parent-share";
 import { PageHeader } from "./AppShell";
 import { isTimezoneId, timezoneOptions, type TimezoneId } from "../lib/timezone";
 import { Button, Icon, Panel, StatusPill } from "./ui";
+import { ExportDataPanel } from "./ExportDataPanel";
 
 export function AdminView({ timezone, onTimezoneChange }: { timezone: TimezoneId; onTimezoneChange: (timezone: TimezoneId) => void }) {
   const db = useEduTrackDatabase();
@@ -110,6 +111,7 @@ export function AdminView({ timezone, onTimezoneChange }: { timezone: TimezoneId
           </div>
         </Panel>
       </div>
+      {mode === "production" ? <ExportDataPanel /> : null}
       <Panel title="Activity history" eyebrow="Administration audit">
         <div className="activity-list">
           {activities.map((activity) => <ActivityRow key={activity.id} record={activity} />)}

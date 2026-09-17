@@ -857,6 +857,14 @@ ul, ol { margin: 0; padding: 0; }
 .admin-user strong, .admin-user span { display: block; }
 .admin-user strong { font-size: 13px; }
 .admin-user > div:nth-child(2) span { color: var(--text-secondary); font-size: 12px; }
+.header-action-group { display: flex; gap: var(--space-2); flex-wrap: wrap; }
+.import-steps { display: grid; gap: var(--space-4); padding: var(--space-4); }
+.import-upload { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
+.import-upload label.button input[type="file"] { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.import-actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
+.export-panel-list { display: grid; gap: var(--space-2); padding: var(--space-2) var(--space-4) var(--space-4); }
+.export-panel-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-2) 0; border-bottom: 1px solid var(--border-subtle); }
+.export-panel-row:last-child { border-bottom: none; }
 .auth-message-shell { min-height: 100vh; display: grid; place-items: center; padding: var(--space-6); background: var(--surface-page); }
 .auth-message-card { width: min(100%, 520px); display: grid; gap: var(--space-4); padding: var(--space-8); background: var(--surface-panel); border: 1px solid var(--border-subtle); box-shadow: var(--shadow-panel); }
 .auth-message-card h1, .auth-message-card p { margin: 0; }

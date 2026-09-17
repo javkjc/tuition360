@@ -1,0 +1,161 @@
+import { stringifyCsv } from "../app/lib/domain/csv";
+import type { EduTrackDatabase } from "../app/data/storage";
+import { authorizeTuition360Request, type Tuition360AuthEnvironment } from "./integration/access-control/route-guard";
+import { D1EduTrackRepository, payloadIntegrityLogFields } from "./repositories/d1-edutrack-repository";
+import { createApplicationRuntimeLogger } from "@zeren/reusable-auth/integration";
+import type { AccessIdentityConfiguration } from "@zeren/reusable-auth/auth";
+
+type ExportAuthorizationOptions = Readonly<Pick<AccessIdentityConfiguration, "keySet" | "now">>;
+
+type CsvRow = Readonly<Record<string, string | number | boolean | null>>;
+
+/**
+ * Every supported export, its required permission, CSV column order, and
+ * how to project the loaded database into rows. Deliberately excludes
+ * `ReportShare.token` (a credential, never exported) and raw
+ * assessment/report score breakdowns (kept behind the in-app views that
+ * already gate them, not bundled into a bulk CSV) — see
+ * docs/implementation/DATA_PORTABILITY.md for the full rationale per field.
+ */
+const EXPORTS: Readonly<Record<string, { readonly permission: string; readonly headers: readonly string[]; readonly rows: (db: EduTrackDatabase) => CsvRow[] }>> = {
+  students: {
+    permission: "students.read",
+    headers: ["id", "name", "date_of_birth", "school_level", "assigned_teacher_id", "status", "notes", "primary_guardian_name", "primary_guardian_relationship", "primary_guardian_email", "primary_guardian_phone"],
+    rows: (db) => db.students.map((student) => {
+      const primaryLink = db.studentGuardians.find((link) => link.studentId === student.id && link.isPrimary);
+      const guardian = primaryLink ? db.guardians.find((item) => item.id === primaryLink.guardianId) ?? null : null;
+      return {
+        id: student.id,
+        name: student.name,
+        date_of_birth: student.dateOfBirth,
+        school_level: student.schoolLevel,
+        assigned_teacher_id: student.assignedTeacherId,
+        status: student.status,
+        notes: student.notes,
+        primary_guardian_name: guardian?.name ?? "",
+        primary_guardian_relationship: guardian?.relationship ?? "",
+        primary_guardian_email: guardian?.email ?? "",
+        primary_guardian_phone: guardian?.phone ?? "",
+      };
+    }),
+  },
+  curriculum: {
+    permission: "curricula.read",
+    headers: ["definition_id", "definition_name", "definition_code", "target_tier", "version_id", "version_number", "status", "published_at", "mid_review_lesson_number", "expected_duration_weeks", "lesson_count"],
+    rows: (db) => db.curriculumVersions.map((version) => {
+      const definition = db.curriculumDefinitions.find((item) => item.id === version.definitionId);
+      return {
+        definition_id: version.definitionId,
+        definition_name: definition?.name ?? "",
+        definition_code: definition?.code ?? "",
+        target_tier: definition?.targetTier ?? "",
+        version_id: version.id,
+        version_number: version.versionNumber,
+        status: version.status,
+        published_at: version.publishedAt ?? "",
+        mid_review_lesson_number: version.midReviewLessonNumber,
+        expected_duration_weeks: version.expectedDurationWeeks,
+        lesson_count: version.lessonTemplateIds.length,
+      };
+    }),
+  },
+  enrolments: {
+    permission: "enrolments.read",
+    headers: ["id", "student_id", "curriculum_version_id", "teacher_id", "status", "start_date", "expected_completion_date", "completed_at", "created_at"],
+    rows: (db) => db.enrolments.map((enrolment) => ({
+      id: enrolment.id,
+      student_id: enrolment.studentId,
+      curriculum_version_id: enrolment.curriculumVersionId,
+      teacher_id: enrolment.teacherId,
+      status: enrolment.status,
+      start_date: enrolment.startDate ?? "",
+      expected_completion_date: enrolment.expectedCompletionDate ?? "",
+      completed_at: enrolment.completedAt ?? "",
+      created_at: enrolment.createdAt,
+    })),
+  },
+  lessons: {
+    permission: "lessons.read",
+    headers: ["id", "student_id", "enrolment_id", "lesson_order", "title", "status", "scheduled_date", "conducted_at", "result_summary"],
+    rows: (db) => db.lessonSessions.map((session) => ({
+      id: session.id,
+      student_id: session.studentId,
+      enrolment_id: session.enrolmentId,
+      lesson_order: session.lessonOrder,
+      title: session.title,
+      status: session.status,
+      scheduled_date: session.scheduledDate ?? "",
+      conducted_at: session.conductedAt ?? "",
+      result_summary: session.resultSummary ?? "",
+    })),
+  },
+  reviews: {
+    permission: "reviews.read",
+    headers: ["id", "student_id", "enrolment_id", "kind", "status", "due_after_lesson_order", "outcome", "completed_at"],
+    rows: (db) => db.reviews.map((review) => ({
+      id: review.id,
+      student_id: review.studentId,
+      enrolment_id: review.enrolmentId,
+      kind: review.kind,
+      status: review.status,
+      due_after_lesson_order: review.dueAfterLessonOrder,
+      outcome: review.outcome ?? "",
+      completed_at: review.completedAt ?? "",
+    })),
+  },
+  reports: {
+    permission: "reports.read",
+    headers: ["id", "student_id", "type", "display_type", "version_number", "status", "published_at", "review_id", "tier_label"],
+    rows: (db) => db.reportVersions.map((report) => ({
+      id: report.id,
+      student_id: report.studentId,
+      type: report.type,
+      display_type: report.displayType,
+      version_number: report.versionNumber,
+      status: report.status,
+      published_at: report.publishedAt,
+      review_id: report.reviewId ?? "",
+      tier_label: report.tierLabel ?? "",
+    })),
+  },
+};
+
+export type ExportResource = keyof typeof EXPORTS;
+
+export function isExportResource(value: string): value is ExportResource {
+  return Object.prototype.hasOwnProperty.call(EXPORTS, value);
+}
+
+/**
+ * GET /api/export/:resource — a CSV export of one centre-owned data area.
+ * Every cell goes through `stringifyCsv`'s formula-injection neutralization.
+ * Bounded by the same repository read every other page already uses (no new
+ * unbounded query path) and requires the same `.read` permission the
+ * in-app view for that data already enforces.
+ */
+export async function handleExportRequest(request: Request, environment: Tuition360AuthEnvironment, resource: ExportResource, authorizationOptions: ExportAuthorizationOptions = {}): Promise<Response> {
+  if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
+  const definition = EXPORTS[resource];
+  const authorization = await authorizeTuition360Request(request, environment, definition.permission, authorizationOptions);
+  if (authorization instanceof Response) return authorization;
+  if (!environment.DB) return Response.json({ error: "production_storage_unavailable" }, { status: 503 });
+
+  try {
+    const repository = new D1EduTrackRepository(environment.DB, authorization.scope);
+    const database = await repository.load();
+    const csv = stringifyCsv(definition.headers, definition.rows(database));
+    return new Response(csv, {
+      headers: {
+        "Content-Type": "text/csv; charset=utf-8",
+        "Content-Disposition": `attachment; filename="tuition360-${resource}.csv"`,
+        "Cache-Control": "no-store",
+      },
+    });
+  } catch (error: unknown) {
+    createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({
+      event: "tuition360.export.failed",
+      fields: { resource, errorName: error instanceof Error ? error.name : "UnknownError", ...payloadIntegrityLogFields(error) },
+    });
+    return Response.json({ error: "export_failed" }, { status: 500 });
+  }
+}
