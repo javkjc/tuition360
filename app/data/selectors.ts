@@ -50,8 +50,7 @@ const NO_ACTION: StudentPrimaryAction = { kind: "none", label: "", href: null, e
  * Review → View/Share Report → Start Next Curriculum. Entirely derived from
  * existing enrolment/review/report state — no new status field is needed.
  */
-export function getStudentPrimaryAction(db: EduTrackDatabase, studentId: string): StudentPrimaryAction {
-  const progress = getStudentProgress(db, studentId);
+export function getStudentPrimaryAction(db: EduTrackDatabase, studentId: string, progress: StudentProgress = getStudentProgress(db, studentId)): StudentPrimaryAction {
   const current = progress.currentEnrolment;
   const pending = progress.pendingEnrolments[0] ?? null;
 

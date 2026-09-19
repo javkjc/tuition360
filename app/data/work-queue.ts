@@ -2,7 +2,7 @@ import type { CurriculumVersion } from "../lib/domain/types";
 import type { EduTrackDatabase } from "./storage";
 import { getStudentPrimaryAction, type StudentPrimaryActionKind } from "./selectors";
 import { isActiveParentShare } from "../lib/domain/parent-share";
-import { getStudentProgress } from "./progress";
+import { buildStudentProgressIndex, type StudentProgress } from "./progress";
 
 /**
  * Operational work-queue category. Deliberately mirrors the existing product
@@ -57,11 +57,16 @@ const STUDENT_ACTION_MAP: Partial<
  * the queue can never drift from what a student's own page or the reports
  * page would show.
  */
-export function buildWorkQueue(db: EduTrackDatabase): WorkItem[] {
+export function buildWorkQueue(
+  db: EduTrackDatabase,
+  progressByStudent: ReadonlyMap<string, StudentProgress> = buildStudentProgressIndex(db),
+): WorkItem[] {
   const items: WorkItem[] = [];
 
   for (const student of db.students) {
-    const action = getStudentPrimaryAction(db, student.id);
+    const progress = progressByStudent.get(student.id);
+    if (!progress) continue;
+    const action = getStudentPrimaryAction(db, student.id, progress);
     const mapping = STUDENT_ACTION_MAP[action.kind];
     if (!mapping) continue;
     items.push({
@@ -73,7 +78,7 @@ export function buildWorkQueue(db: EduTrackDatabase): WorkItem[] {
       status: mapping.status,
       reason: studentActionReason(action.kind),
       priority: mapping.priority,
-      referenceDate: studentReferenceDate(db, student.id, action.kind),
+      referenceDate: studentReferenceDate(progress, action.kind),
       actionLabel: action.label,
       href: action.href ?? `/students/${student.id}`,
       requiredPermission: mapping.requiredPermission,
@@ -152,8 +157,7 @@ function studentActionReason(kind: StudentPrimaryActionKind): string {
 }
 
 /** The most relevant existing timestamp for this action kind — never a fabricated due date. */
-function studentReferenceDate(db: EduTrackDatabase, studentId: string, kind: StudentPrimaryActionKind): string | null {
-  const progress = getStudentProgress(db, studentId);
+function studentReferenceDate(progress: StudentProgress, kind: StudentPrimaryActionKind): string | null {
   switch (kind) {
     case "continue_screening":
       return progress.screening?.session.updatedAt ?? progress.screening?.session.createdAt ?? null;

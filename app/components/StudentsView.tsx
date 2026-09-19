@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { buildStudentRows } from "../data/selectors";
 import { fetchStudentsList, type StudentListRow } from "../data/students-list";
@@ -24,12 +24,24 @@ function statusParam(filter: StatusFilter): "active" | "awaiting_action" | "comp
   }
 }
 
+function filterFromStatusParam(value: string | null): StatusFilter {
+  switch (value) {
+    case "active": return "Active";
+    case "awaiting_action": return "Awaiting action";
+    case "completed": return "Completed";
+    default: return "All students";
+  }
+}
+
 export function StudentsView() {
   const mode = useTuition360Mode();
   const canManage = useTuition360Permission("students.manage");
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<StatusFilter>("All students");
+  // Initial filter can arrive via ?status= (e.g. a drill-down link from Insights) — after
+  // that, filtering is purely local state, matching every other list filter in this app.
+  const [filter, setFilter] = useState<StatusFilter>(() => filterFromStatusParam(searchParams.get("status")));
   const [showCreate, setShowCreate] = useState(false);
   const [showImport, setShowImport] = useState(false);
   const openStudent = (studentId: string) => router.push(`/students/${studentId}`);

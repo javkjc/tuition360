@@ -38,6 +38,8 @@ import { handleReviewsList } from "./reviews-list-api";
 import { handleReportsList } from "./reports-list-api";
 import { handleLessonsList } from "./lessons-list-api";
 import { handleWorkQueue } from "./work-queue-api";
+import { handleInsights } from "./insights-api";
+import { handleSearch } from "./search-api";
 import { handleStudentImportTemplate, handleStudentsImportCommit, handleStudentsImportPreview } from "./import-export-api";
 import { handleExportRequest, isExportResource } from "./export-api";
 import { logApiRequest } from "./request-observability";
@@ -128,6 +130,8 @@ async function handleApi(request: Request, env: Env): Promise<Response | null> {
   if (url.pathname === "/api/reviews/list") return handleReviewsList(request, env);
   if (url.pathname === "/api/reports/list") return handleReportsList(request, env);
   if (url.pathname === "/api/work-queue") return handleWorkQueue(request, env);
+  if (url.pathname === "/api/insights") return handleInsights(request, env);
+  if (url.pathname === "/api/search") return handleSearch(request, env);
   if (url.pathname === "/api/import/students/template") return handleStudentImportTemplate(request, env);
   if (url.pathname === "/api/import/students/preview") return handleStudentsImportPreview(request, env);
   if (url.pathname === "/api/import/students/commit") return handleStudentsImportCommit(request, env);

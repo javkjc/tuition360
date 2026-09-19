@@ -130,6 +130,45 @@ test("report routes render frozen report versions and reject unknown ids", async
   assert.match(await missing.text(), /Report not found/);
 });
 
+test("N6: staff report view presents human-friendly provenance, not raw curriculum/review IDs", async () => {
+  const response = await renderWorkspace("/reports/RPV-j-comp-v1");
+  assert.equal(response.status, 200);
+  const html = await response.text();
+  assert.match(html, /What this report is a snapshot of/);
+  assert.match(html, /Foundation Communication Programme/, "the curriculum's human name must appear");
+  assert.match(html, /Final review/i);
+  assert.doesNotMatch(html, /Review: REV-/, "a raw review id must not appear in the main presentation");
+  assert.doesNotMatch(html, /Curriculum: CV-/, "a raw curriculum version id must not appear in the main presentation");
+});
+
+test("N6: a report with multiple versions for the same review shows version-history navigation; a single-version report does not", async () => {
+  const multiVersion = await renderWorkspace("/reports/RPV-j-mid-v2");
+  assert.equal(multiVersion.status, 200);
+  const multiHtml = await multiVersion.text();
+  assert.match(multiHtml, /Version history/);
+  assert.match(multiHtml, /v1/);
+  assert.match(multiHtml, /v2/);
+
+  const singleVersion = await renderWorkspace("/reports/RPV-j-comp-v1");
+  const singleHtml = await singleVersion.text();
+  assert.doesNotMatch(singleHtml, /Version history/);
+});
+
+test("N6: a report share past its expiry displays as Expired in share history even though its stored status is still sent/viewed", async () => {
+  const response = await renderWorkspace("/reports/RPV-k-comp-v1");
+  assert.equal(response.status, 200);
+  const html = await response.text();
+  assert.match(html, /Expired/, "SHR-k-comp is stored as \"viewed\" but its expiresAt has already passed — must display as Expired");
+});
+
+test("N6: the parent report footer never shows internal/prototype language and reflects the configured centre name", async () => {
+  const response = await render("/parent/report/share-token-j-mid");
+  assert.equal(response.status, 200);
+  const html = await response.text();
+  assert.doesNotMatch(html, /prototype/i, "no internal/dev-facing language belongs in the guardian-facing footer");
+  assert.match(html, /Portfolio Learning Studio/, "the footer must reflect the actual configured centre name, not a hardcoded string");
+});
+
 test("parent share tokens render the standalone parent report; bad tokens are denied", async () => {
   const shared = await render("/parent/report/share-token-m-scr");
   assert.equal(shared.status, 200);

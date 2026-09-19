@@ -224,7 +224,16 @@ ul, ol { margin: 0; padding: 0; }
 
 .main-shell { min-width: 0; min-height: 100vh; display: flex; flex-direction: column; }
 .topbar { min-height: var(--topbar-min-height); display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); padding: 0 var(--space-7); background: var(--surface-panel); border-bottom: var(--border-width-default) solid var(--border-subtle); }
-.topbar-leading { min-width: 0; display: flex; align-items: center; gap: var(--space-3); }
+.topbar-leading { min-width: 0; flex: 1 1 auto; display: flex; align-items: center; gap: var(--space-3); }
+.topbar-trailing { flex: 0 1 320px; min-width: 0; }
+.global-search { position: relative; width: 100%; }
+.global-search-field { width: 100%; }
+.global-search-panel { position: absolute; top: calc(100% + var(--space-2)); right: 0; z-index: 15; width: min(420px, 90vw); max-height: 60vh; overflow-y: auto; border: 1px solid var(--border-default); border-radius: var(--radius-md); background: var(--surface-panel); box-shadow: var(--shadow-raised); padding: var(--space-2) 0; }
+.global-search-group-label { padding: var(--space-2) var(--space-4) var(--space-1); color: var(--text-tertiary); font-size: var(--font-size-overline); font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
+.global-search-result { display: flex; flex-direction: column; gap: 2px; padding: var(--space-2) var(--space-4); text-decoration: none; color: var(--text-primary); }
+.global-search-result span { color: var(--text-secondary); font-size: var(--font-size-caption); }
+.global-search-result:hover, .global-search-result.is-active, .global-search-result:focus-visible { background: var(--surface-hover); }
+.global-search-message { padding: var(--space-3) var(--space-4); }
 .drawer-toggle { flex: 0 0 auto; color: var(--accent-primary); }
 .breadcrumb { display: flex; align-items: center; min-width: 0; max-width: 100%; overflow-x: auto; color: var(--text-tertiary); font-size: var(--font-size-body-sm); scrollbar-width: none; }
 .breadcrumb::-webkit-scrollbar { display: none; }
@@ -337,6 +346,8 @@ ul, ol { margin: 0; padding: 0; }
 .legend-list { display: grid; gap: 10px; padding: 0 16px 16px; }
 .legend-row { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-secondary); }
 .legend-row strong { margin-left: auto; font-size: 12px; font-weight: 600; }
+.legend-row-link { text-decoration: none; padding: 6px 8px; margin: 0 -8px; border-radius: 8px; transition: background 120ms ease-out; }
+.legend-row-link:hover, .legend-row-link:focus-visible { background: var(--surface-hover); }
 .dashboard-callout { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 20px 24px; border-left: 3px solid var(--status-success); }
 .callout-copy h2 { margin-top: 4px; font-size: 16px; }
 .callout-copy p { margin-top: 3px; }
@@ -458,7 +469,16 @@ ul, ol { margin: 0; padding: 0; }
 .record-grid > div, .detail-grid > div, .review-summary-grid > div { min-width: 0; padding: 12px; background: var(--surface-muted); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); }
 .record-grid span, .record-grid strong, .detail-grid span, .detail-grid strong, .review-summary-grid span, .review-summary-grid strong { display: block; }
 .record-grid span, .detail-grid span, .review-summary-grid span { color: var(--text-tertiary); font-size: 11px; }
-.record-grid strong, .detail-grid strong, .review-summary-grid strong { margin-top: 4px; font-size: 12px; }
+.record-grid strong, .detail-grid strong, .review-summary-grid strong { margin-top: 4px; font-size: 12px; overflow-wrap: anywhere; }
+.record-grid a.table-link { display: inline-flex; margin-top: 4px; font-size: 12px; }
+.table-link { color: var(--accent-primary); font-weight: 650; text-decoration: none; align-items: center; gap: 4px; }
+.table-link:hover, .table-link:focus-visible { text-decoration: underline; text-underline-offset: 3px; }
+.version-history { margin: 0 16px 16px; padding-top: 12px; border-top: 1px solid var(--border-subtle); }
+.version-history-list { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.version-history-item { display: flex; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid var(--border-default); border-radius: var(--radius-sm); text-decoration: none; color: var(--text-primary); font-size: 12px; }
+.version-history-item:hover, .version-history-item:focus-visible { background: var(--surface-hover); }
+.version-history-item.is-current { border-color: var(--accent-primary); background: var(--surface-teal-tint); }
+.version-history-item small { color: var(--text-tertiary); }
 .version-row, .history-card { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-top: 1px solid var(--border-subtle); }
 .version-row > div, .history-card > div:nth-child(2) { min-width: 0; flex: 1; }
 .version-row strong, .version-row span, .history-card strong, .history-card span, .history-card small { display: block; }
@@ -776,11 +796,11 @@ ul, ol { margin: 0; padding: 0; }
 .report-detail-score span, .report-detail-score strong { display: block; }
 .report-detail-score span { color: var(--text-secondary); font-size: 12px; }
 .report-detail-score strong { margin: 4px 0 10px; font-size: 32px; line-height: 1; }
-.report-detail-copy h3 { font-size: 16px; }
+.report-detail-copy h3 { font-size: 16px; overflow-wrap: anywhere; }
 .report-detail-copy p, .report-detail-copy > span { display: block; margin-top: 4px; color: var(--text-secondary); font-size: 12px; }
 .report-breakdown { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; padding: 16px; border-top: 1px solid var(--border-subtle); border-bottom: 1px solid var(--border-subtle); }
 .report-comment { padding: 16px; }
-.report-comment p { margin-top: 5px; font-size: 13px; }
+.report-comment p { margin-top: 5px; font-size: 13px; overflow-wrap: anywhere; }
 .report-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 16px 16px; }
 .share-record { padding: 8px 16px; }
 .share-record-row { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border-subtle); }
@@ -805,15 +825,15 @@ ul, ol { margin: 0; padding: 0; }
 .parent-score-panel { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; padding: 24px; }
 .parent-score { margin: 12px 0 10px; font-size: 44px; font-weight: 700; line-height: 1; letter-spacing: -0.04em; }
 .parent-score-panel p { margin-top: 12px; font-size: 12px; }
-.parent-wide-panel > .parent-copy, .parent-recommendation > .parent-copy { padding: 20px 24px 0; font-size: 15px; line-height: 1.65; }
+.parent-wide-panel > .parent-copy, .parent-recommendation > .parent-copy { padding: 20px 24px 0; font-size: 15px; line-height: 1.65; overflow-wrap: anywhere; }
 .parent-columns { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; padding: 20px 24px 24px; }
-.parent-columns ul { display: grid; gap: 7px; margin-top: 8px; padding-left: 16px; color: var(--text-secondary); font-size: 14px; }
+.parent-columns ul { display: grid; gap: 7px; margin-top: 8px; padding-left: 16px; color: var(--text-secondary); font-size: 14px; overflow-wrap: anywhere; }
 .parent-columns li::marker { color: var(--status-success); }
 .parent-recommendation { padding-bottom: 24px; }
 .recommendation-card { display: flex; align-items: center; gap: 16px; margin: 20px 24px 0; padding: 18px; border: 1px solid var(--border-blue); border-radius: 5px; background: var(--surface-blue-soft); }
 .recommendation-number { color: var(--accent-primary); font-family: var(--font-mono); font-size: 12px; font-weight: 700; }
 .recommendation-card > div:nth-child(2) { flex: 1; }
-.recommendation-card h2 { margin-top: 3px; font-size: 18px; }
+.recommendation-card h2 { margin-top: 3px; font-size: 18px; overflow-wrap: anywhere; }
 .recommendation-card p { margin-top: 3px; font-size: 13px; }
 .parent-actions { display: flex; gap: 8px; padding: 20px 24px 0; }
 .decision-confirmation { display: flex; align-items: center; gap: 12px; margin: 20px 24px 0; padding: 14px; border: 1px solid var(--border-teal); border-radius: var(--radius-sm); background: var(--surface-teal-soft); }
@@ -951,6 +971,10 @@ ul, ol { margin: 0; padding: 0; }
   .parent-report { padding-top: var(--space-8); }
   .parent-report-grid { grid-template-columns: 1fr; }
   .parent-footer { flex-direction: column; }
+  .topbar-leading { flex: 0 1 auto; }
+  .topbar-leading .breadcrumb { display: none; }
+  .topbar-trailing { flex: 1 1 auto; max-width: none; }
+  .global-search-panel { right: 0; left: 0; width: auto; }
 }
 
 @media (max-width: 600px) {
@@ -1093,4 +1117,33 @@ ul, ol { margin: 0; padding: 0; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; }
+}
+
+/*
+ * Print (N6.6): a staff report detail page or a guardian's report link
+ * should print as the report itself — title, student/context, sections —
+ * with no navigation, no sidebar, and no action controls that mean nothing
+ * on paper. Kept as plain overrides here rather than a printer-specific
+ * component: nothing about the DOM changes, only what's visible on paper.
+ */
+@media print {
+  .sidebar, .drawer-backdrop, .topbar, .skip-link, .global-search-panel,
+  .detail-navigation, .filter-bar, [role="tablist"] {
+    display: none !important;
+  }
+  .content-scroll { padding: 0; overflow: visible; }
+  .button, .header-action-group, .panel-footer-action, .row-action, #share-record, .version-history {
+    display: none !important;
+  }
+  .panel { box-shadow: none; border: 1px solid #ccc; break-inside: avoid; }
+  .report-detail-layout { display: block; }
+  .report-detail-layout > * { break-inside: avoid; }
+  body { background: #fff; color: #000; }
+
+  /* Guardian report link: no header chrome, no accept/discuss actions, no demo banner. */
+  .parent-header, .parent-actions, .portfolio-demo-label, .portfolio-demo-banner {
+    display: none !important;
+  }
+  .parent-shell { background: #fff; }
+  .parent-report { max-width: 100%; padding: 0; }
 }

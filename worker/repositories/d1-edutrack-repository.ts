@@ -11,12 +11,15 @@ import {
   type ActivityRecord,
   type ActivityType,
   type AssessmentSession,
+  type CurriculumDefinition,
   type CurriculumVersion,
   type Enrolment,
+  type Guardian,
   type LessonSession,
   type LessonTemplate,
   type ReportVersion,
   type Review,
+  type Student,
   type TakeHomeNote,
 } from "../../app/lib/domain/types";
 import { lessonSessionTransitionError } from "../../app/lib/domain/lesson-validation";
@@ -142,6 +145,20 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isMissingTableError(value: unknown): boolean {
   return value instanceof Error && /no such table/i.test(value.message);
+}
+
+/**
+ * Escapes SQLite LIKE metacharacters (`%`, `_`, and the escape character
+ * itself) in free-text search input before wrapping it as a substring
+ * pattern, so a literal `%` or `_` typed by staff searches for that literal
+ * character rather than being interpreted as a wildcard — the "SQL wildcard
+ * abuse" the N5 search contract requires guarding against. The value is
+ * still bound as a parameter (never string-built into the SQL), this only
+ * changes what the bound pattern *means*.
+ */
+function likePattern(q: string): string {
+  const escaped = q.replace(/[\\%_]/g, (match) => `\\${match}`);
+  return `%${escaped}%`;
 }
 
 function nameFromPayload(payload: string): string {
@@ -2197,5 +2214,92 @@ export class D1EduTrackRepository {
       }
     }
     return statements;
+  }
+
+  // --- N5 global search --------------------------------------------------
+  // Every method here is a single, independently-scoped, parameterized SQL
+  // query per entity type (never a cross-table UNION, never a string-built
+  // WHERE value) — see likePattern() above for wildcard escaping. Each is
+  // capped by its own `limit` argument; the caller (worker/search-api.ts)
+  // is what enforces the overall per-group result cap from the search
+  // contract, this layer just never over-fetches past what it's asked for.
+
+  /** Students matching by name or id — used by GET /api/search's "students" group. */
+  async searchStudents(q: string, limit: number): Promise<readonly Student[]> {
+    const scope = scopeCondition("students", this.scope);
+    const pattern = likePattern(q);
+    const rows = await this.database
+      .prepare(`SELECT id, payload FROM tuition360_students WHERE (${scope.sql}) AND (json_extract(payload, '$.name') LIKE ? ESCAPE '\\' OR id LIKE ? ESCAPE '\\') ORDER BY json_extract(payload, '$.name') ASC, id ASC LIMIT ?`)
+      .bind(...scope.params, pattern, pattern, limit)
+      .all<StoredRow>();
+    return parseRows(rows.results, "students") as unknown as readonly Student[];
+  }
+
+  /**
+   * Guardians matching by name, with each match's linked student(s) resolved
+   * for display/drill-down context. Never returns `email`/`phone` at this
+   * layer either (they're not selected), but worker/search-api.ts is still
+   * responsible for shaping the final response — this only supplies rows.
+   */
+  async searchGuardians(q: string, limit: number): Promise<Readonly<{ readonly guardians: readonly Guardian[]; readonly studentsByGuardianId: ReadonlyMap<string, Student> }>> {
+    const scope = scopeCondition("guardians", this.scope);
+    const pattern = likePattern(q);
+    const rows = await this.database
+      .prepare(`SELECT id, payload FROM tuition360_guardians WHERE (${scope.sql}) AND json_extract(payload, '$.name') LIKE ? ESCAPE '\\' ORDER BY json_extract(payload, '$.name') ASC, id ASC LIMIT ?`)
+      .bind(...scope.params, pattern, limit)
+      .all<StoredRow>();
+    const guardians = parseRows(rows.results, "guardians") as unknown as readonly Guardian[];
+    const guardianIds = guardians.map((guardian) => guardian.id);
+    const linkRows = guardianIds.length === 0
+      ? []
+      : (await this.database
+        .prepare(`SELECT student_id, guardian_id FROM tuition360_student_guardians WHERE guardian_id IN (${guardianIds.map(() => "?").join(", ")}) AND is_primary = 1`)
+        .bind(...guardianIds)
+        .all<{ student_id: string; guardian_id: string }>()).results;
+    const studentIds = [...new Set(linkRows.map((link) => link.student_id))];
+    const studentRows = studentIds.length === 0 ? [] : await this.rowsForValues("tuition360_students", "id", studentIds);
+    const studentsById = new Map((parseRows(studentRows, "students") as unknown as readonly Student[]).map((student) => [student.id, student]));
+    const studentsByGuardianId = new Map<string, Student>();
+    for (const link of linkRows) {
+      const student = studentsById.get(link.student_id);
+      if (student) studentsByGuardianId.set(link.guardian_id, student);
+    }
+    return { guardians, studentsByGuardianId };
+  }
+
+  /** Curriculum definitions matching by name or code — institution-wide content, not personal data, so unscoped (see scopeCondition's own comment). */
+  async searchCurricula(q: string, limit: number): Promise<readonly CurriculumDefinition[]> {
+    const pattern = likePattern(q);
+    const rows = await this.database
+      .prepare(`SELECT id, payload FROM tuition360_curriculum_definitions WHERE json_extract(payload, '$.name') LIKE ? ESCAPE '\\' OR json_extract(payload, '$.code') LIKE ? ESCAPE '\\' ORDER BY json_extract(payload, '$.name') ASC, id ASC LIMIT ?`)
+      .bind(pattern, pattern, limit)
+      .all<StoredRow>();
+    return parseRows(rows.results, "curriculumDefinitions") as unknown as readonly CurriculumDefinition[];
+  }
+
+  /**
+   * Reports "by student/context": matches students by name, then returns
+   * each matching student's current report version(s) — reports have no
+   * free-text of their own worth indexing (see N5 2.2's explicit exclusion
+   * of raw narrative content), so this is the search entity's real shape:
+   * "find the report for this student", not "grep report bodies."
+   */
+  async searchReports(q: string, limit: number): Promise<Readonly<{ readonly reports: readonly ReportVersion[]; readonly studentsById: ReadonlyMap<string, Student> }>> {
+    const studentScope = scopeCondition("students", this.scope);
+    const pattern = likePattern(q);
+    const studentRows = await this.database
+      .prepare(`SELECT id, payload FROM tuition360_students WHERE (${studentScope.sql}) AND json_extract(payload, '$.name') LIKE ? ESCAPE '\\' ORDER BY json_extract(payload, '$.name') ASC, id ASC LIMIT ?`)
+      .bind(...studentScope.params, pattern, limit)
+      .all<StoredRow>();
+    const students = parseRows(studentRows.results, "students") as unknown as readonly Student[];
+    const studentIds = students.map((student) => student.id);
+    if (studentIds.length === 0) return { reports: [], studentsById: new Map() };
+    const reportScope = scopeCondition("reportVersions", this.scope);
+    const rows = await this.database
+      .prepare(`SELECT id, payload FROM tuition360_report_versions WHERE (${reportScope.sql}) AND status = 'current' AND student_id IN (${studentIds.map(() => "?").join(", ")}) ORDER BY json_extract(payload, '$.publishedAt') DESC, id ASC LIMIT ?`)
+      .bind(...reportScope.params, ...studentIds, limit)
+      .all<StoredRow>();
+    const reports = parseRows(rows.results, "reportVersions") as unknown as readonly ReportVersion[];
+    return { reports, studentsById: new Map(students.map((student) => [student.id, student])) };
   }
 }
