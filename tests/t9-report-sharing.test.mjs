@@ -9,7 +9,7 @@ import { buildSeedDatabase } from "../app/data/seed.ts";
 import { EduTrackRepository } from "../app/data/repository.ts";
 import { MemoryStorageAdapter } from "../app/data/storage.ts";
 import { EduTrackService } from "../app/services/edu-track-service.ts";
-import { defaultShareExpiresAt, isActiveParentShare, REPORT_SHARE_TTL_DAYS } from "../app/lib/domain/parent-share.ts";
+import { defaultShareExpiresAt, effectiveParentShareStatus, isActiveParentShare, REPORT_SHARE_TTL_DAYS } from "../app/lib/domain/parent-share.ts";
 import { D1EduTrackRepository } from "../worker/repositories/d1-edutrack-repository.ts";
 import { FULL_ACCESS_SCOPE } from "../worker/integration/access-control/access-scope.ts";
 import { handleShareRequest } from "../worker/share-api.ts";
@@ -654,4 +654,25 @@ test("the rate limiter is keyed per IP+token-prefix — a different token prefix
     db,
   );
   assert.equal(otherToken.status, 404, "a distinct token prefix is not swept up by another token's lockout");
+});
+
+test("N6: effectiveParentShareStatus reports \"expired\" for a sent/viewed share whose expiresAt has already passed, without changing its stored status", () => {
+  const now = "2026-09-01T00:00:00.000Z";
+  const lazilyExpiredSent = { id: "SHR-1", reportVersionId: "RPV-1", guardianId: "GRD-1", token: "t1", createdAt: "2026-01-01T00:00:00.000Z", expiresAt: "2026-02-01T00:00:00.000Z", status: "sent", firstViewedAt: null, lastViewedAt: null };
+  const lazilyExpiredViewed = { ...lazilyExpiredSent, id: "SHR-2", status: "viewed" };
+  assert.equal(effectiveParentShareStatus(lazilyExpiredSent, now), "expired");
+  assert.equal(effectiveParentShareStatus(lazilyExpiredViewed, now), "expired");
+  assert.equal(lazilyExpiredSent.status, "sent", "the stored status must never be mutated by a display-only check");
+});
+
+test("N6: effectiveParentShareStatus returns the real stored status for an active share, and for revoked/already-expired shares", () => {
+  const now = "2026-09-01T00:00:00.000Z";
+  const activeShare = { id: "SHR-3", reportVersionId: "RPV-1", guardianId: "GRD-1", token: "t3", createdAt: "2026-08-01T00:00:00.000Z", expiresAt: "2026-10-01T00:00:00.000Z", status: "sent", firstViewedAt: null, lastViewedAt: null };
+  const revokedShare = { ...activeShare, id: "SHR-4", status: "revoked" };
+  const alreadyMarkedExpired = { ...activeShare, id: "SHR-5", status: "expired", expiresAt: "2026-01-01T00:00:00.000Z" };
+  const noExpiry = { ...activeShare, id: "SHR-6", expiresAt: null };
+  assert.equal(effectiveParentShareStatus(activeShare, now), "sent");
+  assert.equal(effectiveParentShareStatus(revokedShare, now), "revoked");
+  assert.equal(effectiveParentShareStatus(alreadyMarkedExpired, now), "expired");
+  assert.equal(effectiveParentShareStatus(noExpiry, now), "sent");
 });

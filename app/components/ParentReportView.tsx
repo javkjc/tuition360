@@ -160,8 +160,8 @@ export function ParentReportView({ token }: { token: string }) {
           ) : null}
         </Panel>
         <footer className="parent-footer">
-          <span>{`Shared by ${author?.name ?? "the teaching team"} · Portfolio Learning Studio${guardian ? ` · for ${guardian.relationship.toLowerCase()}` : ""}`}</span>
-          <span>This preview is a prototype of the future parent access boundary.</span>
+          <span>{`Shared by ${author?.name ?? "the teaching team"} · ${getCentreDisplayName()}${guardian ? ` · for ${guardian.relationship.toLowerCase()}` : ""}`}</span>
+          {mode === "demo" ? <span>This is a Portfolio Demo preview — no real guardian data is involved.</span> : null}
         </footer>
       </main>
     </div>

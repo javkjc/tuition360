@@ -7,7 +7,7 @@ import type { Guardian, ReportVersion } from "../lib/domain/types";
 import { buildReportRows, guardiansForStudent, type ReportRowModel } from "../data/selectors";
 import { fetchReportsList } from "../data/reports-list";
 import { useEduTrackDatabase, useEduTrackService, useTuition360Mode, useTuition360Permission } from "../hooks/edu-track";
-import { isActiveParentShare } from "../lib/domain/parent-share";
+import { effectiveParentShareStatus, isActiveParentShare } from "../lib/domain/parent-share";
 import { reportVersionStatusLabel, reportVersionStatusTone, reviewOutcomeLabel, shareStatusLabel, shareStatusTone } from "../lib/domain/status-labels";
 import { usePagination } from "../hooks/use-pagination";
 import { ContextualNavigation, PageHeader } from "./AppShell";
@@ -169,6 +169,25 @@ export function ReportVersionDetailView({ reportVersionId }: { reportVersionId: 
     (item) => item.reportVersionId === report.id && isActiveParentShare(item),
   ) : undefined;
 
+  // Provenance: what exactly this report is a snapshot of, in human-friendly terms — never
+  // raw curriculumVersionId/reviewId/enrolmentId strings in the main presentation (3.2/3.3).
+  const curriculumVersion = report.curriculumVersionId
+    ? db.curriculumVersions.find((version) => version.id === report.curriculumVersionId) ?? null
+    : null;
+  const curriculumDefinition = curriculumVersion
+    ? db.curriculumDefinitions.find((definition) => definition.id === curriculumVersion.definitionId) ?? null
+    : null;
+  const sourceReview = report.reviewId ? db.reviews.find((review) => review.id === report.reviewId) ?? null : null;
+  const enrolment = report.enrolmentId ? db.enrolments.find((item) => item.id === report.enrolmentId) ?? null : null;
+
+  // Historical version navigation (3.4): every version sharing this report's reviewId, oldest
+  // first — a report with no reviewId (a screening-evaluation report) has no version chain.
+  const versionHistory = report.reviewId
+    ? [...db.reportVersions]
+      .filter((item) => item.reviewId === report.reviewId)
+      .sort((left, right) => left.versionNumber - right.versionNumber)
+    : [report];
+
   return (
     <div className="page-stack">
       <ContextualNavigation
@@ -201,7 +220,6 @@ export function ReportVersionDetailView({ reportVersionId }: { reportVersionId: 
             <div className="report-detail-copy">
               <h3>{recommendation?.name ?? "No recommendation recorded"}</h3>
               <p>{`Published ${report.publishedAt.slice(0, 10)} · values are frozen and never re-derived from live records`}</p>
-              <span>{`Curriculum: ${report.curriculumVersionId ?? "Screening baseline"} · Review: ${report.reviewId ?? "Not review-linked"}`}</span>
               <span>{`Guardian access: ${share ? shareStatusLabel(share.status) : report.status === "current" ? "Not shared" : "Unavailable for superseded version"}`}</span>
             </div>
           </div>
@@ -217,6 +235,49 @@ export function ReportVersionDetailView({ reportVersionId }: { reportVersionId: 
           <ShareRecordPanel report={report} />
         </div>
       </div>
+      <Panel title="What this report is a snapshot of" eyebrow="Provenance">
+        <div className="record-grid">
+          <div>
+            <span>Curriculum</span>
+            <strong>{curriculumDefinition ? `${curriculumDefinition.name} · v${curriculumVersion?.versionNumber}` : "Screening baseline"}</strong>
+          </div>
+          <div>
+            <span>Enrolment</span>
+            {enrolment ? <Link href={`/students/${student.id}/enrolments/${enrolment.id}`} className="table-link">Open enrolment <Icon glyph="→" /></Link> : <strong>—</strong>}
+          </div>
+          <div>
+            <span>Source review</span>
+            {sourceReview ? (
+              <Link href={`/students/${student.id}/reviews/${sourceReview.id}`} className="table-link">
+                {sourceReview.kind === "final_review" ? "Final review" : "Mid review"}{sourceReview.completedAt ? ` · completed ${sourceReview.completedAt.slice(0, 10)}` : ""} <Icon glyph="→" />
+              </Link>
+            ) : <strong>Not review-linked</strong>}
+          </div>
+          <div>
+            <span>Report version</span>
+            <strong>{`v${report.versionNumber} · ${report.status === "current" ? "current" : "superseded"}`}</strong>
+          </div>
+        </div>
+        {versionHistory.length > 1 ? (
+          <div className="version-history">
+            <span className="overline">Version history</span>
+            <div className="version-history-list">
+              {versionHistory.map((version) => (
+                <Link
+                  key={version.id}
+                  href={`/reports/${version.id}`}
+                  className={`version-history-item ${version.id === report.id ? "is-current" : ""}`}
+                  aria-current={version.id === report.id ? "page" : undefined}
+                >
+                  <span>{`v${version.versionNumber}`}</span>
+                  <StatusPill tone={reportVersionStatusTone(version.status)}>{reportVersionStatusLabel(version.status)}</StatusPill>
+                  <small>{version.publishedAt.slice(0, 10)}</small>
+                </Link>
+              ))}
+            </div>
+          </div>
+        ) : null}
+      </Panel>
     </div>
   );
 }
@@ -375,14 +436,17 @@ function ShareRecordPanel({ report }: { report: ReportVersion }) {
       {shares.length > 0 ? (
         <div className="share-record">
           <span className="overline">Share history</span>
-          {shares.map((share) => (
-            <div className="share-record-row" key={share.id}>
-              <span>{guardianLabel(guardians, share.guardianId)}</span>
-              <StatusPill tone={shareStatusTone(share.status)}>{shareStatusLabel(share.status)}</StatusPill>
-              <small>{`${share.createdAt.slice(0, 10)}${share.expiresAt ? ` · expires ${share.expiresAt.slice(0, 10)}` : ""}`}</small>
-              {share.token ? <Link href={`/parent/report/${share.token}`} className="button button-ghost button-compact">Open preview</Link> : null}
-            </div>
-          ))}
+          {shares.map((share) => {
+            const effectiveStatus = effectiveParentShareStatus(share);
+            return (
+              <div className="share-record-row" key={share.id}>
+                <span>{guardianLabel(guardians, share.guardianId)}</span>
+                <StatusPill tone={shareStatusTone(effectiveStatus)}>{shareStatusLabel(effectiveStatus)}</StatusPill>
+                <small>{`${share.createdAt.slice(0, 10)}${share.expiresAt ? ` · expires ${share.expiresAt.slice(0, 10)}` : ""}`}</small>
+                {share.token ? <Link href={`/parent/report/${share.token}`} className="button button-ghost button-compact">Open preview</Link> : null}
+              </div>
+            );
+          })}
         </div>
       ) : null}
     </Panel>

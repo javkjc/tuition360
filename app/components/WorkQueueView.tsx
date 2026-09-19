@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { buildWorkQueue, visibleWorkQueueForClient, type WorkItem, type WorkItemCategory } from "../data/work-queue";
 import { fetchWorkQueueList } from "../data/work-queue-list";
@@ -30,10 +31,24 @@ const CATEGORY_LABEL: Record<WorkItemCategory, string> = {
   curriculum: "Curriculum",
 };
 
+const WORK_ITEM_CATEGORIES: readonly WorkItemCategory[] = [
+  "screening", "parent_decision", "lesson_delivery", "reviews", "reports", "curriculum",
+];
+
+function isWorkItemCategory(value: string | null): value is WorkItemCategory {
+  return value !== null && (WORK_ITEM_CATEGORIES as readonly string[]).includes(value);
+}
+
 export function WorkQueueView() {
   const mode = useTuition360Mode();
+  const searchParams = useSearchParams();
   const [query, setQuery] = useState("");
-  const [category, setCategory] = useState<WorkItemCategory | "all">("all");
+  // Initial category can arrive via ?category= (e.g. a drill-down link from Insights) — after
+  // that, filtering is purely local state, matching every other list filter in this app.
+  const [category, setCategory] = useState<WorkItemCategory | "all">(() => {
+    const fromUrl = searchParams.get("category");
+    return isWorkItemCategory(fromUrl) ? fromUrl : "all";
+  });
 
   return (
     <div className="page-stack">

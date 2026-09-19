@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useEduTrackDatabase, useResetDemoData, useTuition360Mode } from "../hooks/edu-track";
 import { getCentreDisplayName } from "../lib/config/centre";
+import { GlobalSearch } from "./GlobalSearch";
 import { Icon } from "./ui";
 
 export interface NavLinkItem {
@@ -18,6 +19,7 @@ export interface NavLinkItem {
 /** Workspace navigation — real routes, aria-current driven by usePathname. */
 export const WORKSPACE_NAV: Array<NavLinkItem> = [
   { href: "/dashboard", matchPrefix: "/dashboard", label: "Dashboard", glyph: "⌂" },
+  { href: "/insights", matchPrefix: "/insights", label: "Insights", glyph: "◎" },
   { href: "/work", matchPrefix: "/work", label: "Work queue", glyph: "☑" },
   { href: "/students", matchPrefix: "/students", label: "Students", glyph: "♙" },
   { href: "/screenings", matchPrefix: "/screenings", label: "Screening", glyph: "◌" },
@@ -246,6 +248,9 @@ export function AppShell({ children }: { children: ReactNode }) {
                 })}
               </ol>
             </nav>
+          </div>
+          <div className="topbar-trailing">
+            <GlobalSearch />
           </div>
         </header>
         <div className="content-scroll">
