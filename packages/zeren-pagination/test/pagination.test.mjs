@@ -1,16 +1,17 @@
-// Unit-level regression guard for 1.7 ("no silent fallback to full-table
-// behavior"). This is deliberately a fast, DB-free test directly against
-// worker/pagination.ts's clamp/parse logic — the single choke point every
-// paginated list endpoint routes through — so that if the MAX_PAGE_SIZE
-// clamp, or the "malformed cursor is rejected rather than silently treated
-// as page one" behavior, is ever loosened or removed, this test fails
-// immediately rather than only showing up as a slow/expensive endpoint
-// later. tests/students-pagination.test.mjs additionally proves the same
-// invariant end-to-end over real HTTP + JWT + migrated SQLite.
+// Independent unit-level test suite for the @zeren/pagination module itself
+// — no Tuition360 domain types, no DB, no HTTP. It also acts as a
+// regression guard for 1.7 ("no silent fallback to full-table behavior"):
+// if the MAX_PAGE_SIZE clamp, or the "malformed cursor is rejected rather
+// than silently treated as page one" behavior, is ever loosened or removed,
+// this test fails immediately rather than only showing up as a slow/
+// expensive endpoint later. tests/students-pagination.test.mjs and
+// tests/reviews-reports-lessons-pagination.test.mjs additionally prove the
+// same invariants end-to-end over real HTTP + JWT + migrated SQLite, through
+// Tuition360's routes.
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { decodeCursor, DEFAULT_PAGE_SIZE, encodeCursor, InvalidCursorError, MAX_PAGE_SIZE, parsePagination, projectPage } from "../worker/pagination.ts";
+import { decodeCursor, DEFAULT_PAGE_SIZE, encodeCursor, InvalidCursorError, MAX_PAGE_SIZE, parsePagination, projectPage } from "../src/index.ts";
 
 test("parsePagination clamps an oversized limit to MAX_PAGE_SIZE, never honouring it as-is", () => {
   const url = new URL("https://tuition.example.invalid/api/students/list?limit=999999999");

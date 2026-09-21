@@ -1,0 +1,9 @@
+{
+  "name": "@zeren/pagination",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Cursor-pagination contract: cursor codec, page-size clamp, and id-to-row projection. No storage, framework, or domain assumptions.",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts"
+}
