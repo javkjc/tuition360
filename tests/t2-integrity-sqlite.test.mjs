@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { createHash } from "node:crypto";
+import { applyMigrationFile } from "../packages/zeren-test-harness/src/database.mjs";
+import { sqliteD1Adapter } from "../packages/zeren-test-harness/src/d1-adapter.mjs";
+import { assertNoForeignKeyViolations } from "../packages/zeren-test-harness/src/integrity.mjs";
 import { extractTuition360Resource } from "../app/data/api-contract.ts";
 import { buildSeedDatabase } from "../app/data/seed.ts";
 import { MemoryStorageAdapter } from "../app/data/storage.ts";
@@ -22,60 +24,33 @@ const migrations = [
   "0006_t2_6_lesson_foundation.sql",
 ];
 
+const MIGRATIONS_DIR = new URL("../migrations/", import.meta.url);
+
+// Thin Tuition360-specific wrappers over the generic
+// @zeren/test-harness database/adapter helpers — this file's own migration
+// list (a T2-era subset, not the full current set) and per-call partial
+// counts are this suite's concern, not the harness's.
 async function applyMigrations(database, count = migrations.length) {
+  database.exec("PRAGMA foreign_keys = ON");
   for (const filename of migrations.slice(0, count)) {
-    await applyMigrationTransactionally(database, filename);
+    await applyMigration(database, filename);
   }
 }
 
 async function applyMigration(database, filename) {
-  const sql = await readFile(new URL(`../migrations/${filename}`, import.meta.url), "utf8");
-  for (const statement of sql.split(/;\s*(?:\n|$)/).map((item) => item.trim()).filter(Boolean)) database.exec(statement);
+  database.exec("PRAGMA foreign_keys = ON");
+  await applyMigrationFile(database, new URL(filename, MIGRATIONS_DIR));
 }
 
-async function applyMigrationTransactionally(database, filename) {
-  database.exec("PRAGMA foreign_keys = ON");
-  database.exec("BEGIN");
-  try {
-    await applyMigration(database, filename);
-    database.exec("COMMIT");
-  } catch (error) {
-    database.exec("ROLLBACK");
-    throw error;
-  }
-}
+// Several tests below assert.rejects on a migration that violates a
+// constraint on already-seeded data, and rely on the failed migration
+// rolling back rather than leaving partial changes applied — exactly what
+// the generic `applyMigrationFile` (BEGIN/COMMIT/ROLLBACK per file) does, so
+// this is kept as an alias rather than a second implementation.
+const applyMigrationTransactionally = applyMigration;
 
 function d1(database) {
-  return {
-    prepare(sql) {
-      const statement = (values) => ({
-        async first() { return database.prepare(sql).get(...values) ?? null; },
-        async all() { return { results: database.prepare(sql).all(...values), success: true }; },
-        async run() {
-          const result = database.prepare(sql).run(...values);
-          return { success: true, meta: { changes: Number(result.changes ?? 0) } };
-        },
-        raw() { return []; },
-      });
-      return {
-        ...statement([]),
-        bind(...values) { return statement(values); },
-        raw() { return []; },
-      };
-    },
-    async batch(statements) {
-      database.exec("BEGIN");
-      try {
-        const results = [];
-        for (const statement of statements) results.push(await statement.run());
-        database.exec("COMMIT");
-        return results;
-      } catch (error) {
-        database.exec("ROLLBACK");
-        throw error;
-      }
-    },
-  };
+  return sqliteD1Adapter(database);
 }
 
 async function seedThroughRepository(database, count) {
@@ -98,7 +73,7 @@ async function seedThroughRepository(database, count) {
 test("fresh migrations create enforced T1/T2 relational invariants", async () => {
   const database = new DatabaseSync(":memory:");
   await applyMigrations(database);
-  assert.equal(database.prepare("PRAGMA foreign_key_check").all().length, 0);
+  assertNoForeignKeyViolations(database);
   assert.throws(() => database.prepare("INSERT INTO tuition360_student_guardians (student_id, guardian_id, is_primary, created_at) VALUES (?, ?, 1, ?)").run("missing", "missing", "2026-01-01"), /FOREIGN KEY/);
   assert.throws(() => database.prepare("INSERT INTO tuition360_students (id, school_id, teacher_id, status, payload, updated_at) VALUES (?, ?, ?, ?, ?, ?)").run("S", "missing", "missing", "active", "{}", "2026-01-01"), /FOREIGN KEY/);
 });
@@ -125,7 +100,7 @@ test("pre-correction T2 data survives the corrective migration", async () => {
   }
   assert.equal(database.prepare("SELECT source_screening_id FROM tuition360_enrolments WHERE id = 'ENR-m-1'").get().source_screening_id, "SES-m-screening");
   assert.equal(database.prepare("SELECT count(*) AS count FROM tuition360_guardians WHERE student_id IS NOT NULL").get().count, 0);
-  assert.equal(database.prepare("PRAGMA foreign_key_check").all().length, 0);
+  assertNoForeignKeyViolations(database);
   assert.throws(() => database.prepare("INSERT INTO tuition360_student_guardians (student_id, guardian_id, is_primary, created_at) SELECT student_id, guardian_id, 1, created_at FROM tuition360_student_guardians WHERE student_id = 'STU-0003' LIMIT 1").run(), /UNIQUE/);
 });
 
@@ -240,7 +215,7 @@ test("0006 establishes constrained Lesson templates, sessions, and review rows",
   assert.equal(await repository.replaceResource(extractTuition360Resource(seed, "lessons"), 0), 1);
   await applyMigrationTransactionally(database, "0006_t2_6_lesson_foundation.sql");
   assert.equal(database.prepare("SELECT count(*) AS count FROM tuition360_lesson_sessions WHERE enrolment_id = 'ENR-k-2'").get().count, before);
-  assert.equal(database.prepare("PRAGMA foreign_key_check").all().length, 0);
+  assertNoForeignKeyViolations(database);
   assert.ok(database.prepare("SELECT sql FROM sqlite_master WHERE name = 'tuition360_lesson_sessions' AND sql LIKE '%REFERENCES tuition360_enrolments%'").get());
   assert.equal((await repository.getLessonSession("ENR-k-2-LES-01"))?.enrolmentId, "ENR-k-2");
   assert.equal((await repository.listLessonSessionsForEnrolment("ENR-k-2")).length, before);
@@ -457,7 +432,7 @@ test("0005 rejects orphaned legacy rows before any table replacement and can be 
   assert.equal(database.prepare("SELECT name FROM sqlite_master WHERE name = 'tuition360_students_legacy'").get(), undefined);
   database.prepare("DELETE FROM tuition360_student_guardians WHERE student_id = ?").run("missing-student");
   await applyMigrationTransactionally(database, "0005_t2_integrity_constraints.sql");
-  assert.equal(database.prepare("PRAGMA foreign_key_check").all().length, 0);
+  assertNoForeignKeyViolations(database);
 });
 
 test("0005 rejects an orphaned legacy guardian relationship before conversion", async () => {
@@ -480,7 +455,7 @@ test("0005 copy constraint failures are surfaced and transaction rollback leaves
   assert.equal(database.prepare("SELECT name FROM sqlite_master WHERE name = 'tuition360_guardians_legacy'").get(), undefined);
   database.prepare("UPDATE tuition360_guardians SET status = ? WHERE id = ?").run("active", "GRD-m");
   await applyMigrationTransactionally(database, "0005_t2_integrity_constraints.sql");
-  assert.equal(database.prepare("PRAGMA foreign_key_check").all().length, 0);
+  assertNoForeignKeyViolations(database);
 });
 
 test("corrupt persisted JSON is surfaced with a safe integrity error", async () => {
@@ -512,7 +487,7 @@ test("0006 surfaces a copy constraint failure and recovery does not require acce
   assert.equal(database.prepare("SELECT name FROM sqlite_master WHERE name = 'tuition360_lesson_sessions_legacy'").get(), undefined);
   database.prepare("DELETE FROM tuition360_lesson_sessions WHERE id = ?").run("bad-lesson");
   await applyMigrationTransactionally(database, "0006_t2_6_lesson_foundation.sql");
-  assert.equal(database.prepare("PRAGMA foreign_key_check").all().length, 0);
+  assertNoForeignKeyViolations(database);
 });
 
 function createAuditEventsTable(database) {

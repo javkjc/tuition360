@@ -1,15 +1,29 @@
 // Shared real-HTTP / real-migrated-SQLite test harness for the S2
-// performance profiling scripts. Reuses exactly the pattern already proven
-// in tests/t11-golden-journey.test.mjs: node:sqlite DatabaseSync migrated
-// with the real migration files, a thin D1-shaped adapter over it, a
-// composite D1 that also answers the @zeren/reusable-auth authorization
-// queries, and a real signed JWT identity token so every request in this
-// profiling run goes through the actual worker route handlers exactly as
-// production would.
+// performance profiling scripts (and, transitively, every test file that
+// imports it directly — see the "Consumers" note at the bottom). Reuses
+// exactly the pattern already proven in tests/t11-golden-journey.test.mjs:
+// node:sqlite DatabaseSync migrated with the real migration files, a thin
+// D1-shaped adapter over it, a composite D1 that also answers the
+// @zeren/reusable-auth authorization queries, and a real signed JWT
+// identity token so every request in this profiling run goes through the
+// actual worker route handlers exactly as production would.
+//
+// This is Tuition360's ADAPTER over the generic @zeren/test-harness module
+// (packages/zeren-test-harness) — see Z5 in the Zeren Foundation session
+// history. Everything genuinely dataset/app-agnostic (temporary-database
+// creation + migration application, the D1-shaped SQLite adapter, JWT/JWKS
+// test-identity plumbing, authenticated-request construction) now lives
+// there; everything below is Tuition360-specific: which migration files to
+// apply, what a Tuition360 permission string looks like, how to seed an
+// EduTrackDatabase-shaped dataset, and how to answer the specific SQL
+// queries @zeren/reusable-auth issues against its authorization tables.
+// Every exported name and signature is unchanged, so no consuming test file
+// needed to change.
 
-import { readFile } from "node:fs/promises";
-import { DatabaseSync } from "node:sqlite";
-import { generateKeyPair, SignJWT, exportJWK } from "jose";
+import { createTestDatabase } from "../../packages/zeren-test-harness/src/database.mjs";
+import { sqliteD1Adapter, withQueryCounter as withQueryCounterGeneric } from "../../packages/zeren-test-harness/src/d1-adapter.mjs";
+import { generateTestKeyPair, signTestIdentityToken, mockJwksEndpoint } from "../../packages/zeren-test-harness/src/identity.mjs";
+import { createAuthenticatedRequestFactory } from "../../packages/zeren-test-harness/src/http.mjs";
 
 import { extractTuition360Resource } from "../../app/data/api-contract.ts";
 import { D1EduTrackRepository } from "../../worker/repositories/d1-edutrack-repository.ts";
@@ -22,6 +36,12 @@ export const MIGRATION_FILES = [
   "0010_staff_identity_link.sql", "0011_student_guardian_field_limits.sql", "0012_report_share_expiry.sql",
   "0013_take_home_notes.sql", "0014_q4_query_indexes.sql", "0015_dashboard_activity_index.sql",
 ];
+
+const MIGRATIONS_DIR = new URL("../../migrations/", import.meta.url);
+
+/** Test-only shim table the real D1 schema doesn't have — see `createMigratedDatabase`. */
+const AUDIT_EVENTS_SHIM_SQL =
+  "CREATE TABLE audit_events (id TEXT PRIMARY KEY, actor_user_id TEXT, actor_label TEXT, actor_email TEXT, action TEXT NOT NULL, category TEXT NOT NULL, source TEXT NOT NULL, outcome TEXT NOT NULL, target_type TEXT, target_id TEXT, target_label TEXT, before_state TEXT, after_state TEXT, metadata TEXT, request_id TEXT, created_at TEXT NOT NULL)";
 
 export const BASE_ENVIRONMENT = {
   CLOUDFLARE_ACCESS_TEAM_DOMAIN: "access.example.invalid",
@@ -41,62 +61,13 @@ export const ALL_PERMISSIONS = [
   "dashboard.read",
 ];
 
-/** Wraps a query counter around every .prepare() call issued against a D1-shaped adapter. */
+/** Wraps a query counter around every .prepare() call issued against a D1-shaped adapter. Thin re-export of the generic helper — kept here so existing imports of `withQueryCounter` from this file don't need to change. */
 export function withQueryCounter(d1) {
-  const state = { count: 0, log: [] };
-  const wrapped = {
-    prepare(sql) {
-      const inner = d1.prepare(sql);
-      state.count += 1;
-      if (state.log.length < 5000) state.log.push(sql);
-      return {
-        bind(...values) {
-          const bound = inner.bind(...values);
-          return {
-            first: (...args) => bound.first(...args),
-            all: (...args) => bound.all(...args),
-            run: (...args) => bound.run(...args),
-            raw: (...args) => bound.raw(...args),
-          };
-        },
-        first: (...args) => inner.first(...args),
-        all: (...args) => inner.all(...args),
-        run: (...args) => inner.run(...args),
-        raw: (...args) => inner.raw(...args),
-      };
-    },
-    batch: d1.batch?.bind(d1),
-  };
-  return { d1: wrapped, state };
+  return withQueryCounterGeneric(d1);
 }
 
 export function d1Adapter(database) {
-  return {
-    prepare(sql) {
-      const statement = (values) => ({
-        async first() { return database.prepare(sql).get(...values) ?? null; },
-        async all() { return { results: database.prepare(sql).all(...values), success: true }; },
-        async run() {
-          const result = database.prepare(sql).run(...values);
-          return { success: true, meta: { changes: Number(result.changes ?? 0) } };
-        },
-        raw() { return []; },
-      });
-      return { ...statement([]), bind(...values) { return statement(values); }, raw() { return []; } };
-    },
-    async batch(statements) {
-      database.exec("BEGIN");
-      try {
-        const results = [];
-        for (const statement of statements) results.push(await statement.run());
-        database.exec("COMMIT");
-        return results;
-      } catch (error) {
-        database.exec("ROLLBACK");
-        throw error;
-      }
-    },
-  };
+  return sqliteD1Adapter(database);
 }
 
 function authAdapter(permissions) {
@@ -123,19 +94,14 @@ function authAdapter(permissions) {
   };
 }
 
-/** Builds a fresh, migrated in-memory (or file-backed) SQLite DB with the audit_events shim table t11 uses. */
+/** Builds a fresh, migrated in-memory (or file-backed) SQLite DB with the audit_events shim table t11 uses. Delegates temporary-database creation and migration application to @zeren/test-harness. */
 export async function createMigratedDatabase(location = ":memory:") {
-  const database = new DatabaseSync(location);
-  for (const filename of MIGRATION_FILES) {
-    database.exec(await readFile(new URL(`../../migrations/${filename}`, import.meta.url), "utf8"));
-  }
-  database.exec("CREATE TABLE audit_events (id TEXT PRIMARY KEY, actor_user_id TEXT, actor_label TEXT, actor_email TEXT, action TEXT NOT NULL, category TEXT NOT NULL, source TEXT NOT NULL, outcome TEXT NOT NULL, target_type TEXT, target_id TEXT, target_label TEXT, before_state TEXT, after_state TEXT, metadata TEXT, request_id TEXT, created_at TEXT NOT NULL)");
-  return database;
+  return createTestDatabase({ migrationsDir: MIGRATIONS_DIR, migrationFiles: MIGRATION_FILES, location, bootstrapSql: [AUDIT_EVENTS_SHIM_SQL] });
 }
 
 /** Seeds the migrated DB from a full EduTrackDatabase-shaped dataset, going through the real repository write path (replaceResource) resource-by-resource in dependency order, exactly like the existing d1-repository / t11 test helpers do. */
 export async function seedDatabase(database, dataset) {
-  const d1 = d1Adapter(database);
+  const d1 = sqliteD1Adapter(database);
   const repository = new D1EduTrackRepository(d1, FULL_ACCESS_SCOPE);
   const order = ["students", "curricula", "screenings", "enrolments", "lessons", "assignments", "reviews", "reports", "dashboard"];
   for (const resource of order) {
@@ -156,29 +122,23 @@ export async function seedDatabase(database, dataset) {
  * @zeren/reusable-auth falls back to (https://<team-domain>/cdn-cgi/access/certs)
  * with our own generated test keypair's public JWK. Every handler — options
  * or not — then verifies against the same real signed JWT the same way
- * production would against Cloudflare Access.
+ * production would against Cloudflare Access. Delegates key generation and
+ * JWKS-endpoint mocking to @zeren/test-harness; the issuer/audience/team-domain
+ * shape is Tuition360's own (Cloudflare Access), so it stays here.
  */
 export async function buildAuthOptions() {
-  const { privateKey, publicKey } = await generateKeyPair("RS256");
-  const jwk = await exportJWK(publicKey);
+  const { privateKey, publicKey } = await generateTestKeyPair();
   const jwksUrl = `https://${BASE_ENVIRONMENT.CLOUDFLARE_ACCESS_TEAM_DOMAIN}/cdn-cgi/access/certs`;
-  const realFetch = globalThis.fetch;
-  globalThis.fetch = async (input, init) => {
-    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    if (url === jwksUrl) return new Response(JSON.stringify({ keys: [{ ...jwk, alg: "RS256", use: "sig" }] }), { headers: { "content-type": "application/json" } });
-    return realFetch(input, init);
-  };
+  await mockJwksEndpoint(jwksUrl, publicKey);
   return { privateKey, options: { keySet: async () => publicKey } };
 }
 
 export async function identityToken(privateKey) {
-  return new SignJWT({ email: "teacher@example.invalid" })
-    .setProtectedHeader({ alg: "RS256" })
-    .setIssuer("https://access.example.invalid")
-    .setAudience("tuition360-test-audience")
-    .setIssuedAt(1700000000)
-    .setExpirationTime(4102444800)
-    .sign(privateKey);
+  return signTestIdentityToken(privateKey, {
+    claims: { email: "teacher@example.invalid" },
+    issuer: "https://access.example.invalid",
+    audience: "tuition360-test-audience",
+  });
 }
 
 export function compositeD1(applicationD1, permissions) {
@@ -192,13 +152,24 @@ export function compositeD1(applicationD1, permissions) {
 }
 
 export function makeCaller(privateKey, environment) {
+  const requestAs = createAuthenticatedRequestFactory({
+    baseUrl: "https://tuition.example.invalid",
+    authHeaderName: "Cf-Access-Jwt-Assertion",
+    tokenProvider: () => identityToken(privateKey),
+    originHeaderValue: "https://tuition.example.invalid",
+  });
   return async function call(method, path, body) {
-    const token = await identityToken(privateKey);
-    const headers = { "Cf-Access-Jwt-Assertion": token, "Content-Type": "application/json" };
-    if (method !== "GET") headers.Origin = "https://tuition.example.invalid";
-    const request = new Request(`https://tuition.example.invalid${path}`, {
-      method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
+    const request = await requestAs(method, path, body);
     return { request, environment };
   };
 }
+
+// ---------------------------------------------------------------------------
+// Consumers (informational — see docs/implementation/DATA_EXCHANGE_BOUNDARY.md
+// and the Z5 report for the fuller harness-boundary write-up): every test
+// file importing this module keeps working unchanged, since the exports
+// above are identical to before this file delegated to @zeren/test-harness.
+// tests/import-export-api.test.mjs, tests/curriculum-import.test.mjs,
+// tests/t11-golden-journey.test.mjs, tests/s3-stability.test.mjs, and others
+// import this file directly.
+// ---------------------------------------------------------------------------

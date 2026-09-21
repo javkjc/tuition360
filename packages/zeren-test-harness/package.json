@@ -1,0 +1,8 @@
+{
+  "name": "@zeren/test-harness",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Generic real-HTTP / real-migrated-SQLite test infrastructure: temporary SQLite databases, a D1-shaped adapter, test-identity JWT/JWKS plumbing, authenticated-request construction, and foreign-key integrity assertions. No storage schema, permission model, or domain concept of any kind — a consuming application supplies its own migrations, identity claims, and fixtures.",
+  "type": "module",
+  "main": "./src/index.mjs"
+}
