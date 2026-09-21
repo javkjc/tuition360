@@ -4,7 +4,7 @@ import { authorizeTuition360Request, type Tuition360AuthEnvironment } from "./in
 import { D1EduTrackRepository, payloadIntegrityLogFields } from "./repositories/d1-edutrack-repository";
 import { handleT1Request } from "./t1-api";
 import { createApplicationRuntimeLogger } from "@zeren/reusable-auth/integration";
-import type { AccessIdentityConfiguration } from "@zeren/reusable-auth/auth";
+import { errorName, type AccessIdentityConfiguration } from "@zeren/reusable-auth/auth";
 
 type ImportAuthorizationOptions = Readonly<Pick<AccessIdentityConfiguration, "keySet" | "now">>;
 
@@ -99,7 +99,7 @@ export async function handleStudentsImportPreview(request: Request, environment:
   } catch (error: unknown) {
     createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({
       event: "tuition360.import_students_preview.failed",
-      fields: { errorName: error instanceof Error ? error.name : "UnknownError", ...payloadIntegrityLogFields(error) },
+      fields: { errorName: errorName(error), ...payloadIntegrityLogFields(error) },
     });
     return Response.json({ error: "import_preview_failed" }, { status: 500 });
   }
@@ -196,7 +196,7 @@ export async function handleStudentsImportCommit(request: Request, environment: 
   } catch (error: unknown) {
     createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({
       event: "tuition360.import_students_commit.failed",
-      fields: { errorName: error instanceof Error ? error.name : "UnknownError", ...payloadIntegrityLogFields(error) },
+      fields: { errorName: errorName(error), ...payloadIntegrityLogFields(error) },
     });
     return Response.json({ error: "import_commit_failed" }, { status: 500 });
   }

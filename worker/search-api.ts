@@ -1,7 +1,7 @@
 import { authorizeTuition360Request, type Tuition360AuthEnvironment } from "./integration/access-control/route-guard";
 import { D1EduTrackRepository, payloadIntegrityLogFields } from "./repositories/d1-edutrack-repository";
 import { createApplicationRuntimeLogger } from "@zeren/reusable-auth/integration";
-import type { AccessIdentityConfiguration } from "@zeren/reusable-auth/auth";
+import { errorName, type AccessIdentityConfiguration } from "@zeren/reusable-auth/auth";
 import { isSearchQueryValid, normalizeSearchQuery, SEARCH_RESULTS_PER_GROUP, type GlobalSearchResponse } from "../app/data/search";
 
 type SearchAuthorizationOptions = Readonly<Pick<AccessIdentityConfiguration, "keySet" | "now">>;
@@ -104,7 +104,7 @@ export async function handleSearch(request: Request, environment: Tuition360Auth
   } catch (error: unknown) {
     createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({
       event: "tuition360.search.failed",
-      fields: { errorName: error instanceof Error ? error.name : "UnknownError", ...payloadIntegrityLogFields(error) },
+      fields: { errorName: errorName(error), ...payloadIntegrityLogFields(error) },
     });
     return Response.json({ error: "search_failed" }, { status: 500 });
   }

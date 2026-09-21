@@ -2,7 +2,7 @@ import { buildInsightsSummary } from "../app/data/insights";
 import { authorizeTuition360Request, type Tuition360AuthEnvironment } from "./integration/access-control/route-guard";
 import { D1EduTrackRepository, payloadIntegrityLogFields } from "./repositories/d1-edutrack-repository";
 import { createApplicationRuntimeLogger } from "@zeren/reusable-auth/integration";
-import type { AccessIdentityConfiguration } from "@zeren/reusable-auth/auth";
+import { errorName, type AccessIdentityConfiguration } from "@zeren/reusable-auth/auth";
 
 type InsightsAuthorizationOptions = Readonly<Pick<AccessIdentityConfiguration, "keySet" | "now">>;
 
@@ -34,7 +34,7 @@ export async function handleInsights(request: Request, environment: Tuition360Au
   } catch (error: unknown) {
     createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({
       event: "tuition360.insights.failed",
-      fields: { errorName: error instanceof Error ? error.name : "UnknownError", ...payloadIntegrityLogFields(error) },
+      fields: { errorName: errorName(error), ...payloadIntegrityLogFields(error) },
     });
     return Response.json({ error: "insights_failed" }, { status: 500 });
   }

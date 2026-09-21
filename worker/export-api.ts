@@ -4,7 +4,7 @@ import type { EduTrackDatabase } from "../app/data/storage";
 import { authorizeTuition360Request, type Tuition360AuthEnvironment } from "./integration/access-control/route-guard";
 import { D1EduTrackRepository, payloadIntegrityLogFields } from "./repositories/d1-edutrack-repository";
 import { createApplicationRuntimeLogger } from "@zeren/reusable-auth/integration";
-import type { AccessIdentityConfiguration } from "@zeren/reusable-auth/auth";
+import { errorName, type AccessIdentityConfiguration } from "@zeren/reusable-auth/auth";
 
 type ExportAuthorizationOptions = Readonly<Pick<AccessIdentityConfiguration, "keySet" | "now">>;
 
@@ -195,7 +195,7 @@ export async function handleExportRequest(request: Request, environment: Tuition
   } catch (error: unknown) {
     createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({
       event: "tuition360.export.failed",
-      fields: { resource, errorName: error instanceof Error ? error.name : "UnknownError", ...payloadIntegrityLogFields(error) },
+      fields: { resource, errorName: errorName(error), ...payloadIntegrityLogFields(error) },
     });
     return Response.json({ error: "export_failed" }, { status: 500 });
   }

@@ -12,7 +12,7 @@ import { authorizeTuition360Request, type Tuition360AuthEnvironment, type Tuitio
 import { applicationAuditStatement } from "./t1-api";
 import { D1EduTrackRepository, payloadIntegrityLogFields } from "./repositories/d1-edutrack-repository";
 import { InvalidDomainTransitionError } from "./domain-validation";
-import type { AccessIdentityConfiguration } from "@zeren/reusable-auth/auth";
+import { errorName, type AccessIdentityConfiguration } from "@zeren/reusable-auth/auth";
 
 type JsonRecord = Record<string, unknown>;
 type CreateNoteRequest = AddTakeHomeNoteInput & { lessonSessionId: string };
@@ -116,7 +116,7 @@ async function mutateNote(
     if (error instanceof DomainError || error instanceof InvalidDomainTransitionError) return Response.json({ error: "validation_failed", message: error.message }, { status: 400 });
     createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({
       event: "tuition360.take_home_note.mutation_failed",
-      fields: { errorName: error instanceof Error ? error.name : "UnknownError", operation, ...payloadIntegrityLogFields(error) },
+      fields: { errorName: errorName(error), operation, ...payloadIntegrityLogFields(error) },
     });
     return Response.json({ error: "assignment_mutation_failed" }, { status: 500 });
   }
@@ -148,7 +148,7 @@ export async function handleTakeHomeNoteRequest(
       }
       return Response.json(await repository.readResource("assignments"));
     } catch (error: unknown) {
-      createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({ event: "tuition360.take_home_note.read_failed", fields: { resource: "assignments", errorName: error instanceof Error ? error.name : "UnknownError", ...payloadIntegrityLogFields(error) } });
+      createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({ event: "tuition360.take_home_note.read_failed", fields: { resource: "assignments", errorName: errorName(error), ...payloadIntegrityLogFields(error) } });
       return Response.json({ error: "assignment_read_failed" }, { status: 500 });
     }
   }

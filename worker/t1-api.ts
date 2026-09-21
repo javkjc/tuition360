@@ -19,7 +19,7 @@ import {
   createApplicationRuntimeLogger,
   type ApplicationAuditEvent,
 } from "@zeren/reusable-auth/integration";
-import type { AccessIdentityConfiguration, D1PreparedStatementLike } from "@zeren/reusable-auth/auth";
+import { errorName, type AccessIdentityConfiguration, type D1PreparedStatementLike } from "@zeren/reusable-auth/auth";
 import { createAuditLogger } from "@zeren/reusable-auth/logging";
 import { authorizeTuition360Request, type Tuition360AuthEnvironment, type Tuition360AuthorizedRequest } from "./integration/access-control/route-guard";
 import { D1EduTrackRepository, payloadIntegrityLogFields, type Tuition360D1Statement } from "./repositories/d1-edutrack-repository";
@@ -224,7 +224,7 @@ async function mutateResource(
   } catch (error: unknown) {
     if (error instanceof DomainError || error instanceof InvalidDomainTransitionError) return Response.json({ error: "validation_failed", message: error.message }, { status: 400 });
     const logger = createApplicationRuntimeLogger({ requestId: authorization.requestId });
-    logger.error({ event: "tuition360.t1.mutation_failed", fields: { action, errorName: error instanceof Error ? error.name : "UnknownError", ...payloadIntegrityLogFields(error) } });
+    logger.error({ event: "tuition360.t1.mutation_failed", fields: { action, errorName: errorName(error), ...payloadIntegrityLogFields(error) } });
     return Response.json({ error: "t1_mutation_failed" }, { status: 500 });
   }
 }
@@ -273,7 +273,7 @@ async function mutateEnrolmentCreation(
   } catch (error: unknown) {
     if (error instanceof DomainError || error instanceof InvalidDomainTransitionError) return Response.json({ error: "validation_failed", message: error.message }, { status: 400 });
     const logger = createApplicationRuntimeLogger({ requestId: authorization.requestId });
-    logger.error({ event: "tuition360.t1.mutation_failed", fields: { action: "ENROLMENT_CREATED", errorName: error instanceof Error ? error.name : "UnknownError", ...payloadIntegrityLogFields(error) } });
+    logger.error({ event: "tuition360.t1.mutation_failed", fields: { action: "ENROLMENT_CREATED", errorName: errorName(error), ...payloadIntegrityLogFields(error) } });
     return Response.json({ error: "t1_mutation_failed" }, { status: 500 });
   }
 }
@@ -301,7 +301,7 @@ async function readResource(request: Request, environment: Tuition360AuthEnviron
   try {
     return Response.json(await new D1EduTrackRepository(environment.DB, authorization.scope).readResource(resource));
   } catch (error: unknown) {
-    createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({ event: "tuition360.t1.read_failed", fields: { resource, errorName: error instanceof Error ? error.name : "UnknownError", ...payloadIntegrityLogFields(error) } });
+    createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({ event: "tuition360.t1.read_failed", fields: { resource, errorName: errorName(error), ...payloadIntegrityLogFields(error) } });
     return Response.json({ error: "t1_read_failed" }, { status: 500 });
   }
 }
@@ -318,7 +318,7 @@ async function readStudent(request: Request, environment: Tuition360AuthEnvironm
     const guardians = database.guardians.filter((guardian) => guardianIds.has(guardian.id));
     return Response.json({ student, guardians, enrolments: database.enrolments.filter((item) => item.studentId === studentId) });
   } catch (error: unknown) {
-    createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({ event: "tuition360.t1.student_read_failed", fields: { resource: "students", errorName: error instanceof Error ? error.name : "UnknownError", ...payloadIntegrityLogFields(error) } });
+    createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({ event: "tuition360.t1.student_read_failed", fields: { resource: "students", errorName: errorName(error), ...payloadIntegrityLogFields(error) } });
     return Response.json({ error: "t1_read_failed" }, { status: 500 });
   }
 }
@@ -335,7 +335,7 @@ async function readGuardians(request: Request, environment: Tuition360AuthEnviro
     if (guardianId && !guardians.some((guardian) => guardian.id === guardianId)) return Response.json({ error: "guardian_not_found" }, { status: 404 });
     return Response.json({ studentId, guardians: guardianId ? guardians.filter((guardian) => guardian.id === guardianId) : guardians });
   } catch (error: unknown) {
-    createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({ event: "tuition360.t1.guardians_read_failed", fields: { resource: "students", errorName: error instanceof Error ? error.name : "UnknownError", ...payloadIntegrityLogFields(error) } });
+    createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({ event: "tuition360.t1.guardians_read_failed", fields: { resource: "students", errorName: errorName(error), ...payloadIntegrityLogFields(error) } });
     return Response.json({ error: "t1_read_failed" }, { status: 500 });
   }
 }
@@ -348,7 +348,7 @@ async function readEnrolment(request: Request, environment: Tuition360AuthEnviro
     const enrolment = await new D1EduTrackRepository(environment.DB, authorization.scope).loadEnrolmentById(enrolmentId);
     return enrolment ? Response.json({ enrolment }) : Response.json({ error: "enrolment_not_found" }, { status: 404 });
   } catch (error: unknown) {
-    createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({ event: "tuition360.t1.enrolment_read_failed", fields: { resource: "enrolments", errorName: error instanceof Error ? error.name : "UnknownError", ...payloadIntegrityLogFields(error) } });
+    createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({ event: "tuition360.t1.enrolment_read_failed", fields: { resource: "enrolments", errorName: errorName(error), ...payloadIntegrityLogFields(error) } });
     return Response.json({ error: "t1_read_failed" }, { status: 500 });
   }
 }

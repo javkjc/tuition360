@@ -44,6 +44,7 @@ import { handleStudentImportTemplate, handleStudentsImportCommit, handleStudents
 import { handleCurriculumImportCommit, handleCurriculumImportPreview, handleCurriculumImportTemplate } from "./curriculum-import-api";
 import { handleExportRequest, isExportResource } from "./export-api";
 import { logApiRequest } from "./request-observability";
+import { mintRequestId, requestIdFor, REQUEST_ID_HEADER } from "./request-context";
 import { TUITION360_RESOURCES, type Tuition360Resource } from "../app/data/api-contract";
 import { TUITION360_ACCESS_CONTROL } from "./integration/access-control/application-manifest";
 
@@ -79,7 +80,7 @@ function imageFormat(value: string): "image/jpeg" | "image/png" | "image/gif" | 
 async function handleAccessControlSync(request: Request, env: Env): Promise<Response> {
   if (request.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST" } });
   if (!env.DB) return Response.json({ error: "production_storage_unavailable" }, { status: 503 });
-  const requestId = request.headers.get("X-Request-Id") || crypto.randomUUID();
+  const requestId = requestIdFor(request);
   try {
     assertSameOriginMutation(request);
     const actor = await requireActiveUser(
@@ -119,7 +120,7 @@ async function handleApi(request: Request, env: Env): Promise<Response | null> {
   if (url.pathname === "/api/session/permissions") return handleSessionPermissions(request, env);
   if (url.pathname === "/api/admin" || url.pathname.startsWith("/api/admin/")) {
     if (!env.DB) return Response.json({ error: "production_storage_unavailable" }, { status: 503 });
-    const requestId = request.headers.get("X-Request-Id") || crypto.randomUUID();
+    const requestId = requestIdFor(request);
     return handleAdminRequest(request, env.DB, {}, { ...createAccessIdentityConfiguration(env), requestId }, {
       createAccessProvisioner: () => new CloudflareAccessProvisioner(env, fetch, requestId),
       requestId,
@@ -198,15 +199,15 @@ async function handleApi(request: Request, env: Env): Promise<Response | null> {
 function finishResponse(response: Response, request: Request, requestId: string): Response {
   const withHeaders = withSecurityHeaders(response, request);
   const headers = new Headers(withHeaders.headers);
-  headers.set("X-Request-Id", requestId);
+  headers.set(REQUEST_ID_HEADER, requestId);
   return new Response(withHeaders.body, { status: withHeaders.status, statusText: withHeaders.statusText, headers });
 }
 
 const worker = {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
-    const requestId = crypto.randomUUID();
+    const requestId = mintRequestId();
     const headers = new Headers(request.headers);
-    headers.set("X-Request-Id", requestId);
+    headers.set(REQUEST_ID_HEADER, requestId);
     const correlatedRequest = new Request(request, { headers });
     const startedAt = performance.now();
     try {
