@@ -2,7 +2,7 @@ import {
   createApplicationRuntimeLogger,
   type ApplicationAuditEvent,
 } from "@zeren/reusable-auth/integration";
-import type { AccessIdentityConfiguration } from "@zeren/reusable-auth/auth";
+import { errorName, type AccessIdentityConfiguration } from "@zeren/reusable-auth/auth";
 import { extractTuition360Resource, type Tuition360ResourceResponse } from "../app/data/api-contract";
 import { authorizeTuition360Request, type Tuition360AuthEnvironment, type Tuition360AuthorizedRequest } from "./integration/access-control/route-guard";
 import { D1EduTrackRepository, payloadIntegrityLogFields, type Tuition360D1Statement } from "./repositories/d1-edutrack-repository";
@@ -163,7 +163,7 @@ async function executeCurriculumMutation(
     if (error instanceof DomainError || error instanceof InvalidDomainTransitionError) return Response.json({ error: "validation_failed", message: error.message }, { status: 400 });
     createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({
       event: "tuition360.curriculum.mutation_failed",
-      fields: { action, errorName: error instanceof Error ? error.name : "UnknownError", ...payloadIntegrityLogFields(error) },
+      fields: { action, errorName: errorName(error), ...payloadIntegrityLogFields(error) },
     });
     return Response.json({ error: "curriculum_mutation_failed" }, { status: 500 });
   }

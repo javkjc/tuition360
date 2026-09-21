@@ -1,11 +1,12 @@
 import { D1EduTrackRepository } from "./repositories/d1-edutrack-repository";
-import type { D1PreparedStatementLike } from "@zeren/reusable-auth/auth";
+import { errorName, type D1PreparedStatementLike } from "@zeren/reusable-auth/auth";
 import { createApplicationRuntimeLogger } from "@zeren/reusable-auth/integration";
 import { createAuditLogger } from "@zeren/reusable-auth/logging";
 import type { Tuition360D1Statement } from "./repositories/d1-edutrack-repository";
 import { payloadIntegrityLogFields } from "./repositories/d1-edutrack-repository";
 import { CrossOriginRequestError, assertSameOriginMutation } from "@zeren/reusable-auth/security/request-security";
 import { FULL_ACCESS_SCOPE } from "./integration/access-control/access-scope";
+import { requestIdFor } from "./request-context";
 
 type JsonRecord = Readonly<Record<string, unknown>>;
 
@@ -192,7 +193,7 @@ async function handleParentReportRequest(request: Request, database: D1Database 
 }
 
 export async function handleParentReport(request: Request, database: D1Database | undefined): Promise<Response> {
-  const requestId = request.headers.get("X-Request-Id") || crypto.randomUUID();
+  const requestId = requestIdFor(request);
   try {
     // H2: every response on this guardian-facing, unauthenticated-by-design path must
     // never be cached by an intermediary or the browser — it carries a student's
@@ -202,7 +203,7 @@ export async function handleParentReport(request: Request, database: D1Database 
     createApplicationRuntimeLogger({ requestId }).error({
       event: "tuition360.parent_report.failed",
       fields: {
-        errorName: error instanceof Error ? error.name : "UnknownError",
+        errorName: errorName(error),
         ...payloadIntegrityLogFields(error),
       },
     });

@@ -1,4 +1,4 @@
-import type { AccessIdentityConfiguration } from "@zeren/reusable-auth/auth";
+import { errorName, type AccessIdentityConfiguration } from "@zeren/reusable-auth/auth";
 import { createApplicationRuntimeLogger } from "@zeren/reusable-auth/integration";
 import { getEnrolmentProgress, getStudentProgress } from "../app/data/progress";
 import { authorizeTuition360Request, type Tuition360AuthEnvironment } from "./integration/access-control/route-guard";
@@ -52,7 +52,7 @@ export async function handleProgressRequest(
   } catch (error: unknown) {
     createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({
       event: "tuition360.progress.read_failed",
-      fields: { resource, errorName: error instanceof Error ? error.name : "UnknownError", ...payloadIntegrityLogFields(error) },
+      fields: { resource, errorName: errorName(error), ...payloadIntegrityLogFields(error) },
     });
     return Response.json({ error: "progress_read_failed" }, { status: 500 });
   }

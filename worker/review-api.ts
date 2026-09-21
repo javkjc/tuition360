@@ -28,7 +28,7 @@ import type {
 } from "../app/lib/domain/types";
 import type { Tuition360Resource } from "../app/data/api-contract";
 import { InvalidDomainTransitionError } from "./domain-validation";
-import type { AccessIdentityConfiguration } from "@zeren/reusable-auth/auth";
+import { errorName, type AccessIdentityConfiguration } from "@zeren/reusable-auth/auth";
 
 type JsonRecord = Record<string, unknown>;
 type ReviewAuthorizationOptions = Readonly<Pick<AccessIdentityConfiguration, "keySet" | "now">>;
@@ -262,7 +262,7 @@ async function executeReviewMutation(
     if (error instanceof DomainError || error instanceof InvalidDomainTransitionError) return Response.json({ error: "validation_failed", message: error.message }, { status: 400 });
     createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({
       event: "tuition360.review.mutation_failed",
-      fields: { operation, errorName: error instanceof Error ? error.name : "UnknownError", ...payloadIntegrityLogFields(error) },
+      fields: { operation, errorName: errorName(error), ...payloadIntegrityLogFields(error) },
     });
     return Response.json({ error: "review_mutation_failed" }, { status: 500 });
   }
@@ -280,7 +280,7 @@ export async function handleReviewRequest(request: Request, environment: Tuition
       const bundle = await repository.getReviewBundle(reviewId);
       return bundle ? Response.json(bundle) : Response.json({ error: "review_not_found" }, { status: 404 });
     } catch (error: unknown) {
-      createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({ event: "tuition360.review.read_failed", fields: { errorName: error instanceof Error ? error.name : "UnknownError", ...payloadIntegrityLogFields(error) } });
+      createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({ event: "tuition360.review.read_failed", fields: { errorName: errorName(error), ...payloadIntegrityLogFields(error) } });
       return Response.json({ error: "review_read_failed" }, { status: 500 });
     }
   }

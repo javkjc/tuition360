@@ -1,10 +1,10 @@
-import { CsvParseError, parseCsv } from "../app/lib/domain/csv";
+import { CSV_FORMAT_ADAPTER, isImportFileParseError, parseImportFile } from "../app/lib/data-exchange/core";
 import { parseStudentImportRow, STUDENT_IMPORT_TEMPLATE_CSV } from "../app/lib/domain/student-import";
 import { authorizeTuition360Request, type Tuition360AuthEnvironment } from "./integration/access-control/route-guard";
 import { D1EduTrackRepository, payloadIntegrityLogFields } from "./repositories/d1-edutrack-repository";
 import { handleT1Request } from "./t1-api";
 import { createApplicationRuntimeLogger } from "@zeren/reusable-auth/integration";
-import type { AccessIdentityConfiguration } from "@zeren/reusable-auth/auth";
+import { errorName, type AccessIdentityConfiguration } from "@zeren/reusable-auth/auth";
 
 type ImportAuthorizationOptions = Readonly<Pick<AccessIdentityConfiguration, "keySet" | "now">>;
 
@@ -47,15 +47,8 @@ export async function handleStudentImportTemplate(request: Request, environment:
 }
 
 function parseRows(csvText: string): { rowResults: ReturnType<typeof parseStudentImportRow>[] } | { parseError: string } {
-  let parsed;
-  try {
-    parsed = parseCsv(csvText);
-  } catch (error: unknown) {
-    return { parseError: error instanceof CsvParseError ? error.message : "The file could not be parsed as CSV" };
-  }
-  if (parsed.rows.length > MAX_IMPORT_ROWS) {
-    return { parseError: `Too many rows (${parsed.rows.length}; maximum ${MAX_IMPORT_ROWS} per import)` };
-  }
+  const parsed = parseImportFile(csvText, CSV_FORMAT_ADAPTER, MAX_IMPORT_ROWS);
+  if (isImportFileParseError(parsed)) return { parseError: parsed.parseError };
   const rowResults = parsed.rows.map((row, index) => parseStudentImportRow(row, index + 2)); // +2: header is row 1, data starts at row 2
   return { rowResults };
 }
@@ -106,7 +99,7 @@ export async function handleStudentsImportPreview(request: Request, environment:
   } catch (error: unknown) {
     createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({
       event: "tuition360.import_students_preview.failed",
-      fields: { errorName: error instanceof Error ? error.name : "UnknownError", ...payloadIntegrityLogFields(error) },
+      fields: { errorName: errorName(error), ...payloadIntegrityLogFields(error) },
     });
     return Response.json({ error: "import_preview_failed" }, { status: 500 });
   }
@@ -203,7 +196,7 @@ export async function handleStudentsImportCommit(request: Request, environment: 
   } catch (error: unknown) {
     createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({
       event: "tuition360.import_students_commit.failed",
-      fields: { errorName: error instanceof Error ? error.name : "UnknownError", ...payloadIntegrityLogFields(error) },
+      fields: { errorName: errorName(error), ...payloadIntegrityLogFields(error) },
     });
     return Response.json({ error: "import_commit_failed" }, { status: 500 });
   }

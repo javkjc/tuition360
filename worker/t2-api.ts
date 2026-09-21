@@ -15,7 +15,7 @@ import {
   createApplicationRuntimeLogger,
   type ApplicationAuditEvent,
 } from "@zeren/reusable-auth/integration";
-import type { AccessIdentityConfiguration, D1PreparedStatementLike } from "@zeren/reusable-auth/auth";
+import { errorName, type AccessIdentityConfiguration, type D1PreparedStatementLike } from "@zeren/reusable-auth/auth";
 import { createAuditLogger } from "@zeren/reusable-auth/logging";
 import {
   authorizeTuition360Request,
@@ -172,7 +172,7 @@ async function readScreenings(request: Request, environment: Tuition360AuthEnvir
   try {
     return Response.json(await new D1EduTrackRepository(environment.DB, authorization.scope).readResource("screenings"));
   } catch (error: unknown) {
-    createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({ event: "tuition360.t2.screenings_read_failed", fields: { errorName: error instanceof Error ? error.name : "UnknownError", ...payloadIntegrityLogFields(error) } });
+    createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({ event: "tuition360.t2.screenings_read_failed", fields: { errorName: errorName(error), ...payloadIntegrityLogFields(error) } });
     return Response.json({ error: "screenings_read_failed" }, { status: 500 });
   }
 }
@@ -193,7 +193,7 @@ async function readScreening(request: Request, environment: Tuition360AuthEnviro
       : null;
     return Response.json({ screening, student: student ?? null, assessmentVersion: assessmentVersion ?? null, rubricVersion: rubricVersion ?? null, recommendation });
   } catch (error: unknown) {
-    createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({ event: "tuition360.t2.screening_read_failed", fields: { errorName: error instanceof Error ? error.name : "UnknownError", ...payloadIntegrityLogFields(error) } });
+    createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({ event: "tuition360.t2.screening_read_failed", fields: { errorName: errorName(error), ...payloadIntegrityLogFields(error) } });
     return Response.json({ error: "screening_read_failed" }, { status: 500 });
   }
 }
@@ -223,7 +223,7 @@ async function handleSingleResourceMutation(
     return Response.json(resourceResponse(resource, nextRevision, after));
   } catch (error: unknown) {
     if (error instanceof DomainError || error instanceof InvalidDomainTransitionError) return Response.json({ error: "validation_failed", message: error.message }, { status: 400 });
-    createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({ event: "tuition360.t2.screening_mutation_failed", fields: { action, errorName: error instanceof Error ? error.name : "UnknownError", ...payloadIntegrityLogFields(error) } });
+    createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({ event: "tuition360.t2.screening_mutation_failed", fields: { action, errorName: errorName(error), ...payloadIntegrityLogFields(error) } });
     return Response.json({ error: "screening_mutation_failed" }, { status: 500 });
   }
 }
@@ -284,7 +284,7 @@ async function completeScreening(request: Request, environment: Tuition360AuthEn
     return Response.json({ responses });
   } catch (error: unknown) {
     if (error instanceof DomainError || error instanceof InvalidDomainTransitionError) return Response.json({ error: "validation_failed", message: error.message }, { status: 400 });
-    createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({ event: "tuition360.t2.screening_completion_failed", fields: { errorName: error instanceof Error ? error.name : "UnknownError", ...payloadIntegrityLogFields(error) } });
+    createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({ event: "tuition360.t2.screening_completion_failed", fields: { errorName: errorName(error), ...payloadIntegrityLogFields(error) } });
     return Response.json({ error: "screening_completion_failed" }, { status: 500 });
   }
 }
@@ -307,7 +307,7 @@ async function recordDecision(request: Request, environment: Tuition360AuthEnvir
     return Response.json(resourceResponse("enrolments", nextRevision, after));
   } catch (error: unknown) {
     if (error instanceof DomainError || error instanceof InvalidDomainTransitionError) return Response.json({ error: "validation_failed", message: error.message }, { status: 400 });
-    createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({ event: "tuition360.t2.screening_decision_failed", fields: { errorName: error instanceof Error ? error.name : "UnknownError", ...payloadIntegrityLogFields(error) } });
+    createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({ event: "tuition360.t2.screening_decision_failed", fields: { errorName: errorName(error), ...payloadIntegrityLogFields(error) } });
     return Response.json({ error: "screening_decision_failed" }, { status: 500 });
   }
 }

@@ -3,7 +3,7 @@ import { authorizeTuition360Request, type Tuition360AuthEnvironment } from "./in
 import { D1EduTrackRepository, payloadIntegrityLogFields } from "./repositories/d1-edutrack-repository";
 import { createApplicationRuntimeLogger } from "@zeren/reusable-auth/integration";
 import { encodeCursor, InvalidCursorError, parsePagination, projectPage } from "./pagination";
-import type { AccessIdentityConfiguration } from "@zeren/reusable-auth/auth";
+import { errorName, type AccessIdentityConfiguration } from "@zeren/reusable-auth/auth";
 
 type StudentsListAuthorizationOptions = Readonly<Pick<AccessIdentityConfiguration, "keySet" | "now">>;
 
@@ -59,7 +59,7 @@ export async function handleStudentsList(request: Request, environment: Tuition3
   } catch (error: unknown) {
     createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({
       event: "tuition360.students_list.failed",
-      fields: { errorName: error instanceof Error ? error.name : "UnknownError", ...payloadIntegrityLogFields(error) },
+      fields: { errorName: errorName(error), ...payloadIntegrityLogFields(error) },
     });
     return Response.json({ error: "students_list_failed" }, { status: 500 });
   }
@@ -92,7 +92,7 @@ export async function handleStudentExists(request: Request, environment: Tuition
   } catch (error: unknown) {
     createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({
       event: "tuition360.students_exists.failed",
-      fields: { errorName: error instanceof Error ? error.name : "UnknownError", ...payloadIntegrityLogFields(error) },
+      fields: { errorName: errorName(error), ...payloadIntegrityLogFields(error) },
     });
     return Response.json({ error: "students_exists_failed" }, { status: 500 });
   }

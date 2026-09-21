@@ -1,5 +1,6 @@
 import { TUITION360_RESOURCE_CONFIG, type Tuition360Resource } from "../app/data/api-contract";
 import { createApplicationRuntimeLogger, type ApplicationAuditEvent } from "@zeren/reusable-auth/integration";
+import { errorName } from "@zeren/reusable-auth/auth";
 import { authorizeTuition360Request, type Tuition360AuthEnvironment } from "./integration/access-control/route-guard";
 import { D1EduTrackRepository, payloadIntegrityLogFields } from "./repositories/d1-edutrack-repository";
 
@@ -89,7 +90,7 @@ export async function handleResourceRequest(
     return Response.json(await repository.readResource(resource));
   } catch (error: unknown) {
     const logger = createApplicationRuntimeLogger({ requestId: authorization.requestId });
-    logger.error({ event: "tuition360.resource.failed", fields: { resource, errorName: error instanceof Error ? error.name : "UnknownError", ...payloadIntegrityLogFields(error) } });
+    logger.error({ event: "tuition360.resource.failed", fields: { resource, errorName: errorName(error), ...payloadIntegrityLogFields(error) } });
     return Response.json({ error: "resource_request_failed" }, { status: 500 });
   }
 }

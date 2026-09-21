@@ -8,7 +8,7 @@ import {
   createApplicationRuntimeLogger,
   type ApplicationAuditEvent,
 } from "@zeren/reusable-auth/integration";
-import type { AccessIdentityConfiguration } from "@zeren/reusable-auth/auth";
+import { errorName, type AccessIdentityConfiguration } from "@zeren/reusable-auth/auth";
 import { authorizeTuition360Request, type Tuition360AuthEnvironment, type Tuition360AuthorizedRequest } from "./integration/access-control/route-guard";
 import { applicationAuditStatement } from "./t1-api";
 import { D1EduTrackRepository, payloadIntegrityLogFields } from "./repositories/d1-edutrack-repository";
@@ -206,7 +206,7 @@ async function startLesson(
     }
     createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({
       event: "tuition360.lesson.start_failed",
-      fields: { errorName: error instanceof Error ? error.name : "UnknownError", lessonCommand: "start", ...payloadIntegrityLogFields(error) },
+      fields: { errorName: errorName(error), lessonCommand: "start", ...payloadIntegrityLogFields(error) },
     });
     return Response.json({ error: "lesson_mutation_failed" }, { status: 500 });
   }
@@ -274,7 +274,7 @@ async function completeLesson(
     }
     createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({
       event: "tuition360.lesson.completion_failed",
-      fields: { errorName: error instanceof Error ? error.name : "UnknownError", lessonCommand: "complete", ...payloadIntegrityLogFields(error) },
+      fields: { errorName: errorName(error), lessonCommand: "complete", ...payloadIntegrityLogFields(error) },
     });
     return Response.json({ error: "lesson_mutation_failed" }, { status: 500 });
   }
@@ -333,7 +333,7 @@ async function saveLessonProgress(
     }
     createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({
       event: "tuition360.lesson.progress_failed",
-      fields: { errorName: error instanceof Error ? error.name : "UnknownError", lessonCommand: "progress", ...payloadIntegrityLogFields(error) },
+      fields: { errorName: errorName(error), lessonCommand: "progress", ...payloadIntegrityLogFields(error) },
     });
     return Response.json({ error: "lesson_mutation_failed" }, { status: 500 });
   }
@@ -363,7 +363,7 @@ export async function handleLessonRequest(
       if (enrolmentId) return Response.json({ lessons: await repository.listLessonSessionsForEnrolment(enrolmentId) });
       return Response.json(await repository.readResource("lessons"));
     } catch (error: unknown) {
-      createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({ event: "tuition360.lesson.read_failed", fields: { resource: "lessons", errorName: error instanceof Error ? error.name : "UnknownError", ...payloadIntegrityLogFields(error) } });
+      createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({ event: "tuition360.lesson.read_failed", fields: { resource: "lessons", errorName: errorName(error), ...payloadIntegrityLogFields(error) } });
       return Response.json({ error: "lesson_read_failed" }, { status: 500 });
     }
   }

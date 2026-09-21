@@ -17,11 +17,11 @@ import type {
   AccessIdentityEnvironment,
   AuthenticatedAppUser,
 } from "@zeren/reusable-auth/auth";
-import { createRequestId } from "@zeren/reusable-auth/logging";
 import { createRuntimeLogger } from "@zeren/reusable-auth/logging";
 import { assertSameOriginMutation, CrossOriginRequestError } from "@zeren/reusable-auth/security/request-security";
 import { resolveStaffId, StaffIdentityNotLinkedError } from "./staff-identity";
 import { resolveAccessScope, type Tuition360AccessScope } from "./access-scope";
+import { requestIdFor } from "../../request-context";
 
 export const TUITION360_STATE_PERMISSION = "administration.manage" as const;
 
@@ -89,7 +89,7 @@ export async function authorizeTuition360Request(
   // of each route handler minting its own. Falls back to a fresh id for
   // direct/test invocations that call this function without going through
   // that wrapper (every existing test does this, unaffected).
-  const requestId = request.headers.get("X-Request-Id") || createRequestId();
+  const requestId = requestIdFor(request);
   if (!environment.DB) {
     return Response.json({ error: "production_storage_unavailable" }, { status: 503 });
   }

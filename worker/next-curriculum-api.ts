@@ -11,7 +11,7 @@ import { DomainError, EduTrackService, type CreateNextEnrolmentInput } from "../
 import type { ActivityRecord, Enrolment, Review } from "../app/lib/domain/types";
 import { InvalidDomainTransitionError } from "./domain-validation";
 import { createApplicationRuntimeLogger, type ApplicationAuditEvent } from "@zeren/reusable-auth/integration";
-import type { AccessIdentityConfiguration } from "@zeren/reusable-auth/auth";
+import { errorName, type AccessIdentityConfiguration } from "@zeren/reusable-auth/auth";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -149,7 +149,7 @@ export async function handleNextCurriculumRequest(
     if (error instanceof DomainError || error instanceof InvalidDomainTransitionError) return Response.json({ error: "validation_failed", message: error.message }, { status: 400 });
     createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({
       event: "tuition360.next_curriculum.mutation_failed",
-      fields: { errorName: error instanceof Error ? error.name : "UnknownError", ...payloadIntegrityLogFields(error) },
+      fields: { errorName: errorName(error), ...payloadIntegrityLogFields(error) },
     });
     return Response.json({ error: "next_curriculum_mutation_failed" }, { status: 500 });
   }
