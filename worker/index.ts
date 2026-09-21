@@ -41,6 +41,7 @@ import { handleWorkQueue } from "./work-queue-api";
 import { handleInsights } from "./insights-api";
 import { handleSearch } from "./search-api";
 import { handleStudentImportTemplate, handleStudentsImportCommit, handleStudentsImportPreview } from "./import-export-api";
+import { handleCurriculumImportCommit, handleCurriculumImportPreview, handleCurriculumImportTemplate } from "./curriculum-import-api";
 import { handleExportRequest, isExportResource } from "./export-api";
 import { logApiRequest } from "./request-observability";
 import { TUITION360_RESOURCES, type Tuition360Resource } from "../app/data/api-contract";
@@ -135,6 +136,9 @@ async function handleApi(request: Request, env: Env): Promise<Response | null> {
   if (url.pathname === "/api/import/students/template") return handleStudentImportTemplate(request, env);
   if (url.pathname === "/api/import/students/preview") return handleStudentsImportPreview(request, env);
   if (url.pathname === "/api/import/students/commit") return handleStudentsImportCommit(request, env);
+  if (url.pathname === "/api/import/curriculum/template") return handleCurriculumImportTemplate(request, env);
+  if (url.pathname === "/api/import/curriculum/preview") return handleCurriculumImportPreview(request, env);
+  if (url.pathname === "/api/import/curriculum/commit") return handleCurriculumImportCommit(request, env);
   if (url.pathname.startsWith("/api/export/")) {
     const resource = url.pathname.slice("/api/export/".length);
     if (!isExportResource(resource)) return Response.json({ error: "unknown_export_resource" }, { status: 404 });

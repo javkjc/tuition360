@@ -1,4 +1,5 @@
 import { stringifyCsv } from "../app/lib/domain/csv";
+import { CURRICULUM_IMPORT_COLUMNS } from "../app/lib/domain/curriculum-import";
 import type { EduTrackDatabase } from "../app/data/storage";
 import { authorizeTuition360Request, type Tuition360AuthEnvironment } from "./integration/access-control/route-guard";
 import { D1EduTrackRepository, payloadIntegrityLogFields } from "./repositories/d1-edutrack-repository";
@@ -58,6 +59,46 @@ const EXPORTS: Readonly<Record<string, { readonly permission: string; readonly h
         lesson_count: version.lessonTemplateIds.length,
       };
     }),
+  },
+  /**
+   * Row-per-lesson export of each curriculum's latest version (draft or
+   * published), in exactly the shape `/api/import/curriculum` expects — the
+   * round-trip proof for the Z4 second data-exchange consumer. Distinct from
+   * the `curriculum` export above (one row per version, a summary) because
+   * import needs lesson-level content, not a version summary.
+   */
+  curriculumContent: {
+    permission: "curricula.read",
+    headers: CURRICULUM_IMPORT_COLUMNS,
+    rows: (db) => {
+      const rows: CsvRow[] = [];
+      for (const definition of db.curriculumDefinitions) {
+        const latestVersion = db.curriculumVersions
+          .filter((version) => version.definitionId === definition.id)
+          .sort((left, right) => right.versionNumber - left.versionNumber)[0];
+        if (!latestVersion) continue;
+        const templates = db.lessonTemplates
+          .filter((template) => template.curriculumVersionId === latestVersion.id)
+          .sort((left, right) => left.order - right.order);
+        for (const template of templates) {
+          rows.push({
+            curriculum_code: definition.code,
+            curriculum_name: definition.name,
+            curriculum_description: definition.description,
+            curriculum_target_tier: definition.targetTier,
+            curriculum_related_assessment_definition_id: definition.relatedAssessmentDefinitionId ?? "",
+            curriculum_mid_review_lesson_number: latestVersion.midReviewLessonNumber,
+            curriculum_expected_duration_weeks: latestVersion.expectedDurationWeeks,
+            curriculum_final_review_requirements: latestVersion.finalReviewRequirements,
+            lesson_title: template.title,
+            lesson_overview: template.overview,
+            lesson_objectives: template.objectives.join(";"),
+            lesson_planned_activities: template.plannedActivities.join(";"),
+          });
+        }
+      }
+      return rows;
+    },
   },
   enrolments: {
     permission: "enrolments.read",
