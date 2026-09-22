@@ -4,5 +4,24 @@
   "version": "0.1.0",
   "description": "Generic real-HTTP / real-migrated-SQLite test infrastructure: temporary SQLite databases, a D1-shaped adapter, test-identity JWT/JWKS plumbing, authenticated-request construction, and foreign-key integrity assertions. No storage schema, permission model, or domain concept of any kind — a consuming application supplies its own migrations, identity claims, and fixtures.",
   "type": "module",
-  "main": "./src/index.mjs"
+  "main": "./src/index.mjs",
+  "exports": {
+    ".": "./src/index.mjs",
+    "./database.mjs": "./src/database.mjs",
+    "./d1-adapter.mjs": "./src/d1-adapter.mjs",
+    "./identity.mjs": "./src/identity.mjs",
+    "./http.mjs": "./src/http.mjs",
+    "./integrity.mjs": "./src/integrity.mjs"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "dependencies": {
+    "jose": "^6.2.10"
+  }
 }

@@ -342,3 +342,344 @@ closed gaps, not new maturity.
 
 Nothing in this repository skips a step by looking generic; each step
 above requires evidence this document points at directly.
+
+## Package-readiness session addendum (F4–F6)
+
+**Ceiling reaffirmed: no module in this repository is above Level 3 as a
+result of this session.** F4 packed and isolation-installed each module
+outside this source tree; F5 assessed distribution readiness; F6 wrote an
+extraction runbook for a future, not-yet-existing second application.
+Packing a module, installing it in isolation, and passing a neutral
+conformance suite against the installed artifact are none of them proof of
+reuse — they prove the *boundary* is real, not that a second application
+has ever exercised it. That remains true even where every check below
+passed cleanly.
+
+### F4 — packing rehearsal summary
+
+Full command transcripts (npm pack contents, isolated-install directory
+listings, symlink/path checks, isolated `tsc`, and conformance runs) live
+in this session's record, not in this file; this is the durable finding
+summary.
+
+- **Pagination** (`packages/zeren-pagination`): packed and isolation-
+  installed cleanly as-is, once `package.json` gained a `files` field, a
+  real `dist` build (`tsconfig.json`, new this session), and `exports`.
+  Zero runtime dependencies — isolated install added exactly one package.
+- **Test Harness** (`packages/zeren-test-harness`): packed and isolation-
+  installed cleanly once `package.json` declared `jose` as a real
+  dependency. Before this fix, `src/identity.mjs`'s `import ... from
+  "jose"` had no corresponding `dependencies` entry — undeclared-dependency
+  risk exactly as F4.9 describes, not yet manifesting as hoisting-masked
+  breakage only because nothing had tried an isolated install before.
+- **Data Exchange** (`app/lib/data-exchange/`): **not physically
+  packageable in its current location.** `core.ts:21` imports
+  `../domain/csv`; `formats.ts:23-24` import `../domain/json-format` and
+  `../domain/xlsx` — all three live outside `app/lib/data-exchange/`, so
+  packing that directory as-is ships a broken package. Proven packageable
+  only via a disposable staged copy outside this repo (not committed,
+  deleted at session end) that relocates those three files alongside
+  `core.ts`/`formats.ts`. **A second, independent defect found and proven
+  by a failing-then-passing isolated test**: `DATA_EXCHANGE_REGISTRY`
+  (`core.ts:118-129`) hard-codes Tuition360's own dataset ids (`students`,
+  `curriculum`, `curriculumContent`, `enrolments`, `lessons`, `reviews`,
+  `reports`) — a fictional non-Tuition360 dataset id resolves to `null`
+  for every format, even a supported one. The "generic core" is generic in
+  code but not in the one piece of exported configuration data that
+  decides what it will actually do for a caller.
+- **Request Context** (`worker/request-context.ts`): single file, trivial
+  to stage; content is domain-neutral (only doc-comment mentions of
+  "students"/"guardian" as illustrative examples, no functional coupling).
+  **A real, reproduced dependency-declaration defect**: the staged
+  package's `"@zeren/reusable-auth": "file:../zeren-reusable-auth.tgz"`
+  cannot resolve once the package is installed as a nested dependency
+  inside an external consumer — npm resolves a dependency's own `file:`
+  specifier relative to *that dependency's* location inside
+  `node_modules`, not the consumer's project root, so the relative path
+  can never point at the right place from outside this repo. Isolated
+  install using only `@zeren/request-context`'s own declared dependency
+  fails with `ENOENT`; it only succeeds if the consumer also manually
+  installs the `reusable-auth` tarball itself as an unrelated top-level
+  dependency — i.e., the declared dependency does not actually make the
+  package self-installable. `packages/zeren-reusable-auth.tgz` itself was
+  not modified.
+
+### F5 — distribution readiness, per module
+
+**Pagination**
+- *Purpose*: bounded cursor-pagination primitives (cursor codec, page-size
+  clamp, id-to-row projection).
+- *Exports*: one file, named exports only, no `export *`; `package.json`
+  `exports` map points at `dist/index.{js,d.ts}` as the sole entrypoint.
+  `worker/pagination.ts` re-exporting the whole module is the established,
+  intentional single seam — not a deep-import violation.
+- *Types*: `dist/index.d.ts` inspected directly — zero Tuition360
+  references.
+- *Side effects*: verified (not assumed) — the entire file is
+  consts/types/functions, no top-level statement executes on import.
+  `sideEffects: false` is now declared.
+- *Runtime support*: browser / Worker / Node. Uses only `btoa`/`atob`/`URL`
+  — ambient globals in all three, confirmed by the module having zero
+  runtime dependencies to begin with.
+- *Dependencies*: none at runtime; `typescript` is a build-only
+  `devDependency`, confirmed absent from the packed tarball.
+- *Security contract*: unchanged from the existing table above (owns
+  cursor validation/page bounds; consumer owns query scope/authorization).
+- *Versioning*: `0.1.0`, pre-1.0, single consumer — breaking changes are
+  still cheap. PATCH: a sanitization edge-case fix preserving the API;
+  MINOR: an additional optional parameter with a safe default; MAJOR:
+  changing `encodeCursor`'s wire format or any exported signature.
+- *Remaining debt*: none found this session beyond what's already
+  documented (no `PaginatedResponse<T>` envelope, no keyset query builder
+  — both deliberate non-goals).
+
+**Test Harness**
+- *Purpose*: production-shaped HTTP/SQLite integration-test infrastructure.
+- *Exports*: `src/index.mjs` re-exports named symbols only; real consumers
+  (5 test files + `scripts/perf/harness.mjs`) import individual `src/*.mjs`
+  files directly, a pre-existing convention this session made auditable by
+  declaring it explicitly as `exports` subpaths rather than leaving it as
+  incidental Node resolution behavior.
+- *Types*: none — plain `.mjs` with JSDoc, no `.d.ts` generated. Not a
+  defect (JS-only package), but real packaging debt if stronger consumer
+  typing is ever wanted.
+- *Side effects*: verified none across all 5 source files; `sideEffects:
+  false` now declared.
+- *Runtime support*: **Node-only, explicitly** (`node:sqlite`). Never
+  claims browser/edge. `engines.node >= 22.13.0` now declared, matching
+  root.
+- *Dependencies*: one real runtime dependency, `jose` (MIT), now correctly
+  declared — the F4 fix.
+- *Security contract*: "must never enter runtime dependencies/bundles" is
+  not just asserted here — `tests/production-bundle-isolation.test.mjs`
+  (pre-existing, F3) greps the actual `dist/` build output for
+  test-harness-only identifiers and fails the build if any leak in; this
+  session additionally grepped `worker/` and `app/` source directly for
+  any reference to `zeren-test-harness` and found none outside two READMEs.
+- *Versioning*: same posture as Pagination (`0.1.0`, pre-1.0).
+- *Remaining debt*: no `.d.ts`; SQLite-only, no Postgres/MySQL (documented
+  non-goal, not debt).
+
+**Data Exchange**
+- *Purpose*: structured data import/export across pluggable formats and
+  application-defined datasets — with the caveat, proven this session, that
+  "application-defined" currently means "Tuition360-defined" at the
+  registry-data level (see F4 above).
+- *Exports*: today's real entrypoint, `core.ts`, is a single file with
+  named exports (no `export *`); `formats.ts` is the second public surface
+  client-side panels never import directly (confirmed: `grep` shows only
+  `core` imported from `app/components/*.tsx`). The *staged* rehearsal
+  package's `index.ts` uses `export * from "./core"` / `export * from
+  "./formats"` across exactly those two files — acceptable at two files,
+  but should become an explicit named re-export list if this module is
+  ever really extracted, per 5.2's general guidance.
+- *Types*: `DataExchangeRegistry`'s **type** is generic
+  (`Readonly<Record<string, DataExchangeCapabilities>>` — confirmed in the
+  staged `dist/core.d.ts`), so no Tuition360 dataset id leaks into the
+  *type* surface a consumer's compiler sees. The leak is at the **value**
+  level only — the literal `DATA_EXCHANGE_REGISTRY` object — which is the
+  defect recorded in F4, not a `.d.ts` hard failure under 5.3's literal
+  test.
+- *Side effects*: verified none across `core.ts`/`formats.ts`/`csv.ts`
+  /`xlsx.ts`/`json-format.ts`.
+- *Runtime support*: browser / Worker / Node, **subject to adapter
+  dependencies** — confirmed honestly, not assumed: no install scripts, no
+  native binaries, and the actual `/universal` entry points `xlsx.ts`
+  imports contain no `fs`/`child_process`/`net`/`tls` references (checked
+  directly in the resolved dependency tree, not inferred from the
+  dependency's own README claims).
+- *Dependencies*: `read-excel-file`/`write-excel-file` (both MIT per their
+  own `package.json`, small, no install scripts) — retained per the
+  existing Z7 justification; no evidence surfaced this session to revisit
+  that choice.
+- *Security contract*: unchanged from the existing table (owns structural
+  file bounds, parsing safety, formula-neutral export, redacted parse
+  errors; consumer owns authorization/business validation) — reconfirmed
+  by this session's formula-injection and prototype-pollution conformance
+  tests against the staged, installed artifact (7/7 pass).
+- *Versioning*: `0.1.0` if/when extracted; today still internal.
+- *Remaining packaging debt (real, not cosmetic)*: (1) physical boundary
+  crossing into `app/lib/domain/{csv,xlsx,json-format}.ts` blocks direct
+  packing — an F6 move, not done this session; (2) `DATA_EXCHANGE_REGISTRY`
+  bakes Tuition360 dataset ids into the core — a real second-app proof
+  would need this parameterized (caller-supplied registry) or replaced,
+  not merely relocated.
+
+**Request Context**
+- *Purpose*: request correlation, safe logging context and redaction
+  primitives.
+- *Exports*: one file, named exports only.
+- *Types*: staged `dist/index.d.ts` inspected — zero Tuition360 references
+  beyond illustrative doc-comment examples already present in the source
+  (`worker/request-context.ts:55-61`).
+- *Side effects*: verified none.
+- *Runtime support*: **runtime-independent core, but only once its one
+  dependency resolves** — `createRequestId` (the only touchpoint into
+  `@zeren/reusable-auth/logging`) is confirmed to be `crypto.randomUUID()`
+  only, itself edge/browser/Node-safe; the packaging problem is the
+  dependency *declaration*, not the dependency's own runtime behavior.
+- *Dependencies*: `@zeren/reusable-auth` — declared, but (see F4) not
+  resolvable as an external consumer's transitive install today.
+- *Security contract*: unchanged from the existing table (owns
+  correlation id derivation and safe request metadata; consumer owns
+  audit-event definitions and business-level "slow" thresholds).
+- *Versioning*: `0.1.0` if/when extracted.
+- *Remaining packaging debt*: (1) not yet its own directory — trivial
+  structurally, a straight file move; (2) the `reusable-auth` dependency
+  edge needs a real resolution strategy before this package is
+  installable outside a monorepo that colocates both tarballs at the
+  exact expected relative path — either `reusable-auth` moves to a real
+  registry (internal or public) or this package's consumers are told to
+  vendor both tarballs together, which is not a "just declare it in
+  `package.json`" fix.
+
+### License/attribution note (5.9)
+
+No `LICENSE` file exists at the repository root and no `package.json` in
+this repository (root or any `packages/zeren-*`) declares a `license`
+field; all are `"private": true`. `jose`, `read-excel-file`, and
+`write-excel-file` each declare MIT in their own `package.json`. This is a
+factual inventory, not a legal conclusion — a real license/attribution
+review is flagged as needed before any of these modules are distributed
+outside this repository, and none is performed here.
+
+## F6 — Foundation extraction runbook
+
+Not performed this session — this is the checklist and plan for a future
+session, once a second real application exists or extraction is otherwise
+deliberately approved.
+
+### 6.1 Extraction checklist (per module)
+
+1. Re-verify Level-3 conformance (boundary test still passes).
+2. Pack successfully from the module's real, physical location (not a
+   staged copy — for Data Exchange and Request Context this requires the
+   physical moves below *first*).
+3. Install in isolation outside this repository.
+4. Re-confirm zero application-domain imports (source-scan test).
+5. Independent test suite runs against the installed artifact.
+6. All runtime dependencies declared and self-resolving (no `file:`
+   relative paths that only work inside this repo's layout — this
+   directly blocks Request Context today, see F4).
+7. Public API intentionally exported (named exports, not `export *`
+   sprayed across every file).
+8. Physically move the source into its real package location.
+9. Update Tuition360's own imports to depend on the moved package.
+10. Run Tuition360's full regression suite.
+11. Integrate a second real application.
+12. Run that second application's own conformance suite against the
+    package.
+13. Only then consider Level 4 — and only for the module(s) that actually
+    passed step 12, not the whole inventory by association.
+
+### 6.2 Repository structure options
+
+| Option | Description | Fit here |
+|---|---|---|
+| A | One `zeren-products` repo containing independent packages | Best fit today |
+| B | One repository per package | Premature — 4-5 small packages does not justify per-repo CI/release overhead yet |
+| C | Keep packages inside product repositories | What already exists for Pagination/Test Harness (`packages/zeren-*` inside this repo) — the status quo, not a destination |
+
+**Recommendation: Option A**, once a second application exists. Reusable
+Auth is precedent for *packaging* (a `.tgz` + subpath exports) but not for
+*repository structure* — it was built and versioned outside this
+repository already, and this document has no visibility into where. A
+single `zeren-products` repo with independent packages (mirroring what
+`packages/zeren-*` already looks like internally) keeps CI, versioning,
+and issue tracking in one place without forcing lockstep releases (see
+6.3), and avoids the coordination cost of Option B for a package count
+this small. Revisit Option B only if a package's release cadence or
+ownership genuinely diverges enough to need its own CI/permissions.
+
+### 6.3 Versioning model
+
+**Independent versioning per package**, not lockstep. No evidence this
+session supports lockstep: Pagination and Data Exchange have already
+diverged in maturity (Level 3 vs. the classification each module's own
+evidence supports), Test Harness has a real dependency (`jose`) the others
+don't, and Request Context depends on a package (`reusable-auth`) none of
+the others do. Forcing one version number across all four would either
+bump packages with no actual change (noise) or block a ready package
+behind an unready one's fix (the actual harm lockstep versioning causes).
+Trade-off: independent versioning means a consumer taking multiple Zeren
+packages must track compatible versions manually (no single "Zeren
+platform version" to point at) — acceptable here since nothing today
+implies these packages must be adopted as a set.
+
+### 6.4 Dependency graph
+
+```
+reusable-auth       independent (pre-existing, off-limits this session)
+pagination          independent, zero deps
+data-exchange       independent, real deps: read-excel-file, write-excel-file
+request-context     depends on reusable-auth (real, today unresolvable outside this repo — see F4)
+test-harness        independent of the above four; one real dep: jose
+```
+
+No `zeren-core` is proposed. The one real cross-package edge already
+exists (Request Context → Reusable Auth) and is exactly the edge F4 found
+broken for external installation — evidence to fix that edge before
+proposing any new one, not a reason to add a shared base package.
+
+### 6.5 Second-application graduation checklist
+
+- **Data Exchange**: a real unrelated dataset, actual business validation
+  in the second app, at least one real format exercised end-to-end, and —
+  given this session's finding — either the second app's dataset id
+  appears in a *caller-supplied* registry (proving the registry was
+  actually parameterized) or `DATA_EXCHANGE_REGISTRY` is demonstrated to
+  move out of the generic core entirely. No core changes for the second
+  app's own data shape.
+- **Pagination**: a real unrelated ordered/filterable list, stable cursor
+  behavior under concurrent inserts, no domain-specific API modification.
+- **Test Harness**: the second app's own real integration suite, using its
+  own migrations/identity claims/fixtures, with zero changes to
+  `packages/zeren-test-harness/src`.
+- **Request Context**: the second app's real request/logging flow, with
+  the `reusable-auth` dependency-declaration defect actually fixed first
+  (a second app hitting the same `ENOENT` is not a second-app proof, it's
+  a repeat of this session's finding).
+
+### 6.6 Rejection criteria
+
+A module should **not** graduate if the second-app attempt shows:
+
+- The second app needs a domain concept added to the core (Data Exchange's
+  registry problem, if "fixed" by adding the second app's dataset id
+  alongside Tuition360's rather than parameterizing the registry, **is
+  this failure mode**, not a fix).
+- The application has to bypass its own architecture to fit the module.
+- The API accumulates app-specific optional parameters instead of staying
+  general.
+- A hidden runtime assumption surfaces (e.g., an environment global the
+  module secretly relied on).
+- The security-ownership split (module owns X, consumer owns Y) turns out
+  to not hold for the second app.
+
+A failed second-app proof under any of the above is useful evidence and
+should be recorded, not hidden or retried until it looks clean.
+
+## Foundation status document (6.7)
+
+| Capability | Maturity | Evidence | Package readiness | Cross-app status | Blocker | Next proof |
+|---|---|---|---|---|---|---|
+| Reusable Auth | 2 | 16 `worker/*.ts` + 3 `app/*.tsx` + 4 scripts consume it internally | Already packaged (`.tgz` + subpath exports) — precedent, not proof | Unknown outside this repo | No visibility into external consumers | N/A — off-limits to modify |
+| Pagination | 3 | `no-domain-import.test.mjs`; 5 real internal consumers via one entrypoint | **Verified this session**: packs and isolation-installs cleanly with zero dependencies | Single-application | None found | A second app's own list endpoint, same contract, zero core changes |
+| Data Exchange | 2 (own doc still says "INTERNAL MODULE ONLY") | `data-exchange-boundary.test.mjs`; used by 2 real datasets, 3 formats | **Not pack-ready in current location** — boundary-crossing imports (F4); registry hard-codes Tuition360 dataset ids | Single-application | Physical file boundary + non-parameterized registry | Parameterize or replace `DATA_EXCHANGE_REGISTRY`, then physically consolidate before a second-app attempt |
+| Test Harness | 3 | `no-domain-import.test.mjs`, `no-reusable-auth-import.test.mjs`, `production-bundle-isolation.test.mjs` | **Verified this session**: packs and isolation-installs cleanly once `jose` was declared | Single-application | None found | A second app's own HTTP/SQLite integration suite against the installed package |
+| Request Context | 2 | `request-context-boundary.test.mjs`; real consumers in `worker/index.ts` etc. | **Not pack-ready** — `reusable-auth` `file:` dependency does not resolve outside this repo (F4, reproduced) | Single-application | Dependency-declaration defect | Fix the `reusable-auth` resolution path (registry or documented vendoring), then re-attempt isolation install |
+| Share Links | 1 | Cohesive file, `reportVersionId`-coupled throughout | Not assessed — not a candidate | Single-application | Schema coupling, undecomposed | Deferred |
+| Demo Runtime | 1 | `app/lib/runtime/mode.ts`, product-named types | Not assessed — not a candidate | Single-application | Named/typed around the product | Deferred |
+| Validation | 0 | Fully scattered per-domain | Not a candidate | N/A | No shared module exists | N/A |
+| UI Primitives | 1 | `app/components/ui.tsx`, no folder separation | Not assessed — not a candidate | Single-application | No boundary test, mixed with domain components | Deferred |
+| Document Rendering | — (not a capability) | Nothing exists | N/A | N/A | N/A | N/A |
+
+No row above is Level 4. This session's F4 packing/isolation results and F5
+distribution-readiness review are additional Level-3-supporting evidence
+for Pagination and Test Harness, and a documented reason Data Exchange and
+Request Context should **not** be re-labeled Level 3 on the strength of
+this session alone (Data Exchange's own doc already says Level 2 and
+"INTERNAL MODULE ONLY"; Request Context's own doc-implied classification
+is Level 2 for the same `reusable-auth` coupling reason, now additionally
+shown to break physical packaging). No module's classification changed as
+a result of this addendum.
