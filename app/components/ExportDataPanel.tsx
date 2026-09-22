@@ -3,16 +3,14 @@
 import { useState } from "react";
 import { useTuition360Permission } from "../hooks/edu-track";
 import { enabledDataExchangeFormats, type DataExchangeFormatDescriptor } from "../lib/data-exchange/core";
+import { exportResourcesForPanel } from "../lib/domain/export-registry";
 import { Button, Icon, Panel } from "./ui";
 
-const EXPORTS: ReadonlyArray<{ readonly resource: string; readonly label: string; readonly permission: string; readonly description: string }> = [
-  { resource: "students", label: "Students & guardians", permission: "students.read", description: "Roster, contact details, and primary guardian." },
-  { resource: "curriculum", label: "Curriculum catalogue", permission: "curricula.read", description: "Definitions, versions, and lesson counts." },
-  { resource: "enrolments", label: "Enrolments", permission: "enrolments.read", description: "Every student enrolment and its status." },
-  { resource: "lessons", label: "Lesson delivery history", permission: "lessons.read", description: "Delivered and scheduled lesson sessions." },
-  { resource: "reviews", label: "Reviews", permission: "reviews.read", description: "Mid/final review status and outcomes." },
-  { resource: "reports", label: "Reports (metadata)", permission: "reports.read", description: "Report versions — no share links or tokens." },
-];
+// F3 — resource/label/permission/description now come from the single
+// registry (app/lib/domain/export-registry.ts) that worker/export-api.ts
+// also reads, instead of a second hand-maintained list here that could
+// drift from the server's set of supported resources.
+const EXPORTS = exportResourcesForPanel();
 
 async function downloadExport(resource: string, format: DataExchangeFormatDescriptor, onError: (message: string) => void) {
   try {

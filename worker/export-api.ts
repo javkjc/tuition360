@@ -1,6 +1,7 @@
 import type { DataExchangeExportRow } from "../app/lib/data-exchange/core";
 import { resolveFormatAdapter } from "../app/lib/data-exchange/formats";
 import { CURRICULUM_IMPORT_COLUMNS } from "../app/lib/domain/curriculum-import";
+import { EXPORT_RESOURCE_METADATA, type ExportResourceId } from "../app/lib/domain/export-registry";
 import type { EduTrackDatabase } from "../app/data/storage";
 import { authorizeTuition360Request, type Tuition360AuthEnvironment } from "./integration/access-control/route-guard";
 import { D1EduTrackRepository, payloadIntegrityLogFields } from "./repositories/d1-edutrack-repository";
@@ -20,9 +21,9 @@ type CsvRow = DataExchangeExportRow;
  * already gate them, not bundled into a bulk CSV) — see
  * docs/implementation/DATA_PORTABILITY.md for the full rationale per field.
  */
-const EXPORTS: Readonly<Record<string, { readonly permission: string; readonly headers: readonly string[]; readonly rows: (db: EduTrackDatabase) => CsvRow[] }>> = {
+const EXPORTS: Readonly<Record<ExportResourceId, { readonly permission: string; readonly headers: readonly string[]; readonly rows: (db: EduTrackDatabase) => CsvRow[] }>> = {
   students: {
-    permission: "students.read",
+    permission: EXPORT_RESOURCE_METADATA.students.permission,
     headers: ["id", "name", "date_of_birth", "school_level", "assigned_teacher_id", "status", "notes", "primary_guardian_name", "primary_guardian_relationship", "primary_guardian_email", "primary_guardian_phone"],
     rows: (db) => db.students.map((student) => {
       const primaryLink = db.studentGuardians.find((link) => link.studentId === student.id && link.isPrimary);
@@ -43,7 +44,7 @@ const EXPORTS: Readonly<Record<string, { readonly permission: string; readonly h
     }),
   },
   curriculum: {
-    permission: "curricula.read",
+    permission: EXPORT_RESOURCE_METADATA.curriculum.permission,
     headers: ["definition_id", "definition_name", "definition_code", "target_tier", "version_id", "version_number", "status", "published_at", "mid_review_lesson_number", "expected_duration_weeks", "lesson_count"],
     rows: (db) => db.curriculumVersions.map((version) => {
       const definition = db.curriculumDefinitions.find((item) => item.id === version.definitionId);
@@ -70,7 +71,7 @@ const EXPORTS: Readonly<Record<string, { readonly permission: string; readonly h
    * import needs lesson-level content, not a version summary.
    */
   curriculumContent: {
-    permission: "curricula.read",
+    permission: EXPORT_RESOURCE_METADATA.curriculumContent.permission,
     headers: CURRICULUM_IMPORT_COLUMNS,
     rows: (db) => {
       const rows: CsvRow[] = [];
@@ -103,7 +104,7 @@ const EXPORTS: Readonly<Record<string, { readonly permission: string; readonly h
     },
   },
   enrolments: {
-    permission: "enrolments.read",
+    permission: EXPORT_RESOURCE_METADATA.enrolments.permission,
     headers: ["id", "student_id", "curriculum_version_id", "teacher_id", "status", "start_date", "expected_completion_date", "completed_at", "created_at"],
     rows: (db) => db.enrolments.map((enrolment) => ({
       id: enrolment.id,
@@ -118,7 +119,7 @@ const EXPORTS: Readonly<Record<string, { readonly permission: string; readonly h
     })),
   },
   lessons: {
-    permission: "lessons.read",
+    permission: EXPORT_RESOURCE_METADATA.lessons.permission,
     headers: ["id", "student_id", "enrolment_id", "lesson_order", "title", "status", "scheduled_date", "conducted_at", "result_summary"],
     rows: (db) => db.lessonSessions.map((session) => ({
       id: session.id,
@@ -133,7 +134,7 @@ const EXPORTS: Readonly<Record<string, { readonly permission: string; readonly h
     })),
   },
   reviews: {
-    permission: "reviews.read",
+    permission: EXPORT_RESOURCE_METADATA.reviews.permission,
     headers: ["id", "student_id", "enrolment_id", "kind", "status", "due_after_lesson_order", "outcome", "completed_at"],
     rows: (db) => db.reviews.map((review) => ({
       id: review.id,
@@ -147,7 +148,7 @@ const EXPORTS: Readonly<Record<string, { readonly permission: string; readonly h
     })),
   },
   reports: {
-    permission: "reports.read",
+    permission: EXPORT_RESOURCE_METADATA.reports.permission,
     headers: ["id", "student_id", "type", "display_type", "version_number", "status", "published_at", "review_id", "tier_label"],
     rows: (db) => db.reportVersions.map((report) => ({
       id: report.id,
