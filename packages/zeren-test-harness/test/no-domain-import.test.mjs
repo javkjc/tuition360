@@ -28,6 +28,11 @@ const DOMAIN_PATH_MARKERS = [
   "app/data",
   "worker/repositories",
   "worker/domain-validation",
+  // Application UI code (Z8, 8.9): a generic test-infrastructure module has
+  // no business rendering — or even importing — application React
+  // components, whatever directory they happen to live in.
+  "app/components",
+  ".tsx",
 ];
 
 async function listSourceFiles(dir) {

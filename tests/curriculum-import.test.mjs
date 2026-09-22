@@ -20,6 +20,7 @@ import { handleCurriculumImportPreview, handleCurriculumImportCommit, handleCurr
 import { handleExportRequest } from "../worker/export-api.ts";
 import { D1EduTrackRepository } from "../worker/repositories/d1-edutrack-repository.ts";
 import { FULL_ACCESS_SCOPE } from "../worker/integration/access-control/access-scope.ts";
+import { buildXlsxTable, arrayBufferToBase64 } from "./xlsx-fixture.mjs";
 
 const NO_MANAGE_PERMISSIONS = ALL_PERMISSIONS.filter((key) => key !== "curricula.manage");
 
@@ -69,7 +70,7 @@ test("preview: a valid grouped curriculum (one definition row + a continuation l
   const { privateKey, environment, options, applicationD1 } = await buildEnvironment();
   const caller = makeCaller(privateKey, environment);
   const csv = twoLessonCsv("IMP-001");
-  const { request } = await caller("POST", "/api/import/curriculum/preview", { csv });
+  const { request } = await caller("POST", "/api/import/curriculum/preview", { format: "csv", content: csv });
   const response = await handleCurriculumImportPreview(request, environment, options);
   assert.equal(response.status, 200);
   const body = await response.json();
@@ -87,7 +88,7 @@ test("preview: a curriculum_code matching an existing definition is flagged as a
   const existingCode = dataset.curriculumDefinitions[0].code;
   const caller = makeCaller(privateKey, environment);
   const csv = twoLessonCsv(existingCode);
-  const { request } = await caller("POST", "/api/import/curriculum/preview", { csv });
+  const { request } = await caller("POST", "/api/import/curriculum/preview", { format: "csv", content: csv });
   const response = await handleCurriculumImportPreview(request, environment, options);
   const body = await response.json();
   assert.equal(body.rows[0].status, "duplicate");
@@ -98,7 +99,7 @@ test("preview: a continuation row for a curriculum_code with no introducing defi
   const { privateKey, environment, options } = await buildEnvironment();
   const caller = makeCaller(privateKey, environment);
   const csv = `${HEADER}\nIMP-ORPHAN,,,,,,,,Orphan Lesson,Overview,Objective,Activity\n`;
-  const { request } = await caller("POST", "/api/import/curriculum/preview", { csv });
+  const { request } = await caller("POST", "/api/import/curriculum/preview", { format: "csv", content: csv });
   const response = await handleCurriculumImportPreview(request, environment, options);
   const body = await response.json();
   assert.equal(response.status, 200);
@@ -111,7 +112,7 @@ test("preview: an invalid lesson field is reported as an invalid row", async () 
   const { privateKey, environment, options } = await buildEnvironment();
   const caller = makeCaller(privateKey, environment);
   const csv = `${HEADER}\nIMP-BADLESSON,Name,Desc,tier_b,${ASSESSMENT_ID},1,6,Reqs,,Overview,,\n`;
-  const { request } = await caller("POST", "/api/import/curriculum/preview", { csv });
+  const { request } = await caller("POST", "/api/import/curriculum/preview", { format: "csv", content: csv });
   const response = await handleCurriculumImportPreview(request, environment, options);
   const body = await response.json();
   assert.equal(body.rows[0].status, "invalid");
@@ -121,16 +122,16 @@ test("preview: an invalid lesson field is reported as an invalid row", async () 
 test("preview: malformed CSV is rejected with a clear error, not a 500", async () => {
   const { privateKey, environment, options } = await buildEnvironment();
   const caller = makeCaller(privateKey, environment);
-  const { request } = await caller("POST", "/api/import/curriculum/preview", { csv: 'curriculum_code\n"unterminated\n' });
+  const { request } = await caller("POST", "/api/import/curriculum/preview", { format: "csv", content: 'curriculum_code\n"unterminated\n' });
   const response = await handleCurriculumImportPreview(request, environment, options);
   assert.equal(response.status, 400);
-  assert.equal((await response.json()).error, "invalid_csv");
+  assert.equal((await response.json()).error, "invalid_import_file");
 });
 
 test("preview: permission failure — a caller without curricula.manage is rejected", async () => {
   const { privateKey, environment, options } = await buildEnvironment({ permissions: NO_MANAGE_PERMISSIONS });
   const caller = makeCaller(privateKey, environment);
-  const { request } = await caller("POST", "/api/import/curriculum/preview", { csv: twoLessonCsv("IMP-002") });
+  const { request } = await caller("POST", "/api/import/curriculum/preview", { format: "csv", content: twoLessonCsv("IMP-002") });
   const response = await handleCurriculumImportPreview(request, environment, options);
   assert.ok([401, 403].includes(response.status));
 });
@@ -143,7 +144,7 @@ test("commit: a grouped curriculum is created through the exact same route as ma
   const { privateKey, environment, options } = await buildEnvironment();
   const caller = makeCaller(privateKey, environment);
   const csv = twoLessonCsv("IMP-010");
-  const { request } = await caller("POST", "/api/import/curriculum/commit", { csv });
+  const { request } = await caller("POST", "/api/import/curriculum/commit", { format: "csv", content: csv });
   const response = await handleCurriculumImportCommit(request, environment, options);
   assert.equal(response.status, 200, JSON.stringify(await response.clone().json().catch(() => null)));
   const body = await response.json();
@@ -175,7 +176,7 @@ test("commit: a duplicate curriculum_code is skipped for every row in the group,
   const existingDefinitionId = dataset.curriculumDefinitions[0].id;
   const caller = makeCaller(privateKey, environment);
   const csv = twoLessonCsv(existingCode);
-  const { request } = await caller("POST", "/api/import/curriculum/commit", { csv });
+  const { request } = await caller("POST", "/api/import/curriculum/commit", { format: "csv", content: csv });
   const response = await handleCurriculumImportCommit(request, environment, options);
   const body = await response.json();
   assert.deepEqual(body.summary, { totalRows: 2, created: 0, skipped: 2, error: 0 });
@@ -192,7 +193,7 @@ test("commit: a row referencing an unknown assessment definition surfaces the sa
   const { privateKey, environment, options } = await buildEnvironment();
   const caller = makeCaller(privateKey, environment);
   const csv = `${HEADER}\nIMP-020,Name,Desc,tier_b,ASSESS-DOES-NOT-EXIST,1,6,Reqs,Lesson One,Overview,Objective,Activity\n`;
-  const { request } = await caller("POST", "/api/import/curriculum/commit", { csv });
+  const { request } = await caller("POST", "/api/import/curriculum/commit", { format: "csv", content: csv });
   const response = await handleCurriculumImportCommit(request, environment, options);
   const body = await response.json();
   assert.equal(body.rows[0].status, "error");
@@ -205,7 +206,7 @@ test("commit: mixed rows — an invalid lesson row is reported as an error but d
   const csv = `${HEADER}\n`
     + `IMP-030,Name,Desc,tier_b,${ASSESSMENT_ID},1,6,Reqs,Good Lesson,Overview,Objective,Activity\n`
     + `IMP-030,,,,,,,,,,,\n`; // second row: blank lesson title
-  const { request } = await caller("POST", "/api/import/curriculum/commit", { csv });
+  const { request } = await caller("POST", "/api/import/curriculum/commit", { format: "csv", content: csv });
   const response = await handleCurriculumImportCommit(request, environment, options);
   const body = await response.json();
   assert.equal(body.rows.length, 2, "every row must appear in the result — none silently dropped");
@@ -225,7 +226,7 @@ test("commit: permission failure — a caller without curricula.manage is reject
   const { privateKey, environment, options, applicationD1 } = await buildEnvironment({ permissions: NO_MANAGE_PERMISSIONS });
   const caller = makeCaller(privateKey, environment);
   const csv = twoLessonCsv("IMP-040");
-  const { request } = await caller("POST", "/api/import/curriculum/commit", { csv });
+  const { request } = await caller("POST", "/api/import/curriculum/commit", { format: "csv", content: csv });
   const response = await handleCurriculumImportCommit(request, environment, options);
   assert.ok([401, 403].includes(response.status));
 
@@ -239,10 +240,10 @@ test("commit: retry behaviour — re-submitting the same file after a prior comm
   const caller = makeCaller(privateKey, environment);
   const csv = twoLessonCsv("IMP-050");
 
-  const first = await handleCurriculumImportCommit((await caller("POST", "/api/import/curriculum/commit", { csv })).request, environment, options);
+  const first = await handleCurriculumImportCommit((await caller("POST", "/api/import/curriculum/commit", { format: "csv", content: csv })).request, environment, options);
   assert.deepEqual((await first.json()).summary, { totalRows: 2, created: 2, skipped: 0, error: 0 });
 
-  const second = await handleCurriculumImportCommit((await caller("POST", "/api/import/curriculum/commit", { csv })).request, environment, options);
+  const second = await handleCurriculumImportCommit((await caller("POST", "/api/import/curriculum/commit", { format: "csv", content: csv })).request, environment, options);
   assert.deepEqual((await second.json()).summary, { totalRows: 2, created: 0, skipped: 2, error: 0 });
 
   const repository = new D1EduTrackRepository(environment.DB, FULL_ACCESS_SCOPE);
@@ -258,7 +259,7 @@ test("export/curriculumContent + reimport round-trip: exporting an imported curr
   const { privateKey, environment, options } = await buildEnvironment();
   const caller = makeCaller(privateKey, environment);
   const importCsv = twoLessonCsv("IMP-060");
-  await handleCurriculumImportCommit((await caller("POST", "/api/import/curriculum/commit", { csv: importCsv })).request, environment, options);
+  await handleCurriculumImportCommit((await caller("POST", "/api/import/curriculum/commit", { format: "csv", content: importCsv })).request, environment, options);
 
   const exportResponse = await handleExportRequest((await caller("GET", "/api/export/curriculumContent")).request, environment, "curriculumContent", options);
   assert.equal(exportResponse.status, 200);
@@ -276,7 +277,7 @@ test("export/curriculumContent + reimport round-trip: exporting an imported curr
   const ownRows = exportedLines.slice(1).filter((line) => line.startsWith("IMP-060,"));
   assert.equal(ownRows.length, 2, "expected exactly the two lessons just imported");
   const reimportCsv = [header, ...ownRows.map((line) => line.replace("IMP-060", "IMP-060-COPY"))].join("\r\n") + "\r\n";
-  const reimportResponse = await handleCurriculumImportCommit((await caller("POST", "/api/import/curriculum/commit", { csv: reimportCsv })).request, environment, options);
+  const reimportResponse = await handleCurriculumImportCommit((await caller("POST", "/api/import/curriculum/commit", { format: "csv", content: reimportCsv })).request, environment, options);
   const reimportBody = await reimportResponse.json();
   assert.deepEqual(reimportBody.summary, { totalRows: 2, created: 2, skipped: 0, error: 0 });
 
@@ -286,4 +287,81 @@ test("export/curriculumContent + reimport round-trip: exporting an imported curr
   assert.ok(copy);
   const copyTemplates = database.lessonTemplates.filter((item) => item.curriculumVersionId === database.curriculumVersions.find((v) => v.definitionId === copy.id).id);
   assert.deepEqual(copyTemplates.map((item) => item.title).sort(), ["Lesson One", "Lesson Two"]);
+});
+
+// ---------------------------------------------------------------------------
+// XLSX — same grouped-rows route, a binary format
+// ---------------------------------------------------------------------------
+
+const HEADER_COLUMNS = HEADER.split(",");
+
+function twoLessonXlsxUpload(code) {
+  const rows = [
+    [code, "Imported Curriculum", "A description", "tier_b", ASSESSMENT_ID, "1", "6", "Complete the checklist", "Lesson One", "Overview one", "Objective A;Objective B", "Activity A;Activity B"],
+    [code, "", "", "", "", "", "", "", "Lesson Two", "Overview two", "Objective C", "Activity C"],
+  ];
+  const buffer = buildXlsxTable(HEADER_COLUMNS, rows);
+  return { format: "xlsx", content: arrayBufferToBase64(buffer) };
+}
+
+test("preview: a valid grouped curriculum submitted as XLSX reports both rows as valid, exactly like the equivalent CSV, and performs no writes", async () => {
+  const { privateKey, environment, options, applicationD1 } = await buildEnvironment();
+  const caller = makeCaller(privateKey, environment);
+  const { request } = await caller("POST", "/api/import/curriculum/preview", twoLessonXlsxUpload("IMP-XLSX-001"));
+  const response = await handleCurriculumImportPreview(request, environment, options);
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.deepEqual(body.summary, { totalRows: 2, valid: 2, invalid: 0, duplicate: 0 });
+  assert.equal(body.rows[0].status, "valid");
+  assert.equal(body.rows[1].status, "valid");
+
+  const before = await readCurricula(applicationD1);
+  assert.equal(before.curriculumDefinitions.some((item) => item.code === "IMP-XLSX-001"), false, "preview must not write anything");
+});
+
+test("commit: a grouped curriculum submitted as XLSX is created through the exact same route as CSV import, as a brand-new v1 draft with its lessons in order", async () => {
+  const { privateKey, environment, options } = await buildEnvironment();
+  const caller = makeCaller(privateKey, environment);
+  const { request } = await caller("POST", "/api/import/curriculum/commit", twoLessonXlsxUpload("IMP-XLSX-010"));
+  const response = await handleCurriculumImportCommit(request, environment, options);
+  assert.equal(response.status, 200, JSON.stringify(await response.clone().json().catch(() => null)));
+  const body = await response.json();
+  assert.deepEqual(body.summary, { totalRows: 2, created: 2, skipped: 0, error: 0 });
+
+  const repository = new D1EduTrackRepository(environment.DB, FULL_ACCESS_SCOPE);
+  const database = await repository.load();
+  const definition = database.curriculumDefinitions.find((item) => item.code === "IMP-XLSX-010");
+  assert.ok(definition, "the curriculum definition was actually persisted");
+  const version = database.curriculumVersions.find((item) => item.definitionId === definition.id);
+  const templates = database.lessonTemplates
+    .filter((item) => item.curriculumVersionId === version.id)
+    .sort((left, right) => left.order - right.order);
+  assert.deepEqual(templates.map((item) => item.title), ["Lesson One", "Lesson Two"]);
+});
+
+test("preview: a malformed (corrupt) .xlsx file is rejected with a clear 400, not a 500", async () => {
+  const { privateKey, environment, options } = await buildEnvironment();
+  const caller = makeCaller(privateKey, environment);
+  const corruptBuffer = buildXlsxTable(HEADER_COLUMNS, [["IMP-XLSX-BAD", "Name", "Desc", "tier_b", ASSESSMENT_ID, "1", "6", "Reqs", "Lesson", "Overview", "", ""]]);
+  const corrupt = new Uint8Array(corruptBuffer);
+  corrupt.fill(0xff, corrupt.length - 120, corrupt.length); // shred the central directory
+  const { request } = await caller("POST", "/api/import/curriculum/preview", { format: "xlsx", content: arrayBufferToBase64(corrupt.buffer) });
+  const response = await handleCurriculumImportPreview(request, environment, options);
+  assert.equal(response.status, 400);
+  assert.equal((await response.json()).error, "invalid_import_file");
+});
+
+test("commit: a malformed (non-spreadsheet) .xlsx file is rejected before any write is attempted", async () => {
+  const { privateKey, environment, options, applicationD1 } = await buildEnvironment();
+  const caller = makeCaller(privateKey, environment);
+  const notASpreadsheet = arrayBufferToBase64(new TextEncoder().encode("this is plain text, not a workbook").buffer);
+  const { request } = await caller("POST", "/api/import/curriculum/commit", { format: "xlsx", content: notASpreadsheet });
+  const response = await handleCurriculumImportCommit(request, environment, options);
+  assert.equal(response.status, 400);
+  assert.equal((await response.json()).error, "invalid_import_file");
+
+  const applicationRepository = new D1EduTrackRepository(applicationD1, FULL_ACCESS_SCOPE);
+  const curricula = (await applicationRepository.readResource("curricula")).payload;
+  const seedCodes = new Set(buildSeedDatabase().curriculumDefinitions.map((item) => item.code));
+  assert.equal(curricula.curriculumDefinitions.filter((item) => !seedCodes.has(item.code)).length, 0, "no curriculum from a rejected file may be written");
 });
