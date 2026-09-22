@@ -269,6 +269,65 @@ candidates yet: Request Context is Level 2 and depends on
 a second application also depends on that package; Share Links is
 schema-coupled and undecomposed; Document Rendering does not exist.
 
+## Package-readiness session addendum (F1–F3, this session)
+
+- **Package metadata docs added**: `app/lib/data-exchange/README.md` and
+  `worker/REQUEST_CONTEXT_README.md`, in the same purpose/runtime/entry
+  points/deps/peer deps/non-goals/maturity shape as
+  `packages/zeren-pagination/README.md` and
+  `packages/zeren-test-harness/README.md`. Both new docs explain, and stand
+  by, why the underlying code was **not** physically moved into
+  `packages/zeren-*` this session — that would be a large, mechanical but
+  import-path-touching diff outside a hardening-only session's scope, and
+  neither module's classification changes as a result of adding the doc.
+- **Export-resource metadata consolidated**: `worker/export-api.ts`'s
+  `EXPORTS` table and `app/components/ExportDataPanel.tsx`'s own,
+  independently hand-maintained `EXPORTS` array duplicated the same
+  resource/permission list (and had already silently drifted — the panel's
+  list omitted `curriculumContent` with no note saying that was
+  deliberate). Both now read from one registry,
+  `app/lib/domain/export-registry.ts` (`EXPORT_RESOURCE_METADATA`,
+  `EXPORT_RESOURCE_ORDER`, `exportResourcesForPanel`). This lives in
+  `app/lib/domain/`, not `app/lib/data-exchange/`, because it names
+  Tuition360 resources by design — exactly what the generic data-exchange
+  core documents itself as never containing.
+- **Security re-audit (credential-in-log-line pattern) re-checked against
+  newer surfaces**: the Z6 finding was a guardian bearer token logged via
+  the raw request pathname (`worker/parent-report.ts`'s
+  `/api/parent/report/<token>` route), fixed by `routeClassOf`. This
+  session re-checked the same pattern — a secret or opaque identifier
+  reaching a log line, error message, or audit trail — against the
+  XLSX/JSON data-exchange adapters and the import/export/curriculum-import
+  routes, which did not exist or were not in scope at Z6. Findings:
+  - The upload envelope (`readDataExchangeUpload`,
+    `app/lib/data-exchange/formats.ts`) is `{ format, content }` only — a
+    client-supplied filename is never read into it, so there is no
+    "uploaded filename logged" vector to close in this codebase's current
+    upload design (files are never sent with their original name; the
+    browser only sends format + base64/text content).
+  - Every catch block in `worker/import-export-api.ts`,
+    `worker/curriculum-import-api.ts`, and `worker/export-api.ts` logs only
+    `errorName(error)` and `payloadIntegrityLogFields(error)` (resource
+    type + internal record id) server-side — never `error.message`,
+    `error.stack`, or a stringified raw error, which is what could in
+    principle carry hostile upload content into a log line.
+  - `worker/share-api.ts`/`worker/repositories/d1-edutrack-repository.ts`
+    hash every report-share token before storage and never log a raw
+    token; `ReportShare.token` is explicitly excluded from every export
+    (`worker/export-api.ts`'s own doc comment, confirmed unchanged).
+  - **No new leak found.** This is now enforced, not just asserted:
+    `tests/log-leakage-audit.test.mjs` (new this session) asserts the
+    upload envelope's shape and statically checks every logger call site
+    in the three files above for `error.message`/`error.stack`/
+    `String(error)`, so a future change reintroducing raw error content
+    into a log field fails the build immediately, the same way
+    `tests/request-context.test.mjs` already does for the original
+    path-leak bug.
+
+None of the above advances any module's Level classification beyond what
+the existing table says — this addendum is corroborating evidence and
+closed gaps, not new maturity.
+
 ## How a capability graduates
 
 1. It is written with zero Tuition360-entity imports (Level 1).
