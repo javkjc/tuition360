@@ -1,4 +1,5 @@
-import { stringifyCsv } from "../app/lib/domain/csv";
+import type { DataExchangeExportRow } from "../app/lib/data-exchange/core";
+import { resolveFormatAdapter } from "../app/lib/data-exchange/formats";
 import { CURRICULUM_IMPORT_COLUMNS } from "../app/lib/domain/curriculum-import";
 import type { EduTrackDatabase } from "../app/data/storage";
 import { authorizeTuition360Request, type Tuition360AuthEnvironment } from "./integration/access-control/route-guard";
@@ -8,7 +9,8 @@ import { errorName, type AccessIdentityConfiguration } from "@zeren/reusable-aut
 
 type ExportAuthorizationOptions = Readonly<Pick<AccessIdentityConfiguration, "keySet" | "now">>;
 
-type CsvRow = Readonly<Record<string, string | number | boolean | null>>;
+/** Canonical export row — the same shape every format adapter serialises. */
+type CsvRow = DataExchangeExportRow;
 
 /**
  * Every supported export, its required permission, CSV column order, and
@@ -168,34 +170,46 @@ export function isExportResource(value: string): value is ExportResource {
 }
 
 /**
- * GET /api/export/:resource — a CSV export of one centre-owned data area.
- * Every cell goes through `stringifyCsv`'s formula-injection neutralization.
+ * GET /api/export/:resource?format=csv|xlsx|json — an export of one
+ * centre-owned data area.
+ *
+ * `format` defaults to `csv` so existing links keep working, and is validated
+ * against the capability registry server-side (a disabled or unknown format
+ * is a 400, never a silent fallback). Every format — CSV included — is
+ * serialised through the `DataExchangeFormatAdapter` contract rather than
+ * calling a serialiser directly, so there is exactly one export path and the
+ * per-format safety rules (CSV formula neutralisation, XLSX string-typed
+ * cells) cannot be bypassed by adding a route.
+ *
  * Bounded by the same repository read every other page already uses (no new
- * unbounded query path) and requires the same `.read` permission the
- * in-app view for that data already enforces.
+ * unbounded query path) and requires the same `.read` permission the in-app
+ * view for that data already enforces.
  */
 export async function handleExportRequest(request: Request, environment: Tuition360AuthEnvironment, resource: ExportResource, authorizationOptions: ExportAuthorizationOptions = {}): Promise<Response> {
   if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
   const definition = EXPORTS[resource];
   const authorization = await authorizeTuition360Request(request, environment, definition.permission, authorizationOptions);
   if (authorization instanceof Response) return authorization;
+  const formatId = new URL(request.url).searchParams.get("format") ?? "csv";
+  const adapter = resolveFormatAdapter(resource, "export", formatId);
+  if (!adapter) return Response.json({ error: "unsupported_export_format" }, { status: 400 });
   if (!environment.DB) return Response.json({ error: "production_storage_unavailable" }, { status: 503 });
 
   try {
     const repository = new D1EduTrackRepository(environment.DB, authorization.scope);
     const database = await repository.load();
-    const csv = stringifyCsv(definition.headers, definition.rows(database));
-    return new Response(csv, {
+    const serialized = await adapter.serialize(definition.headers, definition.rows(database));
+    return new Response(serialized, {
       headers: {
-        "Content-Type": "text/csv; charset=utf-8",
-        "Content-Disposition": `attachment; filename="tuition360-${resource}.csv"`,
+        "Content-Type": adapter.mimeType,
+        "Content-Disposition": `attachment; filename="tuition360-${resource}${adapter.extensions[0]}"`,
         "Cache-Control": "no-store",
       },
     });
   } catch (error: unknown) {
     createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({
       event: "tuition360.export.failed",
-      fields: { resource, errorName: errorName(error), ...payloadIntegrityLogFields(error) },
+      fields: { resource, format: formatId, errorName: errorName(error), ...payloadIntegrityLogFields(error) },
     });
     return Response.json({ error: "export_failed" }, { status: 500 });
   }

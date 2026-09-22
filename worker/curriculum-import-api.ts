@@ -1,4 +1,5 @@
-import { CSV_FORMAT_ADAPTER, countByStatus, isImportFileParseError, parseImportFile } from "../app/lib/data-exchange/core";
+import { CSV_FORMAT_ADAPTER, countByStatus, isImportFileParseError, parseImportFile, type DataExchangeFormatAdapter } from "../app/lib/data-exchange/core";
+import { isDataExchangeUploadError, readDataExchangeUpload } from "../app/lib/data-exchange/formats";
 import {
   CURRICULUM_IMPORT_TEMPLATE_CSV,
   groupCurriculumImportRows,
@@ -29,15 +30,13 @@ type ImportAuthorizationOptions = Readonly<Pick<AccessIdentityConfiguration, "ke
 
 const MAX_IMPORT_ROWS = 500;
 
+/** Registry key for this dataset — see DATA_EXCHANGE_REGISTRY in app/lib/data-exchange/core.ts. */
+const DATASET = "curriculum";
+
 interface JsonRecord { [key: string]: unknown }
 
 function isRecord(value: unknown): value is JsonRecord {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function readCsvField(body: unknown): string | null {
-  if (!isRecord(body)) return null;
-  return typeof body.csv === "string" ? body.csv : null;
 }
 
 type PreviewRowStatus = "valid" | "invalid" | "duplicate";
@@ -69,8 +68,8 @@ export async function handleCurriculumImportTemplate(request: Request, environme
   });
 }
 
-function parseRows(csvText: string): { readonly rowResults: ReturnType<typeof parseCurriculumImportRow>[] } | { readonly parseError: string } {
-  const parsed = parseImportFile(csvText, CSV_FORMAT_ADAPTER, MAX_IMPORT_ROWS);
+async function parseRows(content: string | ArrayBuffer, format: DataExchangeFormatAdapter): Promise<{ readonly rowResults: ReturnType<typeof parseCurriculumImportRow>[] } | { readonly parseError: string }> {
+  const parsed = await parseImportFile(content, format, MAX_IMPORT_ROWS);
   if (isImportFileParseError(parsed)) return { parseError: parsed.parseError };
   const rowResults = parsed.rows.map((row, index) => parseCurriculumImportRow(row, index + 2)); // +2: header is row 1, data starts at row 2
   return { rowResults };
@@ -89,11 +88,11 @@ export async function handleCurriculumImportPreview(request: Request, environmen
   if (!environment.DB) return Response.json({ error: "production_storage_unavailable" }, { status: 503 });
 
   const body = await request.json().catch(() => null);
-  const csvText = readCsvField(body);
-  if (csvText === null) return Response.json({ error: "invalid_import_request" }, { status: 400 });
+  const upload = readDataExchangeUpload(body, DATASET);
+  if (isDataExchangeUploadError(upload)) return Response.json({ error: upload.error }, { status: 400 });
 
-  const parseResult = parseRows(csvText);
-  if ("parseError" in parseResult) return Response.json({ error: "invalid_csv", message: parseResult.parseError }, { status: 400 });
+  const parseResult = await parseRows(upload.content, upload.adapter);
+  if ("parseError" in parseResult) return Response.json({ error: "invalid_import_file", message: parseResult.parseError }, { status: 400 });
 
   try {
     const repository = new D1EduTrackRepository(environment.DB, authorization.scope);
@@ -148,11 +147,11 @@ export async function handleCurriculumImportCommit(request: Request, environment
   if (!environment.DB) return Response.json({ error: "production_storage_unavailable" }, { status: 503 });
 
   const body = await request.json().catch(() => null);
-  const csvText = readCsvField(body);
-  if (csvText === null) return Response.json({ error: "invalid_import_request" }, { status: 400 });
+  const upload = readDataExchangeUpload(body, DATASET);
+  if (isDataExchangeUploadError(upload)) return Response.json({ error: upload.error }, { status: 400 });
 
-  const parseResult = parseRows(csvText);
-  if ("parseError" in parseResult) return Response.json({ error: "invalid_csv", message: parseResult.parseError }, { status: 400 });
+  const parseResult = await parseRows(upload.content, upload.adapter);
+  if ("parseError" in parseResult) return Response.json({ error: "invalid_import_file", message: parseResult.parseError }, { status: 400 });
 
   try {
     const repository = new D1EduTrackRepository(environment.DB, authorization.scope);

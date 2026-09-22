@@ -19,6 +19,7 @@ import { handleStudentsImportPreview, handleStudentsImportCommit, handleStudentI
 import { handleT1Request } from "../worker/t1-api.ts";
 import { D1EduTrackRepository } from "../worker/repositories/d1-edutrack-repository.ts";
 import { FULL_ACCESS_SCOPE } from "../worker/integration/access-control/access-scope.ts";
+import { buildXlsxTable, arrayBufferToBase64 } from "./xlsx-fixture.mjs";
 
 const NO_MANAGE_PERMISSIONS = ALL_PERMISSIONS.filter((key) => key !== "students.manage");
 
@@ -61,7 +62,7 @@ test("preview: a valid CSV reports every row as valid with no writes performed",
   const { privateKey, environment, options, applicationD1 } = await buildEnvironment();
   const caller = makeCaller(privateKey, environment);
   const csv = `${HEADER}\nNew Student One,2018-05-01,Primary 2,STF-tan,,Guardian One,Mother,guardian1@example.invalid,+65 9000 0001\n`;
-  const { request } = await caller("POST", "/api/import/students/preview", { csv });
+  const { request } = await caller("POST", "/api/import/students/preview", { format: "csv", content: csv });
   const response = await handleStudentsImportPreview(request, environment, options);
   assert.equal(response.status, 200);
   const body = await response.json();
@@ -76,7 +77,7 @@ test("preview: a required field missing is reported as an invalid row, not a who
   const { privateKey, environment, options } = await buildEnvironment();
   const caller = makeCaller(privateKey, environment);
   const csv = `${HEADER}\n,2018-05-01,Primary 2,STF-tan,,,,,\nValid Student,2018-06-01,Primary 2,STF-tan,,,,,\n`;
-  const { request } = await caller("POST", "/api/import/students/preview", { csv });
+  const { request } = await caller("POST", "/api/import/students/preview", { format: "csv", content: csv });
   const response = await handleStudentsImportPreview(request, environment, options);
   const body = await response.json();
   assert.equal(response.status, 200);
@@ -91,7 +92,7 @@ test("preview: a row matching an existing student's name+DOB is flagged as a dup
   const existing = dataset.students[0];
   const caller = makeCaller(privateKey, environment);
   const csv = `${HEADER}\n${existing.name},${existing.dateOfBirth},Primary 2,STF-tan,,,,,\n`;
-  const { request } = await caller("POST", "/api/import/students/preview", { csv });
+  const { request } = await caller("POST", "/api/import/students/preview", { format: "csv", content: csv });
   const response = await handleStudentsImportPreview(request, environment, options);
   const body = await response.json();
   assert.equal(body.rows[0].status, "duplicate");
@@ -100,11 +101,11 @@ test("preview: a row matching an existing student's name+DOB is flagged as a dup
 test("preview: malformed CSV is rejected with a clear error, not a 500 or a partial parse", async () => {
   const { privateKey, environment, options } = await buildEnvironment();
   const caller = makeCaller(privateKey, environment);
-  const { request } = await caller("POST", "/api/import/students/preview", { csv: 'student_name\n"unterminated\n' });
+  const { request } = await caller("POST", "/api/import/students/preview", { format: "csv", content: 'student_name\n"unterminated\n' });
   const response = await handleStudentsImportPreview(request, environment, options);
   assert.equal(response.status, 400);
   const body = await response.json();
-  assert.equal(body.error, "invalid_csv");
+  assert.equal(body.error, "invalid_import_file");
 });
 
 test("preview: oversized field is reported as an invalid row", async () => {
@@ -112,7 +113,7 @@ test("preview: oversized field is reported as an invalid row", async () => {
   const caller = makeCaller(privateKey, environment);
   const oversizedName = "x".repeat(200);
   const csv = `${HEADER}\n${oversizedName},2018-05-01,Primary 2,STF-tan,,,,,\n`;
-  const { request } = await caller("POST", "/api/import/students/preview", { csv });
+  const { request } = await caller("POST", "/api/import/students/preview", { format: "csv", content: csv });
   const response = await handleStudentsImportPreview(request, environment, options);
   const body = await response.json();
   assert.equal(body.rows[0].status, "invalid");
@@ -122,7 +123,7 @@ test("preview: oversized field is reported as an invalid row", async () => {
 test("preview: permission failure — a caller without students.manage is rejected", async () => {
   const { privateKey, environment, options } = await buildEnvironment({ permissions: NO_MANAGE_PERMISSIONS });
   const caller = makeCaller(privateKey, environment);
-  const { request } = await caller("POST", "/api/import/students/preview", { csv: `${HEADER}\nA,2018-05-01,P1,STF-tan,,,,,\n` });
+  const { request } = await caller("POST", "/api/import/students/preview", { format: "csv", content: `${HEADER}\nA,2018-05-01,P1,STF-tan,,,,,\n` });
   const response = await handleStudentsImportPreview(request, environment, options);
   assert.ok([401, 403].includes(response.status));
 });
@@ -135,7 +136,7 @@ test("commit: a valid row is created through the exact same route as manual crea
   const { privateKey, environment, options, applicationD1 } = await buildEnvironment();
   const caller = makeCaller(privateKey, environment);
   const csv = `${HEADER}\nImported Student,2018-05-01,Primary 2,STF-tan,Some notes here,Imported Guardian,Mother,guardian@example.invalid,+65 9000 0002\n`;
-  const { request } = await caller("POST", "/api/import/students/commit", { csv });
+  const { request } = await caller("POST", "/api/import/students/commit", { format: "csv", content: csv });
   const response = await handleStudentsImportCommit(request, environment, options);
   assert.equal(response.status, 200, JSON.stringify(await response.clone().json().catch(() => null)));
   const body = await response.json();
@@ -174,7 +175,7 @@ test("commit: mixed valid/invalid rows — valid rows commit, invalid rows are r
     + ",2018-05-01,Primary 2,STF-tan,,,,,\n" // missing name
     + "Another Good Student,2018-05-02,Primary 2,STF-tan,,,,,\n"
     + "Bad Date Student,not-a-date,Primary 2,STF-tan,,,,,\n";
-  const { request } = await caller("POST", "/api/import/students/commit", { csv });
+  const { request } = await caller("POST", "/api/import/students/commit", { format: "csv", content: csv });
   const response = await handleStudentsImportCommit(request, environment, options);
   const body = await response.json();
   assert.equal(response.status, 200);
@@ -191,7 +192,7 @@ test("commit: a duplicate row is skipped, not created, and reported as such", as
   const existing = dataset.students[0];
   const caller = makeCaller(privateKey, environment);
   const csv = `${HEADER}\n${existing.name},${existing.dateOfBirth},Primary 2,STF-tan,,,,,\n`;
-  const { request } = await caller("POST", "/api/import/students/commit", { csv });
+  const { request } = await caller("POST", "/api/import/students/commit", { format: "csv", content: csv });
   const response = await handleStudentsImportCommit(request, environment, options);
   const body = await response.json();
   assert.deepEqual(body.summary, { totalRows: 1, created: 0, skipped: 1, errored: 0 });
@@ -205,7 +206,7 @@ test("commit: a row referencing a nonexistent teacher surfaces the same domain e
   const { privateKey, environment, options } = await buildEnvironment();
   const caller = makeCaller(privateKey, environment);
   const csv = `${HEADER}\nGhost Teacher Student,2018-05-01,Primary 2,STF-does-not-exist,,,,,\n`;
-  const { request } = await caller("POST", "/api/import/students/commit", { csv });
+  const { request } = await caller("POST", "/api/import/students/commit", { format: "csv", content: csv });
   const response = await handleStudentsImportCommit(request, environment, options);
   const body = await response.json();
   assert.equal(body.rows[0].status, "error");
@@ -216,7 +217,7 @@ test("commit: Unicode student/guardian names import and round-trip correctly", a
   const { privateKey, environment, options } = await buildEnvironment();
   const caller = makeCaller(privateKey, environment);
   const csv = `${HEADER}\n张三,2018-05-01,Primary 2,STF-tan,,李四,Mother,,\n`;
-  const { request } = await caller("POST", "/api/import/students/commit", { csv });
+  const { request } = await caller("POST", "/api/import/students/commit", { format: "csv", content: csv });
   const response = await handleStudentsImportCommit(request, environment, options);
   const body = await response.json();
   assert.equal(body.rows[0].status, "created");
@@ -228,7 +229,7 @@ test("commit: a spreadsheet-formula-like name imports as literal text (no formul
   const { privateKey, environment, options } = await buildEnvironment();
   const caller = makeCaller(privateKey, environment);
   const csv = `${HEADER}\n=HYPERLINK("http://evil.example"),2018-05-01,Primary 2,STF-tan,,,,,\n`;
-  const { request } = await caller("POST", "/api/import/students/commit", { csv });
+  const { request } = await caller("POST", "/api/import/students/commit", { format: "csv", content: csv });
   const response = await handleStudentsImportCommit(request, environment, options);
   const body = await response.json();
   assert.equal(body.rows[0].status, "created");
@@ -240,7 +241,7 @@ test("commit: permission failure — a caller without students.manage is rejecte
   const { privateKey, environment, options, applicationD1 } = await buildEnvironment({ permissions: NO_MANAGE_PERMISSIONS });
   const caller = makeCaller(privateKey, environment);
   const csv = `${HEADER}\nUnauthorised Student,2018-05-01,Primary 2,STF-tan,,,,,\n`;
-  const { request } = await caller("POST", "/api/import/students/commit", { csv });
+  const { request } = await caller("POST", "/api/import/students/commit", { format: "csv", content: csv });
   const response = await handleStudentsImportCommit(request, environment, options);
   assert.ok([401, 403].includes(response.status));
 
@@ -254,10 +255,10 @@ test("commit: retry behaviour — re-submitting the same file after a prior part
   const caller = makeCaller(privateKey, environment);
   const csv = `${HEADER}\nRetry Student,2018-05-01,Primary 2,STF-tan,,,,,\n`;
 
-  const first = await handleStudentsImportCommit((await caller("POST", "/api/import/students/commit", { csv })).request, environment, options);
+  const first = await handleStudentsImportCommit((await caller("POST", "/api/import/students/commit", { format: "csv", content: csv })).request, environment, options);
   assert.deepEqual((await first.json()).summary, { totalRows: 1, created: 1, skipped: 0, errored: 0 });
 
-  const second = await handleStudentsImportCommit((await caller("POST", "/api/import/students/commit", { csv })).request, environment, options);
+  const second = await handleStudentsImportCommit((await caller("POST", "/api/import/students/commit", { format: "csv", content: csv })).request, environment, options);
   const secondBody = await second.json();
   assert.deepEqual(secondBody.summary, { totalRows: 1, created: 0, skipped: 1, errored: 0 });
 
@@ -268,10 +269,95 @@ test("commit: retry behaviour — re-submitting the same file after a prior part
 test("commit: malformed CSV is rejected before any write is attempted", async () => {
   const { privateKey, environment, options, applicationD1 } = await buildEnvironment();
   const caller = makeCaller(privateKey, environment);
-  const { request } = await caller("POST", "/api/import/students/commit", { csv: 'student_name\n"unterminated\n' });
+  const { request } = await caller("POST", "/api/import/students/commit", { format: "csv", content: 'student_name\n"unterminated\n' });
   const response = await handleStudentsImportCommit(request, environment, options);
   assert.equal(response.status, 400);
   const before = await readAllStudents(applicationD1);
   const seedCount = buildSeedDatabase().students.length;
   assert.equal(before.students.length, seedCount, "no row from a rejected file may be written");
+});
+
+// ---------------------------------------------------------------------------
+// XLSX — same route, a binary format, base64-encoded upload envelope
+// ---------------------------------------------------------------------------
+
+const HEADER_COLUMNS = HEADER.split(",");
+
+function studentXlsxUpload(rows) {
+  const buffer = buildXlsxTable(HEADER_COLUMNS, rows);
+  return { format: "xlsx", content: arrayBufferToBase64(buffer) };
+}
+
+test("preview: a valid XLSX workbook reports every row as valid through the real HTTP route, exactly like the equivalent CSV", async () => {
+  const { privateKey, environment, options, applicationD1 } = await buildEnvironment();
+  const caller = makeCaller(privateKey, environment);
+  const upload = studentXlsxUpload([["XLSX Student One", "2018-05-01", "Primary 2", "STF-tan", "", "Guardian One", "Mother", "guardian1@example.invalid", "+65 9000 0001"]]);
+  const { request } = await caller("POST", "/api/import/students/preview", upload);
+  const response = await handleStudentsImportPreview(request, environment, options);
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.deepEqual(body.summary, { totalRows: 1, validRows: 1, invalidRows: 0, duplicateRows: 0 });
+  assert.equal(body.rows[0].status, "valid");
+
+  const before = await readAllStudents(applicationD1);
+  assert.equal(before.students.some((student) => student.name === "XLSX Student One"), false, "preview must not write anything");
+});
+
+test("commit: a valid XLSX workbook is created through the exact same route as CSV import, with a linked primary guardian", async () => {
+  const { privateKey, environment, options } = await buildEnvironment();
+  const caller = makeCaller(privateKey, environment);
+  const upload = studentXlsxUpload([["XLSX Imported Student", "2018-05-01", "Primary 2", "STF-tan", "Some notes", "XLSX Guardian", "Mother", "guardian@example.invalid", "+65 9000 0002"]]);
+  const { request } = await caller("POST", "/api/import/students/commit", upload);
+  const response = await handleStudentsImportCommit(request, environment, options);
+  assert.equal(response.status, 200, JSON.stringify(await response.clone().json().catch(() => null)));
+  const body = await response.json();
+  assert.deepEqual(body.summary, { totalRows: 1, created: 1, skipped: 0, errored: 0 });
+  assert.equal(body.rows[0].status, "created");
+  assert.ok(body.rows[0].studentId);
+
+  const readResponse = await handleT1Request((await caller("GET", `/api/students/${body.rows[0].studentId}`)).request, environment, options);
+  assert.equal(readResponse.status, 200);
+  const student = (await readResponse.json()).student;
+  assert.equal(student.name, "XLSX Imported Student");
+  assert.equal(student.notes, "Some notes");
+
+  const guardianReadResponse = await handleT1Request((await caller("GET", `/api/students/${body.rows[0].studentId}/guardians`)).request, environment, options);
+  const guardians = (await guardianReadResponse.json()).guardians;
+  assert.equal(guardians.length, 1);
+  assert.equal(guardians[0].name, "XLSX Guardian");
+});
+
+test("preview: a malformed (corrupt) .xlsx file is rejected with a clear 400, not a 500", async () => {
+  const { privateKey, environment, options } = await buildEnvironment();
+  const caller = makeCaller(privateKey, environment);
+  const corrupt = new Uint8Array(buildXlsxTable(HEADER_COLUMNS, [["A", "2018-05-01", "P1", "STF-tan", "", "", "", "", ""]]));
+  corrupt.fill(0xff, corrupt.length - 120, corrupt.length); // shred the central directory
+  const { request } = await caller("POST", "/api/import/students/preview", { format: "xlsx", content: arrayBufferToBase64(corrupt.buffer) });
+  const response = await handleStudentsImportPreview(request, environment, options);
+  assert.equal(response.status, 400);
+  const body = await response.json();
+  assert.equal(body.error, "invalid_import_file");
+  assert.match(body.message, /could not be read as an \.xlsx workbook/);
+});
+
+test("commit: a malformed (non-spreadsheet) .xlsx file is rejected before any write is attempted", async () => {
+  const { privateKey, environment, options, applicationD1 } = await buildEnvironment();
+  const caller = makeCaller(privateKey, environment);
+  const notASpreadsheet = arrayBufferToBase64(new TextEncoder().encode("this is plain text, not a workbook").buffer);
+  const { request } = await caller("POST", "/api/import/students/commit", { format: "xlsx", content: notASpreadsheet });
+  const response = await handleStudentsImportCommit(request, environment, options);
+  assert.equal(response.status, 400);
+  const body = await response.json();
+  assert.equal(body.error, "invalid_import_file");
+  const before = await readAllStudents(applicationD1);
+  const seedCount = buildSeedDatabase().students.length;
+  assert.equal(before.students.length, seedCount, "no row from a rejected file may be written");
+});
+
+test("preview: an XLSX upload sent with text content (not base64) is rejected as an invalid import request", async () => {
+  const { privateKey, environment, options } = await buildEnvironment();
+  const caller = makeCaller(privateKey, environment);
+  const { request } = await caller("POST", "/api/import/students/preview", { format: "xlsx", content: "not base64 at all !!!" });
+  const response = await handleStudentsImportPreview(request, environment, options);
+  assert.equal(response.status, 400);
 });
