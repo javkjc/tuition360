@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { DatabaseSync } from "node:sqlite";
-import { generateKeyPair, SignJWT } from "jose";
+import { generateKeyPair } from "jose";
 
 import { extractTuition360Resource } from "../app/data/api-contract.ts";
 import { buildSeedDatabase } from "../app/data/seed.ts";
@@ -15,6 +13,9 @@ import { handleT1Request } from "../worker/t1-api.ts";
 import { handleLessonRequest } from "../worker/lesson-api.ts";
 import { handleTakeHomeNoteRequest } from "../worker/take-home-note-api.ts";
 import { handleReviewRequest } from "../worker/review-api.ts";
+import { createTestDatabase } from "../packages/zeren-test-harness/src/database.mjs";
+import { sqliteD1Adapter } from "../packages/zeren-test-harness/src/d1-adapter.mjs";
+import { staffIdentityToken as identityToken, withStaffAuth } from "./support/actors.mjs";
 
 // Seed fixtures used throughout (see app/data/seed.ts):
 //   TAN (STF-tan) owns STU-0001, STU-0002, STU-0003, STU-0005
@@ -34,52 +35,20 @@ const migrationFiles = [
   "0013_take_home_notes.sql",
 ];
 
+const MIGRATIONS_DIR = new URL("../migrations/", import.meta.url);
 const baseEnvironment = {
   CLOUDFLARE_ACCESS_TEAM_DOMAIN: "access.example.invalid",
   CLOUDFLARE_ACCESS_AUD: "tuition360-test-audience",
 };
 
-async function identityToken(privateKey, email) {
-  return new SignJWT({ email })
-    .setProtectedHeader({ alg: "RS256" })
-    .setIssuer("https://access.example.invalid")
-    .setAudience("tuition360-test-audience")
-    .setIssuedAt(1700000000)
-    .setExpirationTime(4102444800)
-    .sign(privateKey);
-}
-
 function d1(database) {
-  return {
-    prepare(sql) {
-      const statement = (values) => ({
-        async first() { return database.prepare(sql).get(...values) ?? null; },
-        async all() { return { results: database.prepare(sql).all(...values), success: true }; },
-        async run() { const result = database.prepare(sql).run(...values); return { success: true, meta: { changes: Number(result.changes ?? 0) } }; },
-        raw() { return []; },
-      });
-      return { ...statement([]), bind(...values) { return statement(values); }, raw() { return []; } };
-    },
-    async batch(statements) {
-      database.exec("BEGIN");
-      try {
-        const results = [];
-        for (const statement of statements) results.push(await statement.run());
-        database.exec("COMMIT");
-        return results;
-      } catch (error) {
-        database.exec("ROLLBACK");
-        throw error;
-      }
-    },
-  };
+  return sqliteD1Adapter(database);
 }
 
 /** A repository-facing D1EduTrackRepository built directly against a scope, for
  * fast, precise assertions on the scoping logic itself (no HTTP/JWT layer). */
 async function seededDatabase() {
-  const database = new DatabaseSync(":memory:");
-  for (const filename of migrationFiles) database.exec(await readFile(new URL(`../migrations/${filename}`, import.meta.url), "utf8"));
+  const database = await createTestDatabase({ migrationsDir: MIGRATIONS_DIR, migrationFiles });
   const repository = new D1EduTrackRepository(d1(database), FULL_ACCESS_SCOPE);
   const seed = buildSeedDatabase();
   for (const resource of ["students", "curricula", "screenings", "enrolments", "lessons", "reviews", "reports"]) {
@@ -201,30 +170,12 @@ test("by-ID lesson/take-home/review/progress lookups independently verify owners
 // End-to-end: HTTP handlers, real JWT auth, real D1 scoping
 // ---------------------------------------------------------------------
 
-function authDatabase(permissions, role, userId, email) {
-  return {
-    prepare(sql) {
-      const execute = (values) => ({
-        async first() {
-          if (sql.includes("SELECT 1 AS allowed")) return permissions.includes(values.at(-1)) ? { allowed: 1 } : null;
-          if (sql.includes("FROM users")) return { id: userId, email, display_name: "Staff", status: "ACTIVE", created_at: "2026-01-01", updated_at: "2026-01-01", last_login_at: null };
-          return null;
-        },
-        async all() {
-          if (sql.includes("FROM roles")) return { results: [{ id: "role-1", role_key: role, name: role, description: null, is_system: role === "SUPER_ADMIN" ? 1 : 0, manifest_key: role, source: "APPLICATION_DEFAULT", lifecycle_status: "ACTIVE", created_at: "2026-01-01", updated_at: "2026-01-01" }] };
-          if (sql.includes("SELECT DISTINCT p.key")) return { results: permissions.map((key) => ({ key })) };
-          return { results: [] };
-        },
-      });
-      return { ...execute([]), bind(...values) { return execute(values); } };
-    },
-  };
-}
+/** Test-only shim table the real D1 schema doesn't have. */
+const AUDIT_EVENTS_SHIM_SQL =
+  "CREATE TABLE audit_events (id TEXT PRIMARY KEY, actor_user_id TEXT, actor_label TEXT, actor_email TEXT, action TEXT NOT NULL, category TEXT NOT NULL, source TEXT NOT NULL, outcome TEXT NOT NULL, target_type TEXT, target_id TEXT, target_label TEXT, before_state TEXT, after_state TEXT, metadata TEXT, request_id TEXT, created_at TEXT NOT NULL)";
 
 async function endToEndApplication() {
-  const database = new DatabaseSync(":memory:");
-  for (const filename of migrationFiles) database.exec(await readFile(new URL(`../migrations/${filename}`, import.meta.url), "utf8"));
-  database.exec("CREATE TABLE audit_events (id TEXT PRIMARY KEY, actor_user_id TEXT, actor_label TEXT, actor_email TEXT, action TEXT NOT NULL, category TEXT NOT NULL, source TEXT NOT NULL, outcome TEXT NOT NULL, target_type TEXT, target_id TEXT, target_label TEXT, before_state TEXT, after_state TEXT, metadata TEXT, request_id TEXT, created_at TEXT NOT NULL)");
+  const database = await createTestDatabase({ migrationsDir: MIGRATIONS_DIR, migrationFiles, bootstrapSql: [AUDIT_EVENTS_SHIM_SQL] });
   const applicationD1 = d1(database);
   const repository = new D1EduTrackRepository(applicationD1, FULL_ACCESS_SCOPE);
   const seed = buildSeedDatabase();
@@ -238,13 +189,7 @@ async function endToEndApplication() {
 }
 
 function compositeDatabase(application, permissions, role, userId, email) {
-  const authorization = authDatabase(permissions, role, userId, email);
-  return {
-    prepare(sql) {
-      return sql.includes("tuition360_") || sql.includes("audit_events") ? application.applicationD1.prepare(sql) : authorization.prepare(sql);
-    },
-    batch: application.applicationD1.batch,
-  };
+  return withStaffAuth(application.applicationD1, permissions, { role, userId, email });
 }
 
 async function requestFor(privateKey, email, method, path, body) {

@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { DatabaseSync } from "node:sqlite";
-import { generateKeyPair, SignJWT } from "jose";
+import { generateKeyPair } from "jose";
 
 import { extractTuition360Resource } from "../app/data/api-contract.ts";
 import { buildSeedDatabase } from "../app/data/seed.ts";
@@ -10,11 +8,11 @@ import { D1EduTrackRepository } from "../worker/repositories/d1-edutrack-reposit
 import { FULL_ACCESS_SCOPE } from "../worker/integration/access-control/access-scope.ts";
 import { handleLessonRequest } from "../worker/lesson-api.ts";
 import { handleNextCurriculumRequest } from "../worker/next-curriculum-api.ts";
+import { createTestDatabase } from "../packages/zeren-test-harness/src/database.mjs";
+import { sqliteD1Adapter } from "../packages/zeren-test-harness/src/d1-adapter.mjs";
+import { BASE_ENVIRONMENT as baseEnvironment, staffIdentityToken as identityToken, withStaffAuth } from "./support/actors.mjs";
 
-const baseEnvironment = {
-  CLOUDFLARE_ACCESS_TEAM_DOMAIN: "access.example.invalid",
-  CLOUDFLARE_ACCESS_AUD: "tuition360-test-audience",
-};
+const MIGRATIONS_DIR = new URL("../migrations/", import.meta.url);
 const migrationFiles = [
   "0001_edutrack_snapshots.sql", "0002_tuition360_normalized.sql", "0003_student_guardian_metadata.sql",
   "0004_t2_screening_history.sql", "0005_t2_integrity_constraints.sql", "0006_t2_6_lesson_foundation.sql",
@@ -22,66 +20,16 @@ const migrationFiles = [
   "0010_staff_identity_link.sql", "0011_student_guardian_field_limits.sql", "0012_report_share_expiry.sql",
 ];
 
-async function identityToken(privateKey) {
-  return new SignJWT({ email: "teacher@example.invalid" })
-    .setProtectedHeader({ alg: "RS256" })
-    .setIssuer("https://access.example.invalid")
-    .setAudience("tuition360-test-audience")
-    .setIssuedAt(1700000000)
-    .setExpirationTime(4102444800)
-    .sign(privateKey);
-}
-
-function authDatabase(permissions) {
-  return {
-    prepare(sql) {
-      const execute = (values) => ({
-        async first() {
-          if (sql.includes("SELECT 1 AS allowed")) return permissions.includes(values.at(-1)) ? { allowed: 1 } : null;
-          if (sql.includes("FROM users")) return { id: "user-1", email: "teacher@example.invalid", display_name: "Teacher", status: "ACTIVE", created_at: "2026-01-01", updated_at: "2026-01-01", last_login_at: null };
-          return null;
-        },
-        async all() {
-          if (sql.includes("FROM roles")) return { results: [{ id: "role-1", role_key: "TEACHER", name: "Teacher", description: null, is_system: 0, manifest_key: "TEACHER", source: "APPLICATION_DEFAULT", lifecycle_status: "ACTIVE", created_at: "2026-01-01", updated_at: "2026-01-01" }] };
-          if (sql.includes("SELECT DISTINCT p.key")) return { results: permissions.map((key) => ({ key })) };
-          return { results: [] };
-        },
-      });
-      return { ...execute([]), bind(...values) { return execute(values); } };
-    },
-  };
-}
+/** Test-only shim table the real D1 schema doesn't have. */
+const AUDIT_EVENTS_SHIM_SQL =
+  "CREATE TABLE audit_events (id TEXT PRIMARY KEY, actor_user_id TEXT, actor_label TEXT, actor_email TEXT, action TEXT NOT NULL, category TEXT NOT NULL, source TEXT NOT NULL, outcome TEXT NOT NULL, target_type TEXT, target_id TEXT, target_label TEXT, before_state TEXT, after_state TEXT, metadata TEXT, request_id TEXT, created_at TEXT NOT NULL)";
 
 function d1(database) {
-  return {
-    prepare(sql) {
-      const statement = (values) => ({
-        async first() { return database.prepare(sql).get(...values) ?? null; },
-        async all() { return { results: database.prepare(sql).all(...values), success: true }; },
-        async run() { const result = database.prepare(sql).run(...values); return { success: true, meta: { changes: Number(result.changes ?? 0) } }; },
-        raw() { return []; },
-      });
-      return { ...statement([]), bind(...values) { return statement(values); }, raw() { return []; } };
-    },
-    async batch(statements) {
-      database.exec("BEGIN");
-      try {
-        const results = [];
-        for (const statement of statements) results.push(await statement.run());
-        database.exec("COMMIT");
-        return results;
-      } catch (error) {
-        database.exec("ROLLBACK");
-        throw error;
-      }
-    },
-  };
+  return sqliteD1Adapter(database);
 }
 
 async function applicationDatabase() {
-  const database = new DatabaseSync(":memory:");
-  for (const filename of migrationFiles) database.exec(await readFile(new URL(`../migrations/${filename}`, import.meta.url), "utf8"));
-  database.exec("CREATE TABLE audit_events (id TEXT PRIMARY KEY, actor_user_id TEXT, actor_label TEXT, actor_email TEXT, action TEXT NOT NULL, category TEXT NOT NULL, source TEXT NOT NULL, outcome TEXT NOT NULL, target_type TEXT, target_id TEXT, target_label TEXT, before_state TEXT, after_state TEXT, metadata TEXT, request_id TEXT, created_at TEXT NOT NULL)");
+  const database = await createTestDatabase({ migrationsDir: MIGRATIONS_DIR, migrationFiles, bootstrapSql: [AUDIT_EVENTS_SHIM_SQL] });
   const applicationD1 = d1(database);
   const repository = new D1EduTrackRepository(applicationD1, FULL_ACCESS_SCOPE);
   const seed = buildSeedDatabase();
@@ -96,13 +44,7 @@ async function applicationDatabase() {
 }
 
 function compositeDatabase(application, permissions) {
-  const authorization = authDatabase(permissions);
-  return {
-    prepare(sql) {
-      return sql.includes("tuition360_") || sql.includes("audit_events") ? application.applicationD1.prepare(sql) : authorization.prepare(sql);
-    },
-    batch: application.applicationD1.batch,
-  };
+  return withStaffAuth(application.applicationD1, permissions);
 }
 
 async function request(privateKey, path, body) {

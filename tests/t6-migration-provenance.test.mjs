@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
+import { applyMigrationFile } from "../packages/zeren-test-harness/src/database.mjs";
 
 const beforeT6 = [
   "0001_edutrack_snapshots.sql",
@@ -13,18 +13,17 @@ const beforeT6 = [
   "0007_t4_take_home_support.sql",
 ];
 
+const MIGRATIONS_DIR = new URL("../migrations/", import.meta.url);
+
+// Thin Tuition360-specific wrapper over the generic @zeren/test-harness
+// migration-application helper — this file's own migration list is its
+// concern, not the harness's. `applyMigrationFile` already applies each
+// file transactionally (BEGIN/COMMIT/ROLLBACK), matching this suite's
+// assert.rejects-on-rollback expectations.
 async function apply(database, filenames) {
+  database.exec("PRAGMA foreign_keys = ON");
   for (const filename of filenames) {
-    const sql = await readFile(new URL(`../migrations/${filename}`, import.meta.url), "utf8");
-    database.exec("PRAGMA foreign_keys = ON");
-    database.exec("BEGIN");
-    try {
-      database.exec(sql);
-      database.exec("COMMIT");
-    } catch (error) {
-      database.exec("ROLLBACK");
-      throw error;
-    }
+    await applyMigrationFile(database, new URL(filename, MIGRATIONS_DIR));
   }
 }
 
