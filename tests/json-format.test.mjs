@@ -17,7 +17,7 @@ import {
   createJsonFormatAdapter,
   parseJsonExchange,
   serializeJsonExchange,
-} from "../app/lib/domain/json-format.ts";
+} from "../packages/zeren-data-exchange/src/json-format.ts";
 
 const DATASET = "students";
 
@@ -103,7 +103,7 @@ test("a record whose own prototype was tampered with via JSON is still an ordina
 test("the JSON adapter source contains no eval, Function constructor, or dynamic import", async () => {
   const { readFile } = await import("node:fs/promises");
   const { fileURLToPath } = await import("node:url");
-  const source = await readFile(fileURLToPath(new URL("../app/lib/domain/json-format.ts", import.meta.url)), "utf8");
+  const source = await readFile(fileURLToPath(new URL("../packages/zeren-data-exchange/src/json-format.ts", import.meta.url)), "utf8");
   const code = source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
   assert.doesNotMatch(code, /\beval\s*\(/);
   assert.doesNotMatch(code, /new\s+Function\b/);

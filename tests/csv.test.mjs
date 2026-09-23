@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { CSV_IMPORT_LIMITS, CsvParseError, neutralizeCsvFormula, parseCsv, stringifyCsv } from "../app/lib/domain/csv.ts";
+import { CSV_IMPORT_LIMITS, CsvParseError, neutralizeCsvFormula, parseCsv, stringifyCsv } from "../packages/zeren-data-exchange/src/csv.ts";
 
 test("parseCsv: simple well-formed CSV", () => {
   const result = parseCsv("name,age\nAda,30\nGrace,85\n");

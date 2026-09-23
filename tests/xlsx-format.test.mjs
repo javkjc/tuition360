@@ -12,7 +12,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { DataExchangeParseError, parseImportFile } from "../app/lib/data-exchange/core.ts";
-import { XLSX_FORMAT_ADAPTER, XLSX_IMPORT_LIMITS, normalizeXlsxCell, parseXlsx, sanitizeWorksheetName, serializeXlsx } from "../app/lib/domain/xlsx.ts";
+import { XLSX_FORMAT_ADAPTER, XLSX_IMPORT_LIMITS, normalizeXlsxCell, parseXlsx, sanitizeWorksheetName, serializeXlsx } from "../packages/zeren-data-exchange/src/xlsx.ts";
 import { buildXlsxFixture, buildXlsxTable } from "./xlsx-fixture.mjs";
 
 async function rejects(buffer, pattern) {

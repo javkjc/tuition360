@@ -1,11 +1,12 @@
 /**
- * Z7 — generic JSON data-exchange format adapter.
+ * @zeren/data-exchange — generic JSON data-exchange format adapter.
  *
  * Format-generic like csv.ts and xlsx.ts: it knows about an envelope, records
- * and canonical string cells, never about Students, Guardians or Curricula.
- * The dataset id is injected by the caller (see
- * app/lib/data-exchange/formats.ts) purely so the envelope's `dataset` field
- * can be checked/emitted — the adapter does nothing else with it.
+ * and canonical string cells, never about any application entity. The
+ * dataset id is injected by the caller (see ./formats.ts) purely so the
+ * envelope's `dataset` field can be checked/emitted — the adapter does
+ * nothing else with it, and it is never compared against a literal dataset
+ * name.
  *
  * Envelope:
  *
@@ -32,7 +33,7 @@ import {
   type DataExchangeExportRow,
   type DataExchangeFormatAdapter,
   type ParsedTable,
-} from "../data-exchange/core";
+} from "./core.js";
 
 /** The one envelope version this adapter reads and writes. */
 export const JSON_EXCHANGE_VERSION = 1;
