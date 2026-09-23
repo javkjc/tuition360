@@ -1,20 +1,20 @@
 /**
- * Z7 — generic XLSX (Office Open XML spreadsheet) format adapter.
+ * @zeren/data-exchange — generic XLSX (Office Open XML spreadsheet) format
+ * adapter.
  *
- * Like app/lib/domain/csv.ts this module is format-generic: it knows about
- * headers, cells and workbooks, and nothing about Students, Guardians,
- * Curricula or any other Tuition360 entity. It produces the same canonical
- * `Record<string, string>` rows the CSV adapter produces, so dataset adapters
- * never learn which file format an upload arrived in.
+ * Like ./csv.ts this module is format-generic: it knows about headers, cells
+ * and workbooks, and nothing about any application entity. It produces the
+ * same canonical `Record<string, string>` rows the CSV adapter produces, so a
+ * dataset adapter never learns which file format an upload arrived in.
  *
  * Unlike CSV this is not a hand-written parser: XLSX is a zip archive of XML
  * parts and hand-rolling that would be far more attack surface than it saves.
  * `read-excel-file` / `write-excel-file` (same maintainer, MIT, tiny
  * dependency trees, no install scripts, `universal` entry points free of
- * `fs`/`Buffer`/`process` so they run on the Cloudflare Workers edge runtime)
- * are used through their `/universal` exports. Deliberately NOT implemented:
- * macros, formula evaluation, embedded-object extraction, style
- * preservation, multi-sheet merge.
+ * `fs`/`Buffer`/`process` so they run on edge runtimes) are used through
+ * their `/universal` exports. Deliberately NOT implemented: macros, formula
+ * evaluation, embedded-object extraction, style preservation, multi-sheet
+ * merge.
  */
 import { readSheet } from "read-excel-file/universal";
 import writeXlsxFile from "write-excel-file/universal";
@@ -26,7 +26,7 @@ import {
   type DataExchangeExportRow,
   type DataExchangeFormatAdapter,
   type ParsedTable,
-} from "../data-exchange/core";
+} from "./core.js";
 
 /**
  * Deliberately the same row/column/cell numbers as `CSV_IMPORT_LIMITS` — a
@@ -188,7 +188,7 @@ function exportCellText(value: string | number | boolean | null | undefined): st
  * Unlike CSV export, the value is deliberately NOT prefixed with an
  * apostrophe: in CSV the leading `'` is consumed by the opening application,
  * but in XLSX it would be stored as part of the cell's actual value and
- * corrupt the data on re-import. See DATA_EXCHANGE_BOUNDARY.md.
+ * corrupt the data on re-import.
  */
 export async function serializeXlsx(
   headers: readonly string[],

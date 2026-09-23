@@ -1,19 +1,39 @@
-import { createRequestId } from "@zeren/reusable-auth/logging";
-
 /**
- * Z6 — one coherent place for the per-request correlation id, instead of
- * the same `request.headers.get("X-Request-Id") || crypto.randomUUID()`
- * expression independently repeated across worker/index.ts,
- * worker/session-api.ts, worker/parent-report.ts, and
- * worker/integration/access-control/route-guard.ts. Every one of those call
- * sites now goes through `requestIdFor` below.
+ * Z6/Z9/F8 — Tuition360's integration layer over the generic
+ * `@zeren/request-context` core (packages/zeren-request-context).
  *
- * This is explicitly propagated, not a global — every function that needs a
- * request id takes it as a parameter (see `requestIdFor(request)` at each
- * call site), exactly as before. Nothing here introduces app-wide mutable
- * state.
+ * F8 found that the previous single-file `worker/request-context.ts`
+ * imported `createRequestId` from `@zeren/reusable-auth/logging` directly —
+ * the only symbol it used from that package, a one-line
+ * `` `request-${crypto.randomUUID()}` `` with no authentication semantics of
+ * its own — which made the generic-looking correlation/timing/route-class
+ * logic depend on an authentication package for an unrelated reason, and
+ * that dependency could not be declared correctly as a standalone package
+ * (`reusable-auth` is not published anywhere it could resolve from in
+ * isolation; see docs/implementation/ZEREN_FOUNDATION.md's F4 finding).
+ *
+ * The generic logic now lives in `packages/zeren-request-context`, which has
+ * zero dependency on any authentication package — every function that needs
+ * a fresh id takes an explicit `RequestIdFactory` argument. This file is the
+ * one place that supplies the concrete factory (`createRequestId`, still the
+ * exact same function, still Tuition360's real dependency on
+ * `@zeren/reusable-auth` — nothing was reimplemented) and re-exports
+ * everything else unchanged, so every existing call site
+ * (`worker/index.ts`, `worker/session-api.ts`, `worker/parent-report.ts`,
+ * `worker/integration/access-control/route-guard.ts`,
+ * `worker/request-observability.ts`) needs no change.
  */
-export const REQUEST_ID_HEADER = "X-Request-Id";
+import { createRequestId } from "@zeren/reusable-auth/logging";
+import {
+  requestIdFor as genericRequestIdFor,
+  REQUEST_ID_HEADER,
+  routeClassOf,
+  buildRequestContext,
+  elapsedMs,
+  type RequestContext,
+} from "../packages/zeren-request-context/src/index";
+
+export { REQUEST_ID_HEADER, routeClassOf, buildRequestContext, elapsedMs, type RequestContext };
 
 /**
  * The correlation id for one HTTP request. Reuses the id the outer
@@ -25,7 +45,7 @@ export const REQUEST_ID_HEADER = "X-Request-Id";
  * unaffected.
  */
 export function requestIdFor(request: Request): string {
-  return request.headers.get(REQUEST_ID_HEADER) || createRequestId();
+  return genericRequestIdFor(request, createRequestId);
 }
 
 /**
@@ -36,55 +56,4 @@ export function requestIdFor(request: Request): string {
  */
 export function mintRequestId(): string {
   return createRequestId();
-}
-
-/**
- * Minimal request-level context: only what is broadly useful for
- * logging/audit correlation, not application state. Built once per request
- * and passed explicitly — see `buildRequestContext`'s call sites — never
- * stored on a global.
- */
-export type RequestContext = Readonly<{
-  readonly requestId: string;
-  readonly method: string;
-  readonly routeClass: string;
-  readonly startedAt: number;
-}>;
-
-/**
- * A real static route word in this app (e.g. "students", "take-home-notes",
- * "access-control") is short, all-lowercase, and letters/hyphens only.
- * Capped at 20 characters as a deterministic backstop, not just a charset
- * check: a share token (48 lowercase hex characters — see
- * `randomToken()`/app/lib/domain/ids.ts) could in principle be all-digit-free
- * hex, so charset alone isn't a guaranteed exclusion, but no real route
- * segment is anywhere near this long.
- */
-const STATIC_ROUTE_SEGMENT = /^[a-z][a-z-]{0,19}$/;
-
-/**
- * `routeClass` deliberately strips path parameters (ids, tokens) rather
- * than logging the raw pathname verbatim in every caller — a share token or
- * a guardian-facing report token embedded in a path segment must never end
- * up in a log line. Collapses any path segment that isn't a short,
- * all-lowercase/hyphen "known route word" down to `:param`, which is a
- * coarser rule than allow-listing every route by hand but never leaks an
- * id/token shape (UUIDs, `request-<uuid>`, opaque share tokens) into logs.
- */
-export function routeClassOf(pathname: string): string {
-  return pathname
-    .split("/")
-    .map((segment) => (segment === "" || STATIC_ROUTE_SEGMENT.test(segment) ? segment : ":param"))
-    .join("/");
-}
-
-/** Builds the request-level context for one incoming request. `startedAt` uses `performance.now()`, the same clock `logApiRequest`'s latency measurement already uses. */
-export function buildRequestContext(request: Request, requestId: string, startedAt: number = performance.now()): RequestContext {
-  const url = new URL(request.url);
-  return { requestId, method: request.method, routeClass: routeClassOf(url.pathname), startedAt };
-}
-
-/** Elapsed milliseconds since a `RequestContext` was built. */
-export function elapsedMs(context: RequestContext, now: number = performance.now()): number {
-  return now - context.startedAt;
 }

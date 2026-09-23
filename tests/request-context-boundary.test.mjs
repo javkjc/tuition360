@@ -1,16 +1,22 @@
-// Z9 boundary test — mirrors tests/data-exchange-boundary.test.mjs and
-// packages/zeren-{pagination,test-harness}/test/no-domain-import.test.mjs:
-// the generic request/audit-context module (worker/request-context.ts,
-// worker/request-observability.ts) must never import a Tuition360
-// entity-specific module (Student, Guardian, Curriculum, Enrolment, Lesson,
-// Review, Report). Unlike the test harness, Request Context is NOT claimed
-// to be independent of @zeren/reusable-auth — it legitimately reuses
-// `createRequestId`/`createRuntimeLogger` from `@zeren/reusable-auth/logging`
-// (see docs/implementation/REQUEST_CONTEXT.md) — so that import is expected
-// and allowed here; this test enforces domain-entity isolation only, not
-// auth-dependency isolation. Reads the modules' own source directly so a
-// future edit that adds a domain import fails immediately rather than
-// silently reintroducing a reverse dependency.
+// Z9/F8 boundary test — mirrors tests/data-exchange-boundary.test.mjs and
+// packages/zeren-{pagination,test-harness}/test/no-domain-import.test.mjs.
+//
+// F8 split the previous single `worker/request-context.ts` into a generic
+// core (packages/zeren-request-context/src/index.ts, zero dependency on any
+// authentication package — id minting is injected via `RequestIdFactory`)
+// and a thin Tuition360 integration layer (worker/request-context.ts) that
+// supplies `createRequestId` from `@zeren/reusable-auth/logging` as the
+// concrete factory. worker/request-observability.ts remains an integration
+// module: it legitimately depends on `@zeren/reusable-auth/logging`'s
+// `createRuntimeLogger` for structured, redacted log emission — see
+// docs/implementation/REQUEST_CONTEXT.md.
+//
+// This test enforces: (1) the generic core has zero import of any kind,
+// (2) neither the generic core nor the integration layer imports a
+// Tuition360 entity-specific module, (3) the integration layer's import
+// list is a small, closed allowlist. It reads each module's own source
+// directly so a future edit that adds a domain import — or re-inlines the
+// auth dependency into the generic core — fails immediately.
 
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -19,6 +25,7 @@ import test from "node:test";
 
 const REQUEST_CONTEXT_PATH = fileURLToPath(new URL("../worker/request-context.ts", import.meta.url));
 const REQUEST_OBSERVABILITY_PATH = fileURLToPath(new URL("../worker/request-observability.ts", import.meta.url));
+const GENERIC_CORE_PATH = fileURLToPath(new URL("../packages/zeren-request-context/src/index.ts", import.meta.url));
 
 const IMPORT_SPECIFIER_PATTERN = /(?:from\s+["']([^"']+)["'])|(?:\bimport\(\s*["']([^"']+)["']\s*\))|(?:\brequire\(\s*["']([^"']+)["']\s*\))/g;
 
@@ -65,6 +72,15 @@ function assertNoDomainImport(label, specifiers) {
   }
 }
 
+test("packages/zeren-request-context/src/index.ts has zero import statements at all", async () => {
+  const specifiers = await importSpecifiers(GENERIC_CORE_PATH);
+  assert.equal(
+    specifiers.length,
+    0,
+    `expected the generic request-context core to have zero imports (found: ${specifiers.join(", ")}) — id minting must be injected, never imported`,
+  );
+});
+
 test("worker/request-context.ts never imports a Tuition360 entity-specific module", async () => {
   const specifiers = await importSpecifiers(REQUEST_CONTEXT_PATH);
   assert.ok(specifiers.length > 0, "expected request-context.ts to have at least one import (@zeren/reusable-auth/logging)");
@@ -72,12 +88,17 @@ test("worker/request-context.ts never imports a Tuition360 entity-specific modul
 });
 
 // request-context.ts legitimately depends on @zeren/reusable-auth for
-// createRequestId (see docs/implementation/REQUEST_CONTEXT.md) — this is a
-// small, closed allowlist of what it may import, not an open-ended one.
-test("worker/request-context.ts only imports @zeren/reusable-auth", async () => {
+// createRequestId (see docs/implementation/REQUEST_CONTEXT.md) and on the
+// generic @zeren/request-context core it binds that factory into — this is
+// a small, closed allowlist of what it may import, not an open-ended one.
+test("worker/request-context.ts only imports @zeren/reusable-auth and the generic request-context core", async () => {
   const specifiers = await importSpecifiers(REQUEST_CONTEXT_PATH);
   for (const specifier of specifiers) {
-    assert.match(specifier, /^@zeren\/reusable-auth\//, `unexpected import "${specifier}" in worker/request-context.ts`);
+    assert.match(
+      specifier,
+      /^@zeren\/reusable-auth\/|zeren-request-context\/src\/index$/,
+      `unexpected import "${specifier}" in worker/request-context.ts`,
+    );
   }
 });
 

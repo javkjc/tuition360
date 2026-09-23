@@ -19,7 +19,7 @@ import test from "node:test";
 
 import { buildSeedDatabase } from "../app/data/seed.ts";
 import { DEFINITION_IDS } from "../app/lib/domain/config.ts";
-import { JSON_EXCHANGE_VERSION } from "../app/lib/domain/json-format.ts";
+import { JSON_EXCHANGE_VERSION } from "../packages/zeren-data-exchange/src/json-format.ts";
 import {
   BASE_ENVIRONMENT, ALL_PERMISSIONS,
   createMigratedDatabase, seedDatabase, compositeD1, buildAuthOptions, makeCaller,

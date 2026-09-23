@@ -60,7 +60,7 @@ this codebase that looks like:
 Tuition360 domain/adapter code (worker/*.ts, app/lib/domain/*.ts, scripts/perf/harness.mjs, tests/support/*.mjs)
         │  imports
         ▼
-Generic Zeren module (packages/zeren-pagination, packages/zeren-test-harness, app/lib/data-exchange/core.ts, worker/request-context.ts)
+Generic Zeren module (packages/zeren-pagination, packages/zeren-test-harness, packages/zeren-data-exchange, packages/zeren-request-context)
 ```
 
 Every module at Level 2+ below has (or, for Request Context, now has as of
@@ -75,9 +75,9 @@ tests fail the build on a violation — they are not documentation.
 |---|---|---|
 | Reusable Auth | 2 | Already packaged as an installable `.tgz` and consumed across 16 `worker/*.ts` + 3 `app/*.tsx` files + 4 scripts inside Tuition360 — real multi-site internal reuse — but this repo has no visibility into any consumer outside itself, so Level 4/5 cannot be claimed from here. |
 | Pagination | 3 | Zero domain coupling (real, enforced `no-domain-import.test.mjs`), a small explicit API (`parsePagination`, `projectPage`, opaque cursor codec), generic-looking defaults (`DEFAULT_PAGE_SIZE = 25`, `MAX_PAGE_SIZE = 100` — round numbers, no Tuition360-specific figure baked in), and five real internal consumers (`worker/*-list-api.ts`) through one entry point (`worker/pagination.ts`) — structurally ready for a second app, not yet proven in one. |
-| Data Exchange | 2 | Real boundary test (`tests/data-exchange-boundary.test.mjs`) and a clean explicit format-adapter registry (CSV/XLSX/JSON), used by two real datasets across three formats — but the module's own doc (`docs/implementation/DATA_EXCHANGE_BOUNDARY.md`) explicitly self-declares "INTERNAL MODULE ONLY," which this document honors rather than second-guessing. |
+| Data Exchange | 3 | **F7 (this session)**: physically relocated to `packages/zeren-data-exchange/` (real `package.json`, real `npm pack` from its real location, real isolated install/typecheck/conformance — no staged copy) and `DATA_EXCHANGE_REGISTRY` (the hard-coded Tuition360 dataset ids) removed from the generic core — every capability function now takes a `DataExchangeRegistry` as an explicit argument, proven with a fictional `widgets` dataset (`packages/zeren-data-exchange/test/widgets-conformance.test.mjs`) that imports nothing from Tuition360. Boundary enforced by both an import-graph scan and a literal-string grep for Tuition360 dataset ids (`tests/data-exchange-boundary.test.mjs`). |
 | Test Harness | 3 | The cleanest module in the inventory: zero domain coupling *and* zero `@zeren/reusable-auth` coupling, both enforced by real tests (`no-domain-import.test.mjs`, `no-reusable-auth-import.test.mjs`), migration files/dir passed as explicit constructor params (no hardcoded Tuition360 migration names), SQLite-only and says so. One direct consumer file plus an adapter (`scripts/perf/harness.mjs`) reused by ~10 more, plus five test files migrated onto it directly in this session. |
-| Request Context | 2 | Small (130 lines across two files), real consumers inside one app (`worker/index.ts`, `session-api.ts`, `parent-report.ts`, `route-guard.ts`), a real fixed security vulnerability behind it (guardian bearer-token path-leak into logs) — but legitimately depends on `@zeren/reusable-auth` (not claimed independent, unlike Test Harness) and its own doc self-declares "INTERNAL MODULE ONLY." Had no boundary test until this session (`tests/request-context-boundary.test.mjs`, added in Z9). |
+| Request Context | 3 | **F8 (this session)**: split into a generic core (`packages/zeren-request-context/`, **zero** dependency of any kind, enforced by `no-domain-import.test.mjs`) and a thin Tuition360 integration layer (`worker/request-context.ts`) that injects `createRequestId` from `@zeren/reusable-auth/logging` as a `RequestIdFactory` rather than importing it inside the generic core — chosen over fixing the broken `file:` dependency declaration because the dependency existed for one non-auth-specific helper. Real fixed security vulnerability behind it (guardian bearer-token path-leak into logs) still regression-tested. Packs and installs in isolation with zero runtime dependencies. |
 | Share Links | 1 | A cohesive single file (`worker/share-api.ts`, 268 lines) but tightly coupled to `reportVersionId` throughout — no generic "shareable resource" abstraction exists. Deferred, not a current candidate. |
 | Demo Runtime | 1 | Small (`app/lib/runtime/mode.ts`, 26 lines), cohesive, but named and typed around the product (`Tuition360Mode`, `TUITION360_MODES`) rather than written generically. Single app. |
 | Validation | 0 | Fully scattered per-domain (`student-validation.ts`, `guardian-validation.ts`, `take-home-validation.ts`, `lesson-validation.ts`, `curriculum-validation.ts`, `worker/domain-validation.ts`) — no shared/generic validation module exists to classify above application code. |
@@ -240,9 +240,11 @@ intended entry point.
 
 ## Second-application proof plan (9.9)
 
-Only Pagination and Test Harness are classified Level 3 in this session;
-Data Exchange is the strongest Level-2 candidate. Proof plans for those
-three:
+Pagination, Test Harness, Data Exchange and Request Context are all
+classified Level 3 as of F7/F8/F9 (this session) — package-ready internal
+reusable boundaries, all four packed and installed in isolation from their
+real repository locations. None has a second real consuming application, so
+none may be classified Level 4. Proof plans for all four:
 
 - **Pagination**: build a second application's entity list (any resource
   with an ordered, filterable collection) using the same
@@ -256,18 +258,23 @@ three:
   migration files and identity-token shape, mirroring what
   `scripts/perf/harness.mjs` already does for Tuition360. Success is zero
   changes to `packages/zeren-test-harness/src`.
-- **Data Exchange** (forward-looking, not yet Level 3): use the same
-  `DataExchangeFormatAdapter` contract and `core.ts` capability registry
-  for a second application's CSV/XLSX import of an unrelated dataset.
-  Success would be adding a new format-adapter-conforming module without
-  touching `core.ts`; this would also be the point at which "INTERNAL
-  MODULE ONLY" in its own doc should be revisited.
+- **Data Exchange**: use the same `DataExchangeFormatAdapter` contract and
+  `DataExchangeRegistry` (supplied by the second application, exactly as
+  Tuition360 supplies its own via `app/lib/data-exchange/registry.ts`) for
+  a second application's CSV/XLSX/JSON import of an unrelated dataset.
+  Success is adding a new consuming application with its own registry
+  without touching `packages/zeren-data-exchange/src`.
+- **Request Context**: wire a second application's own `RequestIdFactory`
+  (its own id generator, or none at all — `crypto.randomUUID` directly)
+  into `requestIdFor`/`buildRequestContext`, mirroring what
+  `worker/request-context.ts` does for Tuition360 with
+  `@zeren/reusable-auth/logging`. Success is that the second application
+  never needs `@zeren/reusable-auth` to use this module — confirmed
+  already by F9's isolated install (zero runtime dependencies).
 
-Request Context, Share Links, and Document Rendering are not proof-plan
-candidates yet: Request Context is Level 2 and depends on
-`@zeren/reusable-auth`, so a proof plan would need to first decide whether
-a second application also depends on that package; Share Links is
-schema-coupled and undecomposed; Document Rendering does not exist.
+Share Links and Document Rendering are not proof-plan candidates: Share
+Links is schema-coupled and undecomposed; Document Rendering does not
+exist.
 
 ## Package-readiness session addendum (F1–F3, this session)
 
@@ -683,3 +690,96 @@ this session alone (Data Exchange's own doc already says Level 2 and
 is Level 2 for the same `reusable-auth` coupling reason, now additionally
 shown to break physical packaging). No module's classification changed as
 a result of this addendum.
+
+## F7/F8/F9 — real move, real dependency repair, real re-pack (superseding addendum)
+
+**This section supersedes the "Foundation status document (6.7)" table
+above for Data Exchange and Request Context.** F4–F6 correctly found both
+not pack-ready; F7/F8/F9 (this session) did the actual repair work F6
+scoped as future, then re-ran the full packing/isolation rehearsal against
+the real repository locations. Evidence, not repeated task-brief
+assumptions:
+
+**F7 — Data Exchange.** `app/lib/domain/{csv,xlsx,json-format}.ts` moved
+(git-tracked renames) into `packages/zeren-data-exchange/src/`, alongside a
+new generic `core.ts`/`formats.ts`. `DATA_EXCHANGE_REGISTRY` — the
+hard-coded Tuition360 dataset-id table F4 found inside the generic core —
+was removed from it entirely; every capability-resolution function
+(`isDataExchangeFormatEnabled`, `enabledDataExchangeFormats`,
+`resolveFormatAdapter`, `readDataExchangeUpload`) now takes a
+`DataExchangeRegistry` as an explicit argument. Tuition360's own registry
+now lives in `app/lib/data-exchange/registry.ts`, the one place a
+Tuition360 dataset id may appear. Verified: `grep` across
+`packages/zeren-data-exchange/src/` for `"students"`, `"curriculum"`,
+`"curriculumContent"`, `"enrolments"`, `"lessons"`, `"reviews"`, `"reports"`
+→ zero matches (checked as quoted string literals, not just import
+specifiers — covers error messages, defaults, and prose, per the specific
+risk that a stray reference survives a refactor in exactly those places).
+A fictional `widgets` dataset resolves real format adapters, round-trips
+CSV, and is correctly rejected when unsupported
+(`packages/zeren-data-exchange/test/widgets-conformance.test.mjs`, 7
+tests, imports nothing from Tuition360).
+
+**F8 — Request Context.** Inspected the one symbol `worker/request-context.ts`
+imported from `@zeren/reusable-auth/logging` — `createRequestId`,
+implemented as `` `request-${crypto.randomUUID()}` `` with no
+authentication semantics. Chose **8.2** (separate the dependency to an
+application-level adapter) over 8.3 (fix the `file:` declaration): the
+generic correlation/timing/route-classification logic moved to
+`packages/zeren-request-context/src/index.ts` with **zero** imports of any
+kind (id minting is injected via a `RequestIdFactory` parameter, verified
+by a test asserting zero import statements). `worker/request-context.ts`
+is now a thin integration layer that supplies `createRequestId` as the
+concrete factory — the same function, reused rather than reimplemented,
+just injected at the boundary instead of imported inside the generic core.
+`worker/request-observability.ts` (structured/redacted log emission via
+`createRuntimeLogger`) stays outside the package, as an integration-layer
+concern, per the brief's own diagram.
+
+**F9 — real packing/isolation rehearsal, all four modules, real repository
+locations, no staged copy:**
+
+| Module | Pack (real location) | Isolated install (fresh, empty `node_modules`, tarball only) | Isolated typecheck | Isolated conformance |
+|---|---|---|---|---|
+| Pagination | ✅ 5 files, 6.1 kB / 17.4 kB | ✅ 1 package added, zero deps | ✅ neutral consumer, `tsc` clean | ✅ cursor encode/decode, malformed-cursor rejection, page-size clamp, deterministic projection |
+| Data Exchange | ✅ 20 files, 23.6 kB / 80.7 kB | ✅ 9 packages added (itself + `read-excel-file`/`write-excel-file` + their own deps, resolved from the registry, not hoisted) | ✅ neutral consumer against `@zeren/data-exchange/core` + `/formats`, `tsc` clean | ✅ neutral `widgets` dataset: CSV round-trip + formula-injection neutralization, XLSX round-trip + structural formula safety, JSON round-trip + prototype-pollution rejection (`__proto__` key), row-count limit enforcement, unsupported-format rejection |
+| Test Harness | ✅ 8 files, 7.1 kB / 18.8 kB | ✅ 2 packages added (itself + `jose`) | N/A — plain JS with JSDoc, no `.d.ts`; unchanged from prior Level-3 evidence | ✅ fictional `owners`/`widgets` schema: temp SQLite + caller-supplied migration, D1-shaped adapter, query counter, foreign-key integrity check (clean passes, violation throws), JWKS-backed identity token + authenticated-request construction |
+| Request Context | ✅ 5 files, 4.2 kB / 13.1 kB | ✅ 1 package added, **zero runtime dependencies** (no `reusable-auth` installed, none needed) | ✅ neutral consumer with an injected `RequestIdFactory`, `tsc` clean | ✅ request-id propagation/minting, route-class path-parameter collapsing, context build + elapsed-time measurement |
+
+Confirmed for every row above, by direct inspection of each `.tgz`'s
+contents: no test DBs, fixtures, `.env`, secrets, Tuition360 application
+files, migrations, screenshots, logs, or absolute source-tree paths (`grep`
+for `/home/user/tuition360` across all four extracted archives → zero
+matches). No symlinks in any isolated install's `node_modules/@zeren/*`
+(confirmed by `find -type l` and `realpath`); no package-lock entry
+references the source repository path. No install/postinstall/preinstall
+script in any of the four `package.json`s or their direct dependencies. No
+Node-only API (`fs`, `child_process`, `net`, `tls`) in any built runtime
+package's `dist/*.js` (Pagination, Data Exchange, Request Context — Test
+Harness remains declared Node/test-only, unchanged). Production and demo
+builds confirmed via direct `grep` of `dist/client/**/*.js` to carry zero
+occurrences of `read-excel-file`, `readSheet`, `writeXlsxFile`, or
+`zeren-test-harness` — the browser-bundle isolation both modules always
+claimed is proven, not assumed.
+
+**Test count**: focused suites all green; full suite grew from the F1–F6
+baseline of 710/710 to **719/719** after F7 (+6) and F8 (+3), with the
+increase fully accounted for: F7 added `packages/zeren-data-exchange/test/{no-domain-import,widgets-conformance}.test.mjs`
+(2 + 7 tests) and consolidated `tests/data-exchange-boundary.test.mjs` from
+8 tests to 5 (net +6); F8 added
+`packages/zeren-request-context/test/no-domain-import.test.mjs` (2 tests)
+and one new test in `tests/request-context-boundary.test.mjs` (net +3).
+`npx tsc --noEmit`, `npm run lint` (0 errors / 2 known generated-file
+warnings), `npm run build`, `npm run build:demo`, and
+`npm audit --omit=dev` (0 vulnerabilities) all reconfirmed clean after a
+fresh `npm ci`.
+
+**Updated classification** (supersedes the 6.7 table for these two rows):
+Data Exchange and Request Context are now **Level 3** — package-ready
+internal reusable boundary, real-location pack/install/typecheck/
+conformance all pass in isolation, no staged copy used anywhere in this
+session. Per the maturity rule that governs this entire document, **no
+module is Level 4**: there is still no second real application consuming
+any of these four packages. The correct wording for all four remains
+exactly: "Package-ready internal reusable boundary, awaiting second real
+application proof."

@@ -11,7 +11,7 @@ import {
   createMigratedDatabase, seedDatabase, compositeD1, buildAuthOptions, makeCaller,
 } from "../scripts/perf/harness.mjs";
 import { handleExportRequest, isExportResource } from "../worker/export-api.ts";
-import { parseCsv } from "../app/lib/domain/csv.ts";
+import { parseCsv } from "../packages/zeren-data-exchange/src/csv.ts";
 
 async function buildEnvironment({ dataset = buildSeedDatabase(), permissions = ALL_PERMISSIONS } = {}) {
   const database = await createMigratedDatabase();

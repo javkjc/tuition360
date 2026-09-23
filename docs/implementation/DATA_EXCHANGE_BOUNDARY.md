@@ -1,4 +1,4 @@
-# Data-exchange boundary (Z4/Z7)
+# Data-exchange boundary (Z4/Z7, physically relocated by F7)
 
 Written after proving the CSV import/export pipeline against a second,
 materially different dataset (curriculum draft content) alongside the
@@ -6,16 +6,29 @@ original Student/Guardian consumer, then extended (Z7) to add two more file
 formats — XLSX and JSON — at the same format-adapter boundary. Records the
 layering so a future change doesn't accidentally blur it back together.
 
+**F7 note**: every "GENERIC CORE" row below physically moved from
+`app/lib/domain/*`/`app/lib/data-exchange/*` to `packages/zeren-data-exchange/src/*`
+(same filenames, e.g. `app/lib/domain/csv.ts` → `packages/zeren-data-exchange/src/csv.ts`),
+and the capability registry (dataset/direction → format) is no longer
+inline in the core — it is supplied by the caller as a `DataExchangeRegistry`.
+Tuition360's own registry is `app/lib/data-exchange/registry.ts`. The
+layering rules below (what belongs in GENERIC CORE vs. DATASET DEFINITION)
+are unchanged; only the generic core's physical location and its
+registry-as-parameter shape changed. See the "Decision" section at the
+bottom and `docs/implementation/ZEREN_FOUNDATION.md`'s F7/F8/F9 addendum
+for the current evidence.
+
 ## Layers
 
-| Piece | Layer | Where |
+| Piece | Layer | Where (as of F7) |
 |---|---|---|
-| RFC 4180 parse/serialize, size/row/column/cell limits, formula-injection neutralisation | GENERIC CORE | `app/lib/domain/csv.ts` |
-| XLSX (Office Open XML) parse/serialize, size/row/column/cell limits, string-typed-cell formula defence | GENERIC CORE | `app/lib/domain/xlsx.ts` |
-| JSON envelope parse/serialize, size/record/field limits, prototype-pollution defence | GENERIC CORE | `app/lib/domain/json-format.ts` |
-| Format adapter wrapper + row-count limit + summary counting | GENERIC CORE | `app/lib/data-exchange/core.ts` |
-| Format descriptor table + capability registry (which dataset/direction may use which format) | GENERIC CORE | `app/lib/data-exchange/core.ts` |
-| Format resolution (`resolveFormatAdapter`) and the `{format, content}` upload envelope (base64 for binary formats) | GENERIC CORE | `app/lib/data-exchange/formats.ts` |
+| RFC 4180 parse/serialize, size/row/column/cell limits, formula-injection neutralisation | GENERIC CORE | `packages/zeren-data-exchange/src/csv.ts` |
+| XLSX (Office Open XML) parse/serialize, size/row/column/cell limits, string-typed-cell formula defence | GENERIC CORE | `packages/zeren-data-exchange/src/xlsx.ts` |
+| JSON envelope parse/serialize, size/record/field limits, prototype-pollution defence | GENERIC CORE | `packages/zeren-data-exchange/src/json-format.ts` |
+| Format adapter wrapper + row-count limit + summary counting | GENERIC CORE | `packages/zeren-data-exchange/src/core.ts` |
+| Format descriptor table + registry-parameterised capability resolution (which dataset/direction may use which format, given a caller-supplied `DataExchangeRegistry`) | GENERIC CORE | `packages/zeren-data-exchange/src/core.ts` |
+| Format resolution (`resolveFormatAdapter`) and the `{format, content}` upload envelope (base64 for binary formats) | GENERIC CORE | `packages/zeren-data-exchange/src/formats.ts` |
+| Tuition360's own dataset/capability registry (`students`, `curriculum`, …) | APPLICATION CONFIGURATION | `app/lib/data-exchange/registry.ts` |
 | Student/Guardian row shape, structural validation | DATASET DEFINITION | `app/lib/domain/student-import.ts` |
 | Curriculum draft content row/group shape, structural validation | DATASET DEFINITION | `app/lib/domain/curriculum-import.ts` |
 | Auth, D1 repository, revision/audit plumbing, synthetic-request execution against the real route handler, HTTP response envelope | TUITION360 ORCHESTRATION | `worker/import-export-api.ts`, `worker/curriculum-import-api.ts`, `worker/export-api.ts` |
@@ -157,22 +170,27 @@ is genuinely unmodified afterwards.
 
 ## Decision
 
-**DATA EXCHANGE: INTERNAL MODULE ONLY.** Two real, materially different
-consumers now share the generic core honestly (no `if (dataset === ...)`
-branching inside `app/lib/data-exchange/core.ts`), and as of Z7 three real
-file formats share the same `DataExchangeFormatAdapter` contract with no
-`if (format === ...)` branching outside `formats.ts`'s own resolution
-switch — real evidence the boundary holds across two axes now (dataset and
-format) instead of one.
+**Superseded by F7** (see `docs/implementation/ZEREN_FOUNDATION.md`). The
+generic core physically moved to `packages/zeren-data-exchange/src/`
+(real `package.json`, packs and installs in isolation from its real
+location, no staged copy), and `DATA_EXCHANGE_REGISTRY` — which previously
+hard-coded Tuition360's dataset ids inside the generic core — was removed
+from it entirely: every capability-resolution function now takes a
+`DataExchangeRegistry` as an explicit argument, and Tuition360's own
+registry lives in `app/lib/data-exchange/registry.ts`. A fictional
+`widgets` dataset uses the generic core identically to `students` or
+`curriculum`, proven by `packages/zeren-data-exchange/test/widgets-conformance.test.mjs`,
+which imports nothing from Tuition360.
 
-This is still not "proven reusable" in the stronger sense the maturity model
-asks for. Multiple formats existing is not, by itself, evidence of
-cross-application reuse — no second Zeren-family application has imported
-this module or built against its contract, which is the actual bar the
-maturity model sets for promoting a module to `packages/@zeren/*`. Adding
-XLSX/JSON made the *internal* boundary more thoroughly exercised (a format
-axis alongside the dataset axis), but it did not manufacture the missing
-external proof, and this decision deliberately does not treat "more formats
-supported" as a substitute for that. The module stays `packages/@zeren/*`
-candidate for a later session, once a second Zeren-family app exists to
-prove it against.
+Two real, materially different consumers still share the generic core
+honestly (no `if (dataset === ...)` branching anywhere in
+`packages/zeren-data-exchange/src/`), and three real file formats share
+the same `DataExchangeFormatAdapter` contract with no `if (format === ...)`
+branching outside `formats.ts`'s own resolution switch.
+
+**PACKAGE-READY LEVEL 3.** This is still not "proven reusable" in the
+cross-application sense the maturity model reserves for Level 4: no second
+Zeren-family application has actually imported this module or built
+against its contract yet — only a fictional in-repo dataset has. The
+module stays a `packages/zeren-*` candidate for that proof in a later
+session, once a second Zeren-family app exists.

@@ -1,0 +1,53 @@
+{
+  "name": "@zeren/data-exchange",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Generic tabular data-exchange core: CSV/XLSX/JSON format adapters, format descriptors, and capability resolution against an application-supplied dataset registry. No application dataset identity of any kind — a consuming application supplies its own DataExchangeRegistry.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./core": {
+      "types": "./dist/core.d.ts",
+      "default": "./dist/core.js"
+    },
+    "./formats": {
+      "types": "./dist/formats.d.ts",
+      "default": "./dist/formats.js"
+    },
+    "./csv": {
+      "types": "./dist/csv.d.ts",
+      "default": "./dist/csv.js"
+    },
+    "./xlsx": {
+      "types": "./dist/xlsx.d.ts",
+      "default": "./dist/xlsx.js"
+    },
+    "./json-format": {
+      "types": "./dist/json-format.d.ts",
+      "default": "./dist/json-format.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "read-excel-file": "^9.3.10",
+    "write-excel-file": "^4.1.1"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  }
+}
