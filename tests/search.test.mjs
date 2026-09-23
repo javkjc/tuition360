@@ -47,6 +47,29 @@ test("GET /api/search: finds a student by (partial) name", async () => {
   assert.ok(body.groups.students.some((student) => student.id === "STU-0001" && student.name === "Jules Arden"));
 });
 
+test("GET /api/search: student results show a display status label, never the raw domain enum", async () => {
+  const { environment, privateKey, options } = await buildEnvironment();
+  const response = await search(environment, privateKey, options, "Jules");
+  const body = await response.json();
+  const jules = body.groups.students.find((student) => student.id === "STU-0001");
+  assert.ok(jules);
+  assert.notEqual(jules.status, "active");
+  assert.notEqual(jules.status, "awaiting_action");
+  assert.notEqual(jules.status, "completed");
+  assert.match(jules.status, /^[A-Z]/, "status must be a formatted display label");
+});
+
+test("searchEduTrackDatabase (demo-mode client path): student results show a display status label, matching the server contract", () => {
+  const dataset = buildSeedDatabase();
+  const results = searchEduTrackDatabase(dataset, "Jules");
+  const jules = results.students.find((student) => student.id === "STU-0001");
+  assert.ok(jules);
+  assert.notEqual(jules.status, "active");
+  assert.notEqual(jules.status, "awaiting_action");
+  assert.notEqual(jules.status, "completed");
+  assert.match(jules.status, /^[A-Z]/, "status must be a formatted display label");
+});
+
 test("GET /api/search: finds a curriculum by name and by code", async () => {
   const { environment, privateKey, options } = await buildEnvironment();
   const byName = await (await search(environment, privateKey, options, "Foundation Communication")).json();

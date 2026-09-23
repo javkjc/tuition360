@@ -9,7 +9,7 @@ import { buildSeedDatabase } from "../app/data/seed.ts";
 import { EduTrackRepository } from "../app/data/repository.ts";
 import { MemoryStorageAdapter } from "../app/data/storage.ts";
 import { EduTrackService } from "../app/services/edu-track-service.ts";
-import { defaultShareExpiresAt, effectiveParentShareStatus, isActiveParentShare, REPORT_SHARE_TTL_DAYS } from "../app/lib/domain/parent-share.ts";
+import { defaultShareExpiresAt, effectiveParentShareStatus, isActiveParentShare, latestShareForReport, REPORT_SHARE_TTL_DAYS } from "../app/lib/domain/parent-share.ts";
 import { D1EduTrackRepository } from "../worker/repositories/d1-edutrack-repository.ts";
 import { FULL_ACCESS_SCOPE } from "../worker/integration/access-control/access-scope.ts";
 import { handleShareRequest } from "../worker/share-api.ts";
@@ -675,4 +675,32 @@ test("N6: effectiveParentShareStatus returns the real stored status for an activ
   assert.equal(effectiveParentShareStatus(revokedShare, now), "revoked");
   assert.equal(effectiveParentShareStatus(alreadyMarkedExpired, now), "expired");
   assert.equal(effectiveParentShareStatus(noExpiry, now), "sent");
+});
+
+test("Student360's Reports tab share status: latestShareForReport + effectiveParentShareStatus surface truthful status for every seeded case, not just active shares", () => {
+  const db = buildSeedDatabase();
+
+  // RPV-j-scr-v1's only share (SHR-j-scr) was explicitly revoked by the
+  // centre — the Reports tab must show "Revoked", not silently show
+  // nothing or fall back to "Not shared" as if it were never shared.
+  const revoked = latestShareForReport(db.reportShares, "RPV-j-scr-v1");
+  assert.ok(revoked);
+  assert.equal(effectiveParentShareStatus(revoked), "revoked");
+
+  // RPV-j-mid-v2's share (SHR-j-mid) is genuinely active and viewed.
+  const active = latestShareForReport(db.reportShares, "RPV-j-mid-v2");
+  assert.ok(active);
+  assert.equal(effectiveParentShareStatus(active), "viewed");
+
+  // RPV-k-comp-v1's only share (SHR-k-comp) is stored "viewed" but its
+  // expiresAt has already passed — the lazily-expired case this whole
+  // fix line exists for. Reports tab must show "Expired", not "Viewed".
+  const lazilyExpired = latestShareForReport(db.reportShares, "RPV-k-comp-v1");
+  assert.ok(lazilyExpired);
+  assert.equal(lazilyExpired.status, "viewed", "stored status is unchanged");
+  assert.equal(effectiveParentShareStatus(lazilyExpired), "expired");
+
+  // A report with no share at all (RPV-j-mid-v1, superseded) has no
+  // latest share to report a status for.
+  assert.equal(latestShareForReport(db.reportShares, "RPV-j-mid-v1"), null);
 });

@@ -12,11 +12,11 @@ import { Button, Icon, Panel } from "./ui";
 // drift from the server's set of supported resources.
 const EXPORTS = exportResourcesForPanel();
 
-async function downloadExport(resource: string, format: DataExchangeFormatDescriptor, onError: (message: string) => void) {
+async function downloadExport(resource: string, label: string, format: DataExchangeFormatDescriptor, onError: (message: string) => void) {
   try {
     const response = await fetch(`/api/export/${resource}?format=${encodeURIComponent(format.id)}`);
     if (!response.ok) {
-      onError(`Could not export ${resource} as ${format.label} (status ${response.status}).`);
+      onError(`Could not export ${label} as ${format.label} (status ${response.status}).`);
       return;
     }
     const blob = await response.blob();
@@ -31,7 +31,7 @@ async function downloadExport(resource: string, format: DataExchangeFormatDescri
     anchor.remove();
     URL.revokeObjectURL(url);
   } catch {
-    onError(`Could not export ${resource}.`);
+    onError(`Could not export ${label}.`);
   }
 }
 
@@ -55,7 +55,7 @@ function ExportRow({ resource, label, permission, description }: { resource: str
             key={format.id}
             variant="secondary"
             aria-label={`Export ${label} as ${format.label}`}
-            onClick={() => void downloadExport(resource, format, setError)}
+            onClick={() => void downloadExport(resource, label, format, setError)}
           >
             <Icon glyph="↓" /> {format.label}
           </Button>

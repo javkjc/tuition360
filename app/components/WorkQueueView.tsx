@@ -198,7 +198,7 @@ function WorkQueueRow({ item }: { item: WorkItem }) {
       <div className="avatar avatar-small">{item.studentInitial ?? "◈"}</div>
       <div>
         <strong>{item.title}</strong>
-        <span>{CATEGORY_LABEL[item.category]} · {item.status}{item.studentInitial ? ` · Student ${item.studentInitial}` : ""}</span>
+        <span>{CATEGORY_LABEL[item.category]} · {item.status}{item.studentInitial ? ` · Student ${item.studentInitial}` : ""}{item.referenceDate ? ` · Since ${item.referenceDate.slice(0, 10)}` : ""}</span>
       </div>
       <span className="button button-ghost button-compact">{item.actionLabel} <Icon glyph="→" /></span>
     </Link>

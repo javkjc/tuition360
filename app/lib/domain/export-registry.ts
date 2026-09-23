@@ -32,11 +32,12 @@ export interface ExportResourceMetadata {
   readonly description: string;
   /**
    * Whether the in-app "Export data" panel offers this resource as a
-   * button. `curriculumContent` is the lesson-level round-trip projection
-   * used to prove `/api/import/curriculum` and `/api/export/curriculumContent`
-   * carry identical content (see docs/implementation/DATA_EXCHANGE_BOUNDARY.md)
-   * — it is reachable at its URL for that purpose but is not a separate
-   * user-facing export distinct from "Curriculum catalogue".
+   * button. `curriculumContent` also happens to be the exact shape
+   * `/api/import/curriculum` accepts, which is what proves the two stay in
+   * lockstep (see docs/implementation/DATA_EXCHANGE_BOUNDARY.md) — but it
+   * is also the only way for a centre to export full lesson-level content
+   * (objectives, planned activities) rather than just the version/lesson-count
+   * summary "Curriculum catalogue" gives, so it is offered in the panel too.
    */
   readonly showInPanel: boolean;
 }
@@ -68,8 +69,8 @@ export const EXPORT_RESOURCE_METADATA: Readonly<Record<ExportResourceId, ExportR
   curriculumContent: {
     permission: "curricula.read",
     label: "Curriculum content (lesson-level)",
-    description: "Round-trip import/export projection — same shape /api/import/curriculum accepts.",
-    showInPanel: false,
+    description: "Full lesson objectives and activities, in the same format /api/import/curriculum accepts.",
+    showInPanel: true,
   },
   enrolments: {
     permission: "enrolments.read",

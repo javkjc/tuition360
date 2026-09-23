@@ -21,7 +21,8 @@ import {
   type EnrolmentDetail,
 } from "../data/selectors";
 import { getStudentProgress, isCurrentEnrolmentStatus } from "../data/progress";
-import { enrolmentStatusLabel, enrolmentStatusTone, reportVersionStatusLabel, reportVersionStatusTone, reviewStatusLabel, reviewStatusTone, studentStatusLabel, type PillTone } from "../lib/domain/status-labels";
+import { effectiveParentShareStatus, isActiveParentShare, latestShareForReport } from "../lib/domain/parent-share";
+import { enrolmentStatusLabel, enrolmentStatusTone, reportVersionStatusLabel, reportVersionStatusTone, reviewStatusLabel, reviewStatusTone, shareStatusLabel, shareStatusTone, studentStatusLabel, type PillTone } from "../lib/domain/status-labels";
 import { useEduTrackDatabase, useEduTrackService, useTuition360Permission } from "../hooks/edu-track";
 import { ContextualNavigation, PageHeader } from "./AppShell";
 import { NotFoundView } from "./not-found-view";
@@ -58,12 +59,14 @@ export function Student360View({ studentId }: { studentId: string }) {
   const programme = detail ?? pendingEnrolment;
   const screening = progress.screening?.session ?? null;
   const draft = draftScreening(db, studentId);
+  const awaitingNextCurriculumDecision = !detail && !pendingEnrolment
+    && progress.historicalEnrolments.some((item) => item.enrolment.status === "completed");
   const guardian = guardiansForStudent(db, studentId)[0] ?? null;
   const share = guardian
     ? db.reportShares.find(
         (item) =>
           item.guardianId === guardian.id &&
-          item.status !== "revoked" &&
+          isActiveParentShare(item) &&
           db.reportVersions.find((report) => report.id === item.reportVersionId)?.status === "current",
       )
     : null;
@@ -127,9 +130,9 @@ export function Student360View({ studentId }: { studentId: string }) {
       />
       {lessonError ? <p className="form-error" role="alert">{lessonError}</p> : null}
       <div className="student-summary-strip">
-        <SummaryItem label="Current programme" value={programme?.curriculumDefinition?.name ?? (screening ? "Recommendation ready" : "Not assigned")} detail={programme ? `${programme.curriculumDefinition?.code ?? ""} · v${programme.curriculumVersion.versionNumber} · ${detail ? "Current enrolment" : "Pending enrolment"}` : "—"} />
+        <SummaryItem label="Current programme" value={programme?.curriculumDefinition?.name ?? (awaitingNextCurriculumDecision ? "Curriculum completed" : screening ? "Recommendation ready" : "Not assigned")} detail={programme ? `${programme.curriculumDefinition?.code ?? ""} · v${programme.curriculumVersion.versionNumber} · ${detail ? "Current enrolment" : "Pending enrolment"}` : awaitingNextCurriculumDecision ? "Deciding on next curriculum" : "—"} />
         <SummaryItem label="Assigned teacher" value={staffName(db, student.assignedTeacherId)} detail="Lead teacher" />
-        <SummaryItem label="Current status" value={<StatusPill tone={stageTone(detail, pendingEnrolment)}>{stageLabelOf(detail, pendingEnrolment, Boolean(screening), Boolean(draft))}</StatusPill>} detail={detail ? "Current enrolment" : pendingEnrolment ? "Pending enrolment" : studentStatusLabel(student.status)} />
+        <SummaryItem label="Current status" value={<StatusPill tone={stageTone(detail, pendingEnrolment)}>{stageLabelOf(detail, pendingEnrolment, Boolean(screening), Boolean(draft), awaitingNextCurriculumDecision)}</StatusPill>} detail={detail ? "Current enrolment" : pendingEnrolment ? "Pending enrolment" : studentStatusLabel(student.status)} />
         <SummaryItem label="Guardian" value={guardian ? guardian.relationship : "None on file"} detail={guardian ? "Contact details protected" : "Add a guardian to share reports"} />
       </div>
       <div className="tab-bar" role="tablist" aria-label="Student 360 sections">
@@ -153,9 +156,10 @@ export function Student360View({ studentId }: { studentId: string }) {
   );
 }
 
-function stageLabelOf(detail: EnrolmentDetail | null, pending: EnrolmentDetail | null, screened: boolean, hasDraft: boolean): string {
+function stageLabelOf(detail: EnrolmentDetail | null, pending: EnrolmentDetail | null, screened: boolean, hasDraft: boolean, awaitingNextCurriculumDecision: boolean): string {
   const status = detail?.enrolment.status ?? pending?.enrolment.status;
   if (status) return enrolmentStatusLabel(status);
+  if (awaitingNextCurriculumDecision) return "Deciding on next curriculum";
   if (hasDraft && !screened) return "Screening in progress";
   if (!screened && !pending) return "Awaiting screening";
   return "Active journey";
@@ -520,18 +524,26 @@ function ReportsTab({ studentId }: { studentId: string }) {
         <div className="empty-inline"><strong>No reports published</strong><p>Published reports become immutable snapshots parents can view.</p></div>
       ) : (
         <div className="report-card-stack">
-          {reports.map((report) => (
-            <div className="report-card" key={report.id}>
-              <div>
-                <span className="overline">{report.displayType} · v{report.versionNumber}</span>
-                <h3>Published {report.publishedAt.slice(0, 10)}</h3>
+          {reports.map((report) => {
+            const latestShare = latestShareForReport(db.reportShares, report.id);
+            return (
+              <div className="report-card" key={report.id}>
+                <div>
+                  <span className="overline">{report.displayType} · v{report.versionNumber}</span>
+                  <h3>Published {report.publishedAt.slice(0, 10)}</h3>
+                </div>
+                <div className="report-card-actions">
+                  <StatusPill tone={reportVersionStatusTone(report.status)}>{reportVersionStatusLabel(report.status)}</StatusPill>
+                  {report.status === "current" ? (
+                    latestShare
+                      ? <StatusPill tone={shareStatusTone(effectiveParentShareStatus(latestShare))}>{shareStatusLabel(effectiveParentShareStatus(latestShare))}</StatusPill>
+                      : <StatusPill tone="neutral">Not shared</StatusPill>
+                  ) : null}
+                  <Link href={`/reports/${report.id}`} className="button button-primary button-compact">Open report</Link>
+                </div>
               </div>
-              <div className="report-card-actions">
-                <StatusPill tone={reportVersionStatusTone(report.status)}>{reportVersionStatusLabel(report.status)}</StatusPill>
-                <Link href={`/reports/${report.id}`} className="button button-primary button-compact">Open report</Link>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </Panel>

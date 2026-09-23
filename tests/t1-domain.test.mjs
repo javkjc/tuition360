@@ -127,13 +127,41 @@ test("enrolment commands pin the requested curriculum version and reject mismatc
     DomainError,
   );
 
-  const updated = service.updateEnrolment(enrolment.id, {
-    status: "in_progress",
+  const dated = service.updateEnrolment(enrolment.id, {
     startDate: "2026-09-02",
   });
-  assert.equal(updated.status, "in_progress");
-  assert.equal(updated.curriculumVersionId, "CV-fcp-a-v3");
+  assert.equal(dated.status, "enrolled");
+  assert.equal(dated.curriculumVersionId, "CV-fcp-a-v3");
   assert.equal(repo.enrolmentById(enrolment.id).curriculumVersionId, "CV-fcp-a-v3");
+
+  service.startEnrolment(enrolment.id);
+  const started = repo.enrolmentById(enrolment.id);
+  assert.equal(started.status, "in_progress");
+  assert.equal(started.curriculumVersionId, "CV-fcp-a-v3");
+});
+
+test("updateEnrolment refuses to set in_progress directly, so lesson sessions and reviews are never skipped", () => {
+  const { repo, service } = makeRuntime();
+  const enrolment = service.createEnrolment({
+    studentId: "STU-0003",
+    curriculumId: "CUR-fcp-a",
+    curriculumVersionId: "CV-fcp-a-v3",
+    teacherId: "STF-tan",
+    startDate: "2026-09-01",
+  });
+
+  assert.throws(
+    () => service.updateEnrolment(enrolment.id, { status: "in_progress" }),
+    DomainError,
+  );
+  const unchanged = repo.enrolmentById(enrolment.id);
+  assert.equal(unchanged.status, "enrolled");
+  assert.equal(repo.getSnapshot().lessonSessions.filter((session) => session.enrolmentId === enrolment.id).length, 0);
+
+  service.startEnrolment(enrolment.id);
+  const started = repo.enrolmentById(enrolment.id);
+  assert.equal(started.status, "in_progress");
+  assert.ok(repo.getSnapshot().lessonSessions.some((session) => session.enrolmentId === enrolment.id));
 });
 
 test("student and enrolment commands fail safely for missing or cross-student records", () => {

@@ -169,6 +169,15 @@ test("N6: the parent report footer never shows internal/prototype language and r
   assert.match(html, /Portfolio Learning Studio/, "the footer must reflect the actual configured centre name, not a hardcoded string");
 });
 
+test("a parent who already recorded a decision (PD-j-mid: accepted) sees that it is final, not a re-editable choice", async () => {
+  const response = await render("/parent/report/share-token-j-mid");
+  assert.equal(response.status, 200);
+  const html = await response.text();
+  assert.match(html, /Recommendation accepted/);
+  assert.match(html, /can(?:'|&#x27;)t be changed here/);
+  assert.doesNotMatch(html, /Accept recommendation/, "no re-submit control once a decision is already recorded");
+});
+
 test("parent share tokens render the standalone parent report; bad tokens are denied", async () => {
   const shared = await render("/parent/report/share-token-m-scr");
   assert.equal(shared.status, 200);
@@ -221,6 +230,17 @@ test("take-home notes empty state and lesson, Student360, and enrolment integrat
   assert.match(await enrolment.text(), /Take-home history/);
 });
 
+test("Work Queue shows how long an item has been waiting, not just what it is", async () => {
+  // STU-0001's mid-review (REV-j-e2-mid) has been due since 2026-08-01 in
+  // the seed fixture. The reference date was computed by buildWorkQueue but
+  // never rendered anywhere — a returning user had no way to tell a
+  // fresh item from one that's been sitting for weeks.
+  const response = await renderWorkspace("/work");
+  assert.equal(response.status, 200);
+  const html = await response.text();
+  assert.match(html, /Since 2026-08-01/);
+});
+
 test("screening list and completed workspace render the T2 recommendation surface", async () => {
   const list = await renderWorkspace("/screenings");
   assert.equal(list.status, 200);
@@ -237,6 +257,21 @@ test("screening list and completed workspace render the T2 recommendation surfac
   assert.match(completedHtml, /Foundation Development Programme/);
   assert.match(completedHtml, /Curriculum version 2/);
   assert.match(completedHtml, /Record parent acceptance/);
+});
+
+test("completed screening surfaces an explicit share action, and the wizard button never overpromises that publishing already shares", async () => {
+  // STU-0001's screening report (RPV-j-scr-v1) has only a revoked share
+  // (SHR-j-scr) — i.e. no active share — so the published-record panel
+  // must offer a direct "Share with guardian" action, not just "View
+  // report" (which used to be the only way to discover that sharing is a
+  // separate, still-pending step after publishing).
+  const response = await renderWorkspace("/students/STU-0001/screenings/SES-j-screening");
+  assert.equal(response.status, 200);
+  const html = await response.text();
+  assert.match(html, /Report published/);
+  assert.match(html, /Share with guardian/);
+  assert.doesNotMatch(html, /Open parent preview/);
+  assert.doesNotMatch(html, /Publish and share report/);
 });
 
 test("administration renders without external identity headers", async () => {

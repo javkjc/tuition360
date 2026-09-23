@@ -1,5 +1,6 @@
 import type { EduTrackDatabase } from "./storage";
 import type { Student } from "../lib/domain/types";
+import { studentStatusLabel } from "../lib/domain/status-labels";
 
 /**
  * The N5 global-search contract, shared between the real server endpoint
@@ -90,7 +91,7 @@ export function searchEduTrackDatabase(db: EduTrackDatabase, rawQuery: string): 
     .filter((student) => matchesQuery(student.name, q) || matchesQuery(student.id, q))
     .sort(byNameThenId)
     .slice(0, SEARCH_RESULTS_PER_GROUP)
-    .map((student) => ({ id: student.id, name: student.name, status: student.status, href: `/students/${student.id}` }));
+    .map((student) => ({ id: student.id, name: student.name, status: studentStatusLabel(student.status), href: `/students/${student.id}` }));
 
   const primaryStudentByGuardianId = new Map<string, Student>();
   for (const link of db.studentGuardians) {

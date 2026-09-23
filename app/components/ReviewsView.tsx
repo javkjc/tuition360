@@ -183,6 +183,7 @@ export function ReviewDetailView({ studentId, reviewId }: { studentId: string; r
   }
   const enrolment = db.enrolments.find((item) => item.id === review.enrolmentId && item.studentId === studentId) ?? null;
   const progress = enrolment ? getEnrolmentProgress(db, enrolment) : null;
+  const reviewReady = progress?.reviewProgress.find((item) => item.review.id === review.id)?.eligible ?? false;
   const report = review.reportVersionId ? db.reportVersions.find((item) => item.id === review.reportVersionId && item.reviewId === review.id) ?? null : null;
   const screening = completedScreening(db, studentId);
   const enrolmentSessions = (kind: "mid_review" | "final_review") =>
@@ -276,7 +277,7 @@ export function ReviewDetailView({ studentId, reviewId }: { studentId: string; r
         </div>
         {review.status !== "completed" && !draftSession ? (
           <div className="panel-footer-action">
-            <Button variant="primary" onClick={() => {
+            <Button variant="primary" disabled={!reviewReady} onClick={() => {
               setError(null);
               try {
                 service.startReview(review.id, review.revision ?? 1);
@@ -284,10 +285,12 @@ export function ReviewDetailView({ studentId, reviewId }: { studentId: string; r
                 setError(cause instanceof Error ? cause.message : "Could not start the review");
               }
             }}>Conduct this review <Icon glyph="→" /></Button>
+            {!reviewReady ? <span className="field-helper">Not ready yet — due after lesson {review.dueAfterLessonOrder}.</span> : null}
           </div>
         ) : null}
         {draftSession && assessmentVersion && rubricVersion ? (
           <DraftReviewScoring
+            reviewKind={review.kind}
             rawScoresInitial={assessmentVersion.criteria.map((_, index) => {
               const score = draftSession.draftScores?.[index];
               return score === null || score === undefined ? "" : String(score);
@@ -395,6 +398,7 @@ function NextCurriculumAction({ studentId, review, enrolment, report }: { studen
 }
 
 function DraftReviewScoring({
+  reviewKind,
   rawScoresInitial,
   observationsInitial,
   outcomeInitial,
@@ -404,6 +408,7 @@ function DraftReviewScoring({
   onSave,
   onComplete,
 }: {
+  reviewKind: "mid_review" | "final_review";
   rawScoresInitial: string[];
   observationsInitial: string;
   outcomeInitial: "progressing" | "needs_support" | "completed" | null;
@@ -434,7 +439,7 @@ function DraftReviewScoring({
       </div>
       <label className="field field-wide"><span>Review observations</span><textarea value={observations} onChange={(event) => setObservations(event.target.value)} rows={4} maxLength={6000} /></label>
       <div className="form-grid">
-        <label className="field"><span>Review outcome</span><select value={outcome ?? ""} onChange={(event) => setOutcome(event.target.value === "" ? null : event.target.value as "progressing" | "needs_support" | "completed")}><option value="">Select outcome</option><option value="progressing">Progressing</option><option value="needs_support">Needs support</option><option value="completed">Curriculum completed</option></select></label>
+        <label className="field"><span>Review outcome</span><select value={outcome ?? ""} onChange={(event) => setOutcome(event.target.value === "" ? null : event.target.value as "progressing" | "needs_support" | "completed")}><option value="">Select outcome</option><option value="progressing">Progressing</option><option value="needs_support">Needs support</option>{reviewKind === "final_review" || outcome === "completed" ? <option value="completed">Curriculum completed</option> : null}</select></label>
         <label className="field"><span>Recommended next step</span><input value={recommendation} maxLength={1200} onChange={(event) => setRecommendation(event.target.value)} placeholder="Optional teacher recommendation" /></label>
       </div>
     <div className="panel-footer-action next-curriculum-action">

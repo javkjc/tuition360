@@ -3,6 +3,7 @@ import { D1EduTrackRepository, payloadIntegrityLogFields } from "./repositories/
 import { createApplicationRuntimeLogger } from "@zeren/reusable-auth/integration";
 import { errorName, type AccessIdentityConfiguration } from "@zeren/reusable-auth/auth";
 import { isSearchQueryValid, normalizeSearchQuery, SEARCH_RESULTS_PER_GROUP, type GlobalSearchResponse } from "../app/data/search";
+import { studentStatusLabel } from "../app/lib/domain/status-labels";
 
 type SearchAuthorizationOptions = Readonly<Pick<AccessIdentityConfiguration, "keySet" | "now">>;
 
@@ -67,7 +68,7 @@ export async function handleSearch(request: Request, environment: Tuition360Auth
         students: students.map((student) => ({
           id: student.id,
           name: student.name,
-          status: student.status,
+          status: studentStatusLabel(student.status),
           href: `/students/${student.id}`,
         })),
         guardians: guardianResult.guardians.map((guardian) => {
