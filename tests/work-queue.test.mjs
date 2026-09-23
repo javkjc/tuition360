@@ -83,6 +83,12 @@ test("classification: a current report whose only share has expired produces a '
   assert.ok(item, "STU-0004's expired-share completion report should need a deliberate re-share");
   assert.equal(item.actionLabel, "Manage share");
   assert.match(item.reason, /no longer active/);
+  // Seed share SHR-k-comp is stored as status "viewed" with an expiresAt in
+  // the past (lazily expired, not yet written back). The displayed status
+  // must reflect the truthful, derived state — not the raw stored value —
+  // or the item reads as "Share viewed" (i.e. still live) right next to a
+  // reason saying the share is no longer active.
+  assert.equal(item.status, "Share expired");
 });
 
 test("classification: a report with an active share produces no report work item", () => {

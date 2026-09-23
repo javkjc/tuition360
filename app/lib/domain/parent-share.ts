@@ -22,6 +22,16 @@ export function effectiveParentShareStatus(share: ReportShare, now = new Date().
   return lazilyExpired ? "expired" : share.status;
 }
 
+/** The most recently created share for a given report version, if any. */
+export function latestShareForReport(
+  shares: readonly ReportShare[],
+  reportVersionId: string,
+): ReportShare | null {
+  return shares
+    .filter((share) => share.reportVersionId === reportVersionId)
+    .sort((left, right) => right.createdAt.localeCompare(left.createdAt))[0] ?? null;
+}
+
 /** Every newly created or resent share gets a mandatory expiry this many days out. */
 export const REPORT_SHARE_TTL_DAYS = 30;
 

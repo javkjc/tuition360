@@ -1,6 +1,6 @@
 import { nextId, nowIso, randomToken } from "../lib/domain/ids.ts";
 import { buildCriterionResults, computeOverallScore, parseScore, resolveTier } from "../lib/domain/scoring.ts";
-import { TIER_CURRICULUM_RECOMMENDATION } from "../lib/domain/config.ts";
+import { resolveTierCurriculumDefinition } from "../lib/domain/config.ts";
 import { lessonMutationValidationError, lessonSessionTransitionError } from "../lib/domain/lesson-validation.ts";
 import { takeHomeNoteTransitionError, takeHomeNoteValidationError, takeHomeNoteSourceReferenceError } from "../lib/domain/take-home-validation.ts";
 import {
@@ -753,6 +753,9 @@ export class EduTrackService {
     if (input.status === "completed" && existing.status !== "completed") {
       throw new DomainError("Enrolment completion is only authorized by Curriculum Review");
     }
+    if (input.status === "in_progress" && existing.status !== "in_progress") {
+      throw new DomainError("Lesson delivery must be started with Start delivery, not set directly, so lesson sessions and reviews are scaffolded");
+    }
     if (input.status !== undefined && input.status !== existing.status && !canTransition(existing.status, input.status)) {
       throw new DomainError(`Enrolment cannot move from ${existing.status} to ${input.status}`);
     }
@@ -888,10 +891,10 @@ export class EduTrackService {
     if (!tier) throw new DomainError("Rubric produced no tier for score");
 
     const completedAt = nowIso();
-    const recommendedDefinitionId = TIER_CURRICULUM_RECOMMENDATION[tier];
-    const recommendationDefinition = db.curriculumDefinitions.find((definition) => definition.id === recommendedDefinitionId);
+    const recommendationDefinition = resolveTierCurriculumDefinition(db, tier);
+    if (!recommendationDefinition) throw new DomainError("No published curriculum version for tier recommendation");
     const recommendationVersion = db.curriculumVersions.find(
-      (version) => version.id === recommendationDefinition?.currentVersionId && version.definitionId === recommendedDefinitionId && version.status === "published",
+      (version) => version.id === recommendationDefinition.currentVersionId && version.definitionId === recommendationDefinition.id && version.status === "published",
     );
     if (!recommendationVersion) throw new DomainError("No published curriculum version for tier recommendation");
     const existingRecommendation = db.enrolments.find(
@@ -969,7 +972,7 @@ export class EduTrackService {
               type: "curriculum_recommended" as const,
               studentId: session.studentId,
               entityType: "curriculum_definition",
-              entityId: recommendedDefinitionId,
+              entityId: recommendationDefinition.id,
               actorStaffId: this.actorStaffId ?? session.teacherId,
               occurredAt: completedAt,
               summary: `${TIER_PROFILES[tier].label} recommendation recorded`,
@@ -1006,7 +1009,7 @@ export class EduTrackService {
             overallScore: overall,
             criterionBreakdown: criterionResults.map((result) => ({ label: result.label, score: result.score })),
             tierLabel: TIER_PROFILES[tier].label,
-            recommendationCurriculumDefinitionId: recommendedDefinitionId,
+            recommendationCurriculumDefinitionId: recommendationDefinition.id,
             recommendationCurriculumVersionId: recommendationVersion.id,
             teacherSummary: observations.trim() || "Screening completed.",
             strengths: ["Follows instructions", "Engages with guided activities"],

@@ -12,6 +12,7 @@ import {
 } from "../scripts/perf/harness.mjs";
 import { handleExportRequest, isExportResource } from "../worker/export-api.ts";
 import { parseCsv } from "../packages/zeren-data-exchange/src/csv.ts";
+import { EXPORT_RESOURCE_METADATA, exportResourcesForPanel } from "../app/lib/domain/export-registry.ts";
 
 async function buildEnvironment({ dataset = buildSeedDatabase(), permissions = ALL_PERMISSIONS } = {}) {
   const database = await createMigratedDatabase();
@@ -155,4 +156,25 @@ test("GET /api/export/:resource: non-GET method is rejected", async () => {
   const { request } = await caller("POST", "/api/export/students", {});
   const response = await handleExportRequest(request, environment, "students", options);
   assert.equal(response.status, 405);
+});
+
+test("ExportDataPanel error messages use the display label, never the raw internal resource id", async () => {
+  // downloadExport's onError calls used `resource` (e.g. "curriculumContent")
+  // directly in the message shown to the user; a failed export read as
+  // "Could not export curriculumContent..." instead of the display label.
+  const { readFile } = await import("node:fs/promises");
+  const source = await readFile(new URL("../app/components/ExportDataPanel.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(source, /onError\(`Could not export \$\{resource\}/);
+  assert.match(source, /onError\(`Could not export \$\{label\}/);
+});
+
+test("curriculumContent (full lesson-level export) is discoverable in the in-app Export panel, not just reachable by hand-constructing its URL", () => {
+  // Previously showInPanel: false — a centre had no way to export full
+  // lesson content (only the version/lesson-count summary "Curriculum
+  // catalogue" gives) without already knowing the exact endpoint path.
+  const panelResources = exportResourcesForPanel().map((item) => item.resource);
+  assert.ok(panelResources.includes("curriculumContent"));
+  assert.equal(EXPORT_RESOURCE_METADATA.curriculumContent.showInPanel, true);
+  // Still distinguishable from the summary export by label.
+  assert.notEqual(EXPORT_RESOURCE_METADATA.curriculumContent.label, EXPORT_RESOURCE_METADATA.curriculum.label);
 });

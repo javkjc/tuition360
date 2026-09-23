@@ -49,6 +49,38 @@ test("completed screening stores exact recommendation version and staff acceptan
   assert.equal(repo.getSnapshot().enrolments.find((item) => item.sourceScreeningId === sessionId).status, "parent_accepted");
 });
 
+test("tier recommendation resolves against whatever the centre has actually published for that tier, not a fixed seed id", () => {
+  const { repo, service } = makeRuntime();
+
+  // A real centre's own curriculum, created and published through the
+  // normal admin flow, gets an id nothing like the seed's fixed CUR-acp-c.
+  const { definition, version } = service.createCurriculum({
+    name: "Centre-authored Advanced Track",
+    code: "CAT-1",
+    description: "Locally authored tier_a pathway.",
+    targetTier: "tier_a",
+    relatedAssessmentDefinitionId: "ASM-communication",
+    midReviewLessonNumber: 1,
+    expectedDurationWeeks: 4,
+    finalReviewRequirements: "All lessons complete.",
+  });
+  service.addLessonTemplate(version.id, { title: "Lesson one", overview: "Intro", objectives: [], plannedActivities: [] });
+  service.publishCurriculumVersion(version.id);
+
+  // The seed's own tier_a curriculum is archived, so it is no longer an
+  // eligible recommendation target — only the centre-authored one is left.
+  service.archiveCurriculumVersion("CV-acp-c-v1", { force: true });
+
+  const sessionId = service.startScreening("STU-0003", "STF-tan");
+  service.completeScreening(sessionId, ["80", "80", "80", "80"], "Strong baseline.");
+
+  const completed = repo.getSnapshot().assessmentSessions.find((session) => session.id === sessionId);
+  assert.equal(completed.recommendationCurriculumVersionId, version.id);
+  const recommendation = repo.getSnapshot().enrolments.find((item) => item.sourceScreeningId === sessionId);
+  assert.equal(recommendation.curriculumVersionId, version.id);
+  assert.equal(repo.getSnapshot().curriculumDefinitions.find((item) => item.id === definition.id)?.targetTier, "tier_a");
+});
+
 test("recommendation decision cannot resolve another student's screening", () => {
   const { service } = makeRuntime();
   assert.throws(() => service.recordRecommendationDecision("SES-nope", "accepted"), DomainError);

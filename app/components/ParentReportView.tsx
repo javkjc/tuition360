@@ -151,7 +151,7 @@ export function ParentReportView({ token }: { token: string }) {
           <p className="parent-copy">{report.type === "screening_evaluation" ? "You can respond to this recommendation below." : "This report records the teacher's review of the completed curriculum."}</p>
           {error ? <p className="form-error" role="alert">{error}</p> : null}
           {decision ? (
-            <div className="decision-confirmation"><div className="confirmation-mark">✓</div><div><strong>{decision.decision === "accepted" ? "Recommendation accepted" : "Discussion requested"}</strong><span>{decision.decision === "accepted" ? "The teacher can now proceed with curriculum enrolment." : "The centre will contact you to discuss the recommendation."}</span></div></div>
+            <div className="decision-confirmation"><div className="confirmation-mark">✓</div><div><strong>{decision.decision === "accepted" ? "Recommendation accepted" : "Discussion requested"}</strong><span>{decision.decision === "accepted" ? "The teacher can now proceed with curriculum enrolment." : "The centre will contact you to discuss the recommendation."} This response has been recorded and can&apos;t be changed here — please contact the centre if anything needs to change.</span></div></div>
           ) : actionableRecommendation ? (
             <div className="parent-actions">
               <Button variant="primary" onClick={() => recordDecision("accepted")}>Accept recommendation <Icon glyph="→" /></Button>

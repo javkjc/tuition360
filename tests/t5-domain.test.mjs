@@ -285,6 +285,14 @@ test("operational and pending enrolments are separate from terminal history", ()
   const completedOnly = getStudentProgress({ ...database, enrolments: database.enrolments.filter((item) => item.id === "ENR-j-1") }, "STU-0001");
   assert.equal(completedOnly.currentEnrolment, null);
   assert.deepEqual(completedOnly.historicalEnrolments.map((item) => item.enrolment.id), ["ENR-j-1"]);
+  // This is the exact "completed curriculum, next-curriculum decision not
+  // yet made" state: no current/pending enrolment, journeyStage COMPLETED.
+  // Student360View must not read this combination as "Active journey" /
+  // "Recommendation ready" (screening-stage copy) just because there is no
+  // current/pending enrolment, since the student already finished a full
+  // curriculum. See awaitingNextCurriculumDecision in Student360View.tsx.
+  assert.equal(completedOnly.journeyStage, "COMPLETED");
+  assert.equal(completedOnly.pendingEnrolments.length, 0);
 });
 
 test("cancelled enrolments are historical and do not become current progress", () => {

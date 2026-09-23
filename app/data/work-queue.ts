@@ -1,7 +1,8 @@
 import type { CurriculumVersion } from "../lib/domain/types";
 import type { EduTrackDatabase } from "./storage";
 import { getStudentPrimaryAction, type StudentPrimaryActionKind } from "./selectors";
-import { isActiveParentShare } from "../lib/domain/parent-share";
+import { effectiveParentShareStatus, isActiveParentShare } from "../lib/domain/parent-share";
+import { shareStatusLabel } from "../lib/domain/status-labels";
 import { buildStudentProgressIndex, type StudentProgress } from "./progress";
 
 /**
@@ -101,7 +102,7 @@ export function buildWorkQueue(
       title: isReshare ? "Re-share report" : "Share report",
       studentId: report.studentId,
       studentInitial: student?.initial ?? null,
-      status: isReshare ? `Share ${latestShare!.status}` : "Not shared",
+      status: isReshare ? `Share ${shareStatusLabel(effectiveParentShareStatus(latestShare!)).toLowerCase()}` : "Not shared",
       reason: isReshare
         ? "The previous parent share is no longer active and needs a deliberate re-share."
         : "This published report has not been shared with a guardian yet.",

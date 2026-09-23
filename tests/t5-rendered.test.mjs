@@ -55,6 +55,17 @@ test("Student360 Overview reads the same shared lesson projection as Progress", 
   assert.doesNotMatch(overview, /detail\.lessons\.filter|detail\.lessons\.length|detail\.progressPercent/);
 });
 
+test("Student360 does not offer a parent-preview link for a guardian whose only share has already expired", async () => {
+  // STU-0004's only share (SHR-k-comp) is stored as "viewed" with an
+  // expiresAt in the past — lazily expired, never written back to the
+  // stored status column. The header must not read this as a still-live
+  // share (it previously matched any status other than "revoked").
+  const response = await render("/students/STU-0004");
+  assert.equal(response.status, 200);
+  const html = await response.text();
+  assert.doesNotMatch(html, /Open parent preview/);
+});
+
 test("EnrolmentDetail renders pinned progress and makes completed history read-only", async () => {
   const current = await render("/students/STU-0001/enrolments/ENR-j-2");
   assert.equal(current.status, 200);

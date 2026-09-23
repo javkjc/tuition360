@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import type { InsightsSummary, ReportShareBucket } from "../data/insights";
 import { buildInsightsSummary } from "../data/insights";
 import { fetchInsightsSummary } from "../data/insights-list";
+import { reviewOutcomeLabel } from "../lib/domain/status-labels";
 import { useEduTrackDatabase, useTuition360Mode, useTuition360Permissions } from "../hooks/edu-track";
 import { PageHeader } from "./AppShell";
 import { Panel } from "./ui";
@@ -136,12 +137,8 @@ function InsightsBody({ summary }: { summary: InsightsSummary }) {
 }
 
 function outcomeLabel(outcome: string): string {
-  switch (outcome) {
-    case "progressing": return "Progressing";
-    case "needs_support": return "Needs support";
-    case "completed": return "Completed";
-    default: return "Not recorded";
-  }
+  if (outcome === "not_recorded") return "Not recorded";
+  return reviewOutcomeLabel(outcome as Parameters<typeof reviewOutcomeLabel>[0]);
 }
 
 function StatCard({ label, value, href }: { label: string; value: number; href: string }) {

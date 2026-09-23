@@ -158,7 +158,7 @@ function WorkItemRow({ item }: { item: WorkItem }) {
   return (
     <Link href={item.href} className="attention-row" aria-label={`${item.title}${item.studentInitial ? ` — Student ${item.studentInitial}` : ""}. ${item.reason}`}>
       <span className="attention-icon icon-blue">◌</span>
-      <div className="row-copy"><strong>{item.title}</strong><span>{item.studentInitial ? `Student ${item.studentInitial} · ` : ""}{item.status}</span></div>
+      <div className="row-copy"><strong>{item.title}</strong><span>{item.studentInitial ? `Student ${item.studentInitial} · ` : ""}{item.status}{item.referenceDate ? ` · Since ${item.referenceDate.slice(0, 10)}` : ""}</span></div>
       <Icon glyph="›" />
     </Link>
   );

@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import type { CriterionResult } from "../lib/domain/types";
 import { TIER_PROFILES, type PlacementTier } from "../lib/domain/types";
-import { TIER_CURRICULUM_RECOMMENDATION } from "../lib/domain/config";
+import { resolveTierCurriculumDefinition } from "../lib/domain/config";
+import { isActiveParentShare } from "../lib/domain/parent-share";
 import { computeOverallScore, parseScore, resolveTier } from "../lib/domain/scoring";
 import { completedScreening, draftScreening, staffName } from "../data/selectors";
 import { enrolmentStatusLabel, enrolmentStatusTone } from "../lib/domain/status-labels";
@@ -92,7 +93,7 @@ export function ScreeningSessionView({ studentId, screeningId }: { studentId: st
 
   if (session.status === "completed") {
     const report = db.reportVersions.find((item) => item.sessionId === session.id && item.type === "screening_evaluation");
-    const share = report ? db.reportShares.find((item) => item.reportVersionId === report.id && item.status !== "revoked") : undefined;
+    const share = report ? db.reportShares.find((item) => item.reportVersionId === report.id && isActiveParentShare(item)) : undefined;
     const studentInitial = db.students.find((item) => item.id === studentId)?.initial ?? "?";
     const recommendationVersionId = session.recommendationCurriculumVersionId ?? report?.recommendationCurriculumVersionId ?? null;
     const recommendationVersion = recommendationVersionId ? db.curriculumVersions.find((item) => item.id === recommendationVersionId) ?? null : null;
@@ -124,7 +125,9 @@ export function ScreeningSessionView({ studentId, screeningId }: { studentId: st
             <div className="panel-footer-action">
               <StatusPill tone="teal">Report published</StatusPill>
               <Link href={`/reports/${report.id}`} className="button button-secondary">View report <Icon glyph="→" /></Link>
-              {share ? <Link href={`/parent/report/${share.token}`} className="button button-primary">Open parent preview <Icon glyph="→" /></Link> : null}
+              {share
+                ? <Link href={`/parent/report/${share.token}`} className="button button-primary">Open parent preview <Icon glyph="→" /></Link>
+                : <Link href={`/reports/${report.id}`} className="button button-primary">Share with guardian <Icon glyph="→" /></Link>}
             </div>
           ) : (
             <p className="table-secondary">No published report references this screening yet.</p>
@@ -209,10 +212,7 @@ function DraftWizard({ studentId, screeningId }: { studentId: string; screeningI
   const allValid = criterionResults.length === criteria.length;
   const overall = allValid ? computeOverallScore(assessmentVersion, criterionResults) : null;
   const tier = overall !== null ? resolveTier(overall, rubricVersion) : null;
-  const recommendedDefinitionId = tier ? TIER_CURRICULUM_RECOMMENDATION[tier] : null;
-  const recommendedProgramme = recommendedDefinitionId
-    ? db.curriculumDefinitions.find((definition) => definition.id === recommendedDefinitionId)?.name ?? null
-    : null;
+  const recommendedProgramme = tier ? resolveTierCurriculumDefinition(db, tier)?.name ?? null : null;
 
   const setScore = (index: number, value: string) =>
     setRawScores((current) => {
@@ -299,7 +299,7 @@ function DraftWizard({ studentId, screeningId }: { studentId: string; screeningI
         <Panel title="Generate parent report" eyebrow="Step 6 of 6">
           {error ? <p className="form-error" role="alert">{error}</p> : null}
           <div className="report-preview-mini"><div className="report-mini-header"><div className="report-mini-mark">ET</div><div><strong>Screening Evaluation</strong><span>Draft snapshot · publishes as an immutable record</span></div><StatusPill tone="blue">Draft v1</StatusPill></div><div className="report-mini-score"><div><span>Overall score</span><strong>{overall} <small>/ 100</small></strong></div><div><span>Recommended programme</span><strong>{recommendedProgramme ?? "—"}</strong></div></div><div className="report-mini-grid">{criterionResults.map((result) => <ScoreBar key={result.criterionId} label={result.label} value={result.score} />)}</div><div className="report-mini-tier"><span>Calculated placement</span><strong>{tier ? TIER_PROFILES[tier].label : "—"}{recommendedProgramme ? ` · ${recommendedProgramme}` : ""}</strong></div></div>
-          <div className="panel-footer-action"><Button variant="primary" onClick={publish}>Publish and share report <Icon glyph="→" /></Button></div>
+          <div className="panel-footer-action"><Button variant="primary" onClick={publish}>Publish report <Icon glyph="→" /></Button></div>
         </Panel>
       ) : null}
       <div className="workflow-footer"><span>Draft screening · stored in this browser session</span><Link href={`/students/${studentId}`} className="button button-ghost button-compact">Exit workflow</Link></div>

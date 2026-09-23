@@ -70,7 +70,7 @@ export function CurriculumIndexView() {
                 </Link>
               );
             })}
-            {definitions.length === 0 ? <p className="table-secondary">No curricula match your search.</p> : null}
+            {definitions.length === 0 ? <p className="table-secondary">{query.trim() ? "No curricula match your search." : "No curricula defined yet. Create one to get started."}</p> : null}
           </div>
         </Panel>
         <FirstDefinitionPreview />
