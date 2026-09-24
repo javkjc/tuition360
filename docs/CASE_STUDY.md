@@ -125,6 +125,14 @@ closed), a golden-journey end-to-end test, migration-upgrade forensics with
 real reproduced failures (not just read from SQL text), backup/restore
 rehearsal, and accessibility/build-reproducibility checks.
 
+A later operational-acceptance pass — walking every journey and persona as
+a real user rather than re-running existing unit tests — found and fixed
+two severity-A defects that had survived every round of testing up to that
+point (an enrolment-lifecycle bypass through a generic edit field, and a
+curriculum recommendation hardcoded to seed IDs), each now pinned by a
+release-gate regression test. See `docs/QUALITY_EVIDENCE.md`, "PRODUCT
+CORRECTNESS," for the full account.
+
 ## 12. Current release status
 
 Quoted directly from the sources that already established this wording,

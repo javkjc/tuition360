@@ -206,6 +206,22 @@ over a padded one.
   extension of this product.
 - **Status**: current scope boundary — see "Non-goals" below.
 
+### Release-candidate identity retained at 0.9.0-rc.1 through P6
+- **Context**: P6 (demo/portfolio release candidate) polished demo data,
+  documentation, and UX presentation but did not change persistent schema,
+  reopen correctness work, or reach any new release gate (staging/D1/Access
+  verification remains the next gate, per `docs/product/RISKS.md`).
+- **Chosen approach**: keep `package.json` at `0.9.0-rc.1` rather than
+  advancing to `rc.2` or a new pre-release identifier.
+- **Reason**: a version bump should mark a new release-candidate cut with
+  its own gate criteria, not a documentation/demo-polish pass over the
+  existing one. P6's own task brief frames it as preparing the *existing*
+  RC for presentation, not producing a new one.
+- **Consequence / trade-off**: the version string alone does not reflect
+  that a demo/portfolio hardening pass happened between P5B and P7; that
+  history lives in the git log and this decision register instead.
+- **Status**: implemented (no version-file change made this session).
+
 ## Product scope and non-goals
 
 ### Current product (implemented, verified)

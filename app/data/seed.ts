@@ -29,16 +29,20 @@ import type { EduTrackDatabase } from "./storage";
  * Demonstration content — not application source of truth. Swapping the
  * storage adapter for D1 removes it entirely.
  *
- * Preserved stories:
+ * Preserved stories (see docs/product/demo-data.md for the full persona map):
  *  - J: screening 61/Tier B; Curriculum A (FCP-A v3) completed with lessons,
  *    mid review 58 and final review 76; Curriculum B (FDP-B v2) in progress at
- *    lesson 6; mid-progress report corrected (v1 superseded → v2 accepted).
+ *    lesson 6 with issued take-home guidance; mid-progress
+ *    report corrected (v1 superseded → v2 accepted); next curriculum (ACP-C)
+ *    recommended, awaiting parent decision.
  *  - M: screened 61/Tier B → FDP-B recommended; screening report shared,
  *    awaiting parent decision.
  *  - A: profile created, awaiting screening.
  *  - K: screened 54/Tier C → FCP-A completed, final review 82/Tier A,
- *    completion report accepted → advanced programme accepted, ready to start.
- *  - R: screened 65/Tier B → FDP-B lessons complete, curriculum review pending.
+ *    completion report accepted → advanced programme accepted, ready to start;
+ *    original screening share has since expired.
+ *  - R: screened 65/Tier B → FDP-B lessons complete, final review due.
+ *  - N: screening in progress (2 of 4 criteria observed), draft session.
  */
 
 const SCHOOL_ID = "SCH-001";
@@ -185,7 +189,7 @@ export function buildSeedDatabase(): EduTrackDatabase {
     { id: "GRD-m", name: "Noah Sol", studentId: "STU-0002", relationship: "Father", email: "noah.sol@example.invalid", phone: "+65 0000 0002", status: "active" },
     { id: "GRD-a", name: "Lina Rowan", studentId: "STU-0003", relationship: "Mother", email: "lina.rowan@example.invalid", phone: "+65 0000 0003", status: "active" },
     { id: "GRD-k", name: "Evan Mercer", studentId: "STU-0004", relationship: "Father", email: "evan.mercer@example.invalid", phone: "+65 0000 0004", status: "active" },
-    { id: "GRD-family", name: "Morgan Arden", relationship: "Parent", email: "morgan.arden@example.invalid", phone: "+65 0000 0012", status: "active" },
+    { id: "GRD-family", name: "Dana Whitfield", relationship: "Guardian", email: "dana.whitfield@example.invalid", phone: "+65 0000 0012", status: "active" },
     { id: "GRD-n", name: "Priya Cole", studentId: "STU-0006", relationship: "Mother", email: "priya.cole@example.invalid", phone: "+65 0000 0006", status: "active" },
   ];
   const studentGuardians: StudentGuardian[] = [
@@ -336,6 +340,25 @@ export function buildSeedDatabase(): EduTrackDatabase {
     ...buildLessonSessions("ENR-k-2", "STU-0004", "CV-acp-c-v1", 16, { completedCount: 0, currentOrder: 1 }),
     ...buildLessonSessions("ENR-r-1", "STU-0005", "CV-fdp-b-v2", 12, { completedCount: 12, currentOrder: null }),
   ];
+
+  // Most recent completed lesson on J's active enrolment carries issued
+  // take-home guidance, so the demo shows the feature rather than an
+  // always-empty take-home panel on every delivered lesson.
+  const jLesson6 = lessonSessions.find((lesson) => lesson.id === "ENR-j-2-LES-06");
+  if (jLesson6) {
+    jLesson6.takeHome = {
+      templateTitle: "Object Matching Exercise",
+      objective: "Reinforce word-object association",
+      instructions: [
+        "Place five familiar objects on a table.",
+        "Ask the child to identify each object.",
+        "Repeat objects that were not identified correctly.",
+        "Complete the activity on three separate days.",
+      ],
+      suggestedDuration: "10–15 minutes",
+      issuedAt: "2026-08-18T02:15:00.000Z",
+    };
+  }
 
   // -- reviews ----------------------------------------------------------------
   const reviews: Review[] = [
