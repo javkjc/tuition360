@@ -444,3 +444,154 @@ Severity-A bug shapes structurally unable to silently return.
 - The adversarial fixture (`tests/p5b-adversarial-fixture.test.mjs`) was
   kept strictly test-only and was **not** added to `app/data/seed.ts` or
   `npm run build:demo`'s dataset, per constraint #2.
+
+---
+
+## P5B addendum — deep pass on Task 9 (HTTP/UI consistency) and Task 4 (derived-vs-persisted status)
+
+The first P5B pass covered these two tasks at a lighter, spot-check level.
+This addendum re-does them with the same file:line evidence standard as
+the release-gate regressions (Task 7) and the bad-contract test audit
+(Task 8), because Task 9 is structurally the same bug shape as the P4/P5
+enrolment-status defect: a control the UI disables/hides, with the server
+only safe if it independently rejects the same request.
+
+### Task 9 — HTTP/UI consistency, re-verified with real HTTP calls
+
+**Finding on the first pass's own evidence.** The first pass's
+"RELEASE GATE A (HTTP)" test (`tests/p5b-release-gate.test.mjs:122-142`)
+does not make an HTTP request. It reads `worker/t1-api.ts`'s source text
+and regex-matches the `updateEnrolmentInput` function body for the absence
+of a body spread and the presence of `isEnrolmentStatus(status)`. That is
+real evidence about the route's *shape*, but it is not proof the route
+*handler* rejects the request at runtime — an unused import or dead code
+path could satisfy the regex while the executed behavior differs.
+Classified **D (misleading state/recovery-adjacent — misleading test
+evidence, not a live defect)**: no live bug was hiding behind it (the same
+route is separately covered end-to-end by `tests/t1-domain.test.mjs` and
+`tests/t11-golden-journey.test.mjs`), but the test's own name overstated
+what it proved.
+
+**Fix / new evidence.** `tests/p5b-task9-http-bypass.test.mjs` adds four
+tests, each a genuine HTTP round trip (real `Request` object → real worker
+route handler → real JWT auth → migrated `node:sqlite`, the same harness
+`tests/t11-golden-journey.test.mjs` uses), each targeting one Task 9 item
+and the exact UI control it bypasses:
+
+| Item | UI control bypassed | Route called directly | Result |
+|---|---|---|---|
+| Review readiness | `ReviewsView.tsx:280` (`disabled={!reviewReady}` on "Conduct this review") | `POST /api/reviews/:id/start` before the mid review's `dueAfterLessonOrder` (8) is reached (only lesson 1 completed) | 400 `validation_failed`, message matches `/not ready/i`; review row's `status`/`revision` in D1 unchanged; zero assessment sessions created |
+| Curriculum publish/archive | `CurriculumView`'s draft-only editing UI, and the fact it never exposes a raw status field | `PATCH /api/curricula/:versionId` with a spoofed `status: "published"` field on a draft; the same route against an already-published version; `POST /:versionId/archive` on a version that was never published | Spoofed `status` field silently dropped (persisted status stays `draft`); post-publish edit rejected 400 (`/draft/i`), persisted content unchanged; archiving a never-published draft rejected 400, persisted status stays `draft` |
+| Next curriculum | `ReviewsView.tsx:393-394` ("Select a published curriculum version" dropdown / "Start next curriculum") | `POST /api/enrolments/:id/next` for a still-`in_progress` enrolment (seeded `ENR-j-2`); the same route with a genuinely completed enrolment (`ENR-j-1`) but an archived target version (`CV-fcp-a-v1`) | Both rejected 400, matching `/completed/i` and `/published/i` respectively |
+| Report sharing | Student360/ReportsView never offer a "reactivate" action, only Share/Resend/Revoke | Three reactivate-shaped `POST` paths against `handleShareRequest`'s real dispatcher (`.../reactivate`, `.../unrevoke`, no trailing verb); a `resend` call whose share id belongs to a *different* report than the URL path | Every reactivate-shaped path returns `null` (falls through to 404) with the share still `revoked` in D1; the wrong-report resend is rejected 400 |
+
+Each of the four tests was confirmed non-vacuous by the same
+revert-and-rerun method as the release-gate tests: the corresponding
+production guard was removed locally, the test was re-run and observed to
+fail with a specific `AssertionError` naming the missing guard, then the
+guard was restored via `git checkout --`. This was done for all four:
+`assertReviewEligibility`'s lesson-count check (`edu-track-service.ts:2011-2015`),
+`requireDraftCurriculumVersion`'s status check (`edu-track-service.ts:216-221`),
+`createNextEnrolment`'s published-target check (`edu-track-service.ts:705`),
+and the resend route's wrong-report-binding check (`worker/share-api.ts:240`,
+originally).
+
+**New finding surfaced by the mutation-testing itself (D, fixed).** Removing
+`worker/share-api.ts:240`'s `existing.reportVersionId !== reportVersionId`
+check caused the "report sharing" test to fail — meaning that check lived
+**only** in the route, not in `EduTrackService.revokeAndReplaceReportShare`
+itself. Today this is not exploitable (the route is the only caller and it
+always passed the check), but it is the same architectural shape as the
+original enrolment-status defect: an authoritative-sounding domain method
+whose real protection depended on one specific caller doing the checking
+for it. **Fixed**: `revokeAndReplaceReportShare` (`app/services/edu-track-service.ts:1247-1260`)
+now takes an optional `expectedReportVersionId` parameter and throws the
+same `DomainError` itself when it doesn't match the share's own
+`reportVersionId`; `worker/share-api.ts:241` now passes `reportVersionId`
+through. Verified by re-running the mutation test with the route's own
+check removed a second time — the domain-layer check alone now catches it
+(confirmed, then restored).
+
+### Task 4 — derived vs. persisted status, re-verified
+
+All six priority items were traced to their read-time derivation and every
+consuming surface, not just checked for the presence of a helper function:
+
+- **Report share status** — `PERSISTED AUTHORITATIVE`: only `sent` /
+  `viewed` / `revoked` are ever written (`app/lib/domain/parent-share.ts`).
+  `DERIVED DISPLAY`: `expired` is never persisted — `effectiveParentShareStatus`
+  (`parent-share.ts:19-23`) computes it from `expiresAt` at read time.
+  Every display surface (`Student360View.tsx:539`, `ReportsView.tsx:223,440`,
+  `work-queue.ts:105`, `insights.ts:187`) calls `effectiveParentShareStatus`
+  or the equally-live `isActiveParentShare` gate, not the raw `.status`
+  column, with one exception (`ReportsView.tsx:223`) that reads raw
+  `.status` — verified safe because that `share` variable is only ever
+  assigned from an `isActiveParentShare`-filtered lookup two lines above
+  (`ReportsView.tsx:168-170`), so it can never be a lazily-expired row at
+  that point. `app/data/remote-storage.ts:489-511` also reads raw `.status`,
+  but for optimistic-mutation diffing (detecting *which* domain command a
+  local state transition corresponds to before flushing it), not for
+  display — a different, legitimate use of the persisted field.
+- **Progress** (`app/data/progress.ts`) — `DERIVED DISPLAY`, entirely:
+  no `progress` column exists in any migration. Every consumer
+  (`Student360View.tsx:56,179`, `DashboardView.tsx:26`, `ProgressView.tsx:93`)
+  calls `getStudentProgress`/`buildStudentProgressIndex` directly from the
+  live `db` on each render — none memoize it into `useState` across
+  mutations.
+- **Review readiness** — `DERIVED OPERATIONAL`: `isReviewEligible`
+  (`app/lib/domain/lesson-set-integrity.ts:38`) is the single shared
+  function called by both the server guard (`edu-track-service.ts:2014`,
+  via `assertReviewEligibility`) and the UI's `reviewReady` flag
+  (`ReviewsView.tsx:186`, via `app/data/progress.ts:243`) — same function,
+  not parallel reimplementations that could drift.
+- **Work Queue items** — `DERIVED OPERATIONAL`, explicitly documented as
+  such in `app/data/work-queue.ts:53-60` ("no persisted queue rows, no
+  fabricated due dates"); confirmed the server route
+  (`worker/work-queue-api.ts:18-28,46-49`) also derives fresh from the
+  loaded snapshot on every `GET`, not from any cache.
+- **Enrolment operational state** — `PERSISTED AUTHORITATIVE` for the raw
+  `status` enum; `isCurrentEnrolmentStatus` (`app/data/progress.ts:109`) is
+  `DERIVED DISPLAY` over that persisted field (used identically in
+  `Student360View.tsx:456-457`, `progress.ts:290,399`, `selectors.ts:327,481`),
+  not a second source of truth.
+- **Curriculum availability** — `DERIVED OPERATIONAL`: both
+  `ReviewsView.tsx:376` (`db.curriculumVersions.filter(v => v.status ===
+  "published")`, feeding the next-curriculum dropdown) and
+  `resolveTierCurriculumDefinition` (`config.ts:38-44`, feeding
+  recommendation) filter the live snapshot at call time; no cached
+  "available" flag exists anywhere.
+
+No new A–C findings from this addendum. One D finding (the misleadingly-
+named HTTP gate test) is noted, not fixed (the underlying route was never
+actually vulnerable — only the test's evidence was weaker than its name
+claimed; the four new real-HTTP tests supersede it as the load-bearing
+evidence). One D finding (the resend wrong-report-binding check living only
+in the route) was fixed, with the fix itself verified by the same
+revert-and-rerun method used for the release-gate regressions.
+
+### Addendum validation
+
+- `npm test`: **742/742** passing (738 from the first P5B pass + 4 new in
+  `tests/p5b-task9-http-bypass.test.mjs`).
+- `npx tsc --noEmit`: clean.
+- `npm run lint`: 0 errors, 2 pre-existing warnings (unrelated, untouched).
+- `npm run build` / `npm run build:demo`: both pass.
+- `npm audit --omit=dev`: 0 vulnerabilities.
+- `git diff --check`: clean.
+- Both release-gate regressions (Task 7) were re-confirmed against this
+  addendum's final state by the same revert-and-rerun method: reverting
+  the `in_progress` guard (`edu-track-service.ts:756-758`) fails
+  "RELEASE GATE A"; reverting `resolveTierCurriculumDefinition`
+  (`config.ts:32-51`) to the bare seed lookup fails both "RELEASE GATE B"
+  tests. Both restored; suite green afterward.
+
+### Addendum verdict
+
+**PRODUCT CORRECTNESS ACCEPTANCE VERIFIED** stands. Task 9 and Task 4 were
+re-verified with the same rigor as Tasks 7/8, and while the process
+surfaced two D-severity findings (a misleadingly-named test, and a
+domain-layer defense-in-depth gap), neither was an A–C defect, the second
+was fixed, and no live bypass was found in any of the four Task 9 items.
+Task 5 and Task 10 remain at the original spot-check level, as nothing in
+this addendum's Task 9/4 findings gave a specific reason to look harder at
+them.

@@ -237,8 +237,8 @@ async function handleResendShare(
   const options = shareOptions(body, "nextShareId");
   return executeShareMutation(environment, authorization, body, "REPORT_SHARE_RESENT", shareId, (service, database) => {
     const existing = database.reportShares.find((item) => item.id === shareId);
-    if (!existing || existing.reportVersionId !== reportVersionId) throw new DomainError(`Unknown report share: ${shareId}`);
-    service.revokeAndReplaceReportShare(shareId, options);
+    if (!existing) throw new DomainError(`Unknown report share: ${shareId}`);
+    service.revokeAndReplaceReportShare(shareId, options, reportVersionId);
   });
 }
 
