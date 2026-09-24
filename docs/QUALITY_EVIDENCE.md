@@ -217,8 +217,11 @@ and installed standalone, and a log-leakage re-audit across the integration
 seam.
 
 **Result**: Green. All four foundation packages pass their isolation
-rehearsal. They remain Level-2 (proven reusable in principle, package-ready)
-rather than Level-3 (proven reusable in practice) because no second real
+rehearsal. Per `docs/implementation/ZEREN_FOUNDATION.md` (F7/F8/F9), all
+four are classified **Level 3** (clean reusable boundary, package-ready,
+zero domain coupling enforced by a real test) — the maturity ceiling this
+project's own model allows on single-application evidence. They remain
+below Level 4 (proven in multiple applications) because no second real
 application has consumed them yet — see `docs/product/RISKS.md` and
 `docs/implementation/ZEREN_FOUNDATION.md` for that distinction; this is
 accepted debt, not a gap in this project's own testing.

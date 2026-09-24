@@ -51,6 +51,13 @@ other should be corrected or removed.
   migration 0011 investigation and its frozen decision matrix.
 - **`RELEASE_RC1.md`** — the RC1 release-preparation record: acceptance
   criteria, checklist, known-debt register, and staging validation status.
+- **`ACCEPTED_DEBT_REGISTER.md`** — the current, authoritative accepted-debt
+  register (local RC blockers, hosted/staging gates, future product
+  evolution, Foundation-package evolution, and low-priority UX polish),
+  as of the P7 local release gate.
+- **`RELEASE_NOTES_LOCAL_RC.md`** — concise local-RC release notes: what the
+  product does, quality evidence, meaningful bugs caught during acceptance,
+  and known hosted limitations.
 - **`DEPENDENCY_AUDIT.md`** — dependency vulnerability review.
 
 ## Portfolio / presentation
