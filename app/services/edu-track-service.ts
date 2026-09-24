@@ -1244,10 +1244,21 @@ export class EduTrackService {
    * neither an active link nor a revoked one — they either see the old share
    * still active (mutation not yet applied) or the new one already live.
    */
-  revokeAndReplaceReportShare(shareId: string, options: CreateReportShareOptions = {}): ReportShare | Promise<ReportShare | null> {
+  /**
+   * `expectedReportVersionId`, when passed, must match the share's own
+   * `reportVersionId` — this is the domain-layer counterpart of
+   * worker/share-api.ts's own wrong-report-binding check on the resend
+   * route, so a future caller of this method can't reintroduce that bypass
+   * by skipping the route-level check (P5B Task 9 finding: that check
+   * previously lived only in the route, not here).
+   */
+  revokeAndReplaceReportShare(shareId: string, options: CreateReportShareOptions = {}, expectedReportVersionId?: string): ReportShare | Promise<ReportShare | null> {
     const database = this.repo.getSnapshot();
     const existing = database.reportShares.find((item) => item.id === shareId);
     if (!existing) throw new DomainError(`Unknown report share: ${shareId}`);
+    if (expectedReportVersionId !== undefined && existing.reportVersionId !== expectedReportVersionId) {
+      throw new DomainError(`Unknown report share: ${shareId}`);
+    }
     const report = this.requireShareableReport(database, existing.reportVersionId);
     const guardian = this.guardianForShare(database, report, existing.guardianId);
     const id = options.id ?? nextId("SHR");
