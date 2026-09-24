@@ -149,6 +149,21 @@ store title/planned-activities directly rather than always resolving them
 live from the (immutable) template, which is currently safe but noted as a
 simplification that was consciously deferred rather than modeled fully.
 
+### Zeren foundation packages await a second real application
+`docs/implementation/ZEREN_FOUNDATION.md`: the four `@zeren/*` packages
+(data-exchange, pagination, request-context, test-harness) are Level-2
+(package-ready, proven reusable in principle via isolation rehearsals) but
+not yet Level-3 (proven reusable in practice) — that requires a second real
+application to actually consume them, which does not exist yet. This is
+foundation work waiting on an external event, not a Tuition360 defect.
+
+### Browser QA in this environment is Chromium-only
+`tests/e2e/playwright-env.mjs` and `docs/RELEASE_RC1.md`: Firefox and
+WebKit engines are not installed in this sandbox, so the H3 accessibility/
+resilience browser suite and this session's responsive spot checks run
+against Chromium only. Cross-engine rendering differences are not
+exercised locally.
+
 ## Notes on sourcing
 
 This register deliberately does not restate every line item from
