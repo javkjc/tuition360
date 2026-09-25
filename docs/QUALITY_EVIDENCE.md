@@ -163,6 +163,15 @@ cards stack correctly and primary actions remain visible down to 375px.
 This is a targeted spot check of the demo path, not the full documented
 6-breakpoint matrix across every screen in the product.
 
+*P7 provenance check (2026-09-25): the accessibility and responsiveness
+evidence above was captured in the P6 commit (`b6046e3`), which is a
+git-verified descendant of the P4/P5 operational-acceptance commit
+(`c58c215`) — the only session in this project's history to edit component
+markup (`Student360View.tsx`, `ScreeningView.tsx`, `DashboardView.tsx`,
+`WorkQueueView.tsx`, and others). No commit since P6 (P6B, P7) has touched
+any component/page file. This evidence therefore postdates the UI as it
+currently stands, not just as it stood when written.*
+
 ## MIGRATION SAFETY
 
 **At risk**: the historical migration chain (specifically migration 0011)
