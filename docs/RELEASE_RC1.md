@@ -7,6 +7,16 @@ Cloudflare Access applications were not created or touched by that validation.
 Current baseline: `69eddad` on `main` / `origin/main`, plus the uncommitted
 Cloudflare staging and real-D1 compatibility changes from this session.
 
+**Point-in-time record, not a live count**: this document captures the state
+of one specific session (2026-09-10). The `npm test` count below (328/328)
+reflects the suite size *at that time* and has since grown as later sessions
+added coverage. It is not re-synced on every later session — for the
+current, authoritative test count and result, see `docs/QUALITY_EVIDENCE.md`
+(742/742 as re-verified in the P7 local release gate). Per the rule at the
+top of `docs/README.md`, `docs/QUALITY_EVIDENCE.md` is authoritative for
+current test-suite status; this document is authoritative only for the
+specific 2026-09-10 staging-validation record described below.
+
 ---
 
 ## 1. RC1 acceptance criteria
