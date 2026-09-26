@@ -18,6 +18,7 @@ import {
   type CurriculumVersion,
   type Enrolment,
   type EnrolmentStatus,
+  type EnrolmentRelationshipType,
   type Guardian,
   type LessonSession,
   type LessonSessionStatus,
@@ -120,6 +121,21 @@ export interface CreateNextEnrolmentInput {
   curriculumId: string;
   curriculumVersionId: string;
   studentId?: string;
+  teacherId?: string;
+  enrolmentId?: string;
+}
+
+/**
+ * E1 (next-version-local/provisional). Creates a progression successor
+ * immediately — this call itself is the approval act
+ * (docs/product/E1_FLEXIBLE_ENROLMENT_RELATIONSHIPS.md §6) — without
+ * requiring the predecessor to already be completed. Delivery eligibility is
+ * a separate, derived check (see `canStartDelivery`), not a precondition of
+ * creation.
+ */
+export interface CreateProgressionEnrolmentInput {
+  curriculumId: string;
+  curriculumVersionId: string;
   teacherId?: string;
   enrolmentId?: string;
 }
@@ -672,6 +688,8 @@ export class EduTrackService {
       status: "enrolled",
       createdAt: timestamp,
       updatedAt: timestamp,
+      relationshipType: "independent",
+      predecessorEnrolmentId: null,
     };
     const reviews = scaffoldReviewsForEnrolment(enrolment, version, timestamp);
     this.repo.mutate((current) => ({
@@ -681,6 +699,18 @@ export class EduTrackService {
       activityRecords: [activity("enrolment_created", input.studentId, "enrolment", enrolment.id, this.actorStaffId ?? teacherId, "Enrolment created", "blue"), ...current.activityRecords],
     }));
     return enrolment;
+  }
+
+  /**
+   * E1's explicit command name for the independent-relationship path
+   * (docs/product/E1_FLEXIBLE_ENROLMENT_RELATIONSHIPS.md §22) — "conceptually
+   * today's createEnrolment, with relationshipType now set explicitly".
+   * Delegates to the same logic/permission gate as `createEnrolment`
+   * (unchanged, additive alias) so both existing and new call sites produce
+   * an identically-tagged independent enrolment.
+   */
+  createIndependentEnrolment(input: CreateEnrolmentInput): Enrolment {
+    return this.createEnrolment(input);
   }
 
   createNextEnrolment(previousEnrolmentId: string, sourceReviewId: string, input: CreateNextEnrolmentInput): Enrolment | Promise<Enrolment> {
@@ -731,6 +761,8 @@ export class EduTrackService {
       sourceScreeningId: null,
       previousEnrolmentId: previous.id,
       sourceReviewId: review.id,
+      relationshipType: "progression",
+      predecessorEnrolmentId: previous.id,
     };
     if (database.enrolments.some((item) => item.id === enrolment.id)) throw new DomainError(`Enrolment already exists: ${enrolment.id}`);
     const reviews = scaffoldReviewsForEnrolment(enrolment, version, timestamp);
@@ -744,6 +776,68 @@ export class EduTrackService {
       if (!ok) throw new DomainError("The next enrolment could not be saved. Please try again.");
       return enrolment;
     }) : enrolment;
+  }
+
+  /**
+   * E1's new command (next-version-local/provisional —
+   * docs/product/E1_FLEXIBLE_ENROLMENT_RELATIONSHIPS.md §6/§22): creates a
+   * progression successor immediately, without requiring the predecessor to
+   * already be completed. This call is itself the approval act; delivery
+   * remains blocked separately by `canStartDelivery`/`startEnrolment`'s
+   * guard until the predecessor completes. `previousEnrolmentId`/
+   * `sourceReviewId` are left null — there is no completed review to
+   * reference yet (§9) — while `predecessorEnrolmentId` carries the link.
+   */
+  createProgressionEnrolment(predecessorEnrolmentId: string, input: CreateProgressionEnrolmentInput): Enrolment {
+    const database = this.repo.getSnapshot();
+    const predecessor = database.enrolments.find((item) => item.id === predecessorEnrolmentId);
+    if (!predecessor) throw new DomainError(`Unknown enrolment: ${predecessorEnrolmentId}`);
+    if (predecessor.status === "cancelled") throw new DomainError("Cannot create a progression successor for a cancelled predecessor");
+
+    const version = database.curriculumVersions.find((item) => item.id === input.curriculumVersionId);
+    if (!version || version.definitionId !== input.curriculumId || version.status !== "published") {
+      throw new DomainError("Curriculum version does not belong to the selected published curriculum");
+    }
+    const definition = database.curriculumDefinitions.find((item) => item.id === version.definitionId);
+    if (!definition) throw new DomainError("Selected curriculum not found");
+    const teacherId = input.teacherId ?? predecessor.teacherId;
+    if (!database.staffUsers.some((staff) => staff.id === teacherId)) throw new DomainError("Assigned teacher not found");
+
+    const existingSuccessor = database.enrolments.find((item) => deriveRelationshipView(item).predecessorEnrolmentId === predecessor.id);
+    if (existingSuccessor) {
+      if (existingSuccessor.studentId !== predecessor.studentId || existingSuccessor.curriculumVersionId !== version.id || existingSuccessor.teacherId !== teacherId) {
+        throw new DomainError("A different progression successor already exists for this predecessor");
+      }
+      return existingSuccessor;
+    }
+
+    const timestamp = nowIso();
+    const enrolment: Enrolment = {
+      id: input.enrolmentId ?? nextId("ENR"),
+      studentId: predecessor.studentId,
+      curriculumVersionId: version.id,
+      teacherId,
+      startDate: null,
+      expectedCompletionDate: null,
+      completedAt: null,
+      status: "enrolled",
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      sourceScreeningId: null,
+      previousEnrolmentId: null,
+      sourceReviewId: null,
+      relationshipType: "progression",
+      predecessorEnrolmentId: predecessor.id,
+    };
+    if (database.enrolments.some((item) => item.id === enrolment.id)) throw new DomainError(`Enrolment already exists: ${enrolment.id}`);
+    const reviews = scaffoldReviewsForEnrolment(enrolment, version, timestamp);
+    this.repo.mutate((current) => ({
+      ...current,
+      enrolments: [...current.enrolments, enrolment],
+      reviews: [...current.reviews, ...reviews],
+      activityRecords: [activity("progression_enrolment_created", predecessor.studentId, "enrolment", enrolment.id, this.actorStaffId ?? teacherId, `${definition.name} enrolment created as progression successor`, "blue"), ...current.activityRecords],
+    }));
+    return enrolment;
   }
 
   updateEnrolment(enrolmentId: string, input: UpdateEnrolmentInput): Enrolment {
@@ -1329,6 +1423,7 @@ export class EduTrackService {
     if (enrolment.status !== "parent_accepted" && enrolment.status !== "enrolled" && enrolment.status !== "in_progress") {
       throw new DomainError(`Enrolment cannot start from status "${enrolment.status}"`);
     }
+    assertEnrolmentCanStartDelivery(db, enrolment);
     const today = nowIso().slice(0, 10);
 
     const result = this.repo.mutate((database) => {
@@ -2138,6 +2233,52 @@ function canTransition(from: EnrolmentStatus, to: EnrolmentStatus): boolean {
   if (from === "enrolled") return ["in_progress", "cancelled"].includes(to);
   if (from === "in_progress") return ["completed", "cancelled"].includes(to);
   return false;
+}
+
+/**
+ * E1 (next-version-local/provisional). Effective relationship type for an
+ * enrolment, tolerant of rows/fixtures created before E1 explicitly tagged
+ * this field. Not a new decision: this is the exact same deterministic
+ * legacy-data rule from
+ * docs/product/E1_FLEXIBLE_ENROLMENT_RELATIONSHIPS.md §10, applied at read
+ * time instead of only once via migration backfill — a row that already
+ * names a predecessor via the existing next-curriculum provenance column is
+ * a progression successor; every other row is independent.
+ */
+export function deriveRelationshipType(enrolment: Enrolment): EnrolmentRelationshipType {
+  return enrolment.relationshipType ?? (enrolment.previousEnrolmentId ? "progression" : "independent");
+}
+
+/** E1: the effective predecessor link, tolerant of untagged legacy rows (see `deriveRelationshipType`). */
+export function deriveRelationshipView(enrolment: Enrolment): { relationshipType: EnrolmentRelationshipType; predecessorEnrolmentId: string | null } {
+  const relationshipType = deriveRelationshipType(enrolment);
+  const predecessorEnrolmentId = relationshipType === "progression"
+    ? enrolment.predecessorEnrolmentId ?? enrolment.previousEnrolmentId ?? null
+    : null;
+  return { relationshipType, predecessorEnrolmentId };
+}
+
+/**
+ * E1's authoritative derived start-eligibility guard
+ * (docs/product/E1_FLEXIBLE_ENROLMENT_RELATIONSHIPS.md §7). No new persisted
+ * field: for a progression enrolment, delivery is blocked until the
+ * predecessor reaches `completed` — the only status `completeReview`'s
+ * `final_review` branch can produce, so this is exactly equivalent to
+ * checking the predecessor's final review completed, not an approximation.
+ * Independent enrolments have no additional condition beyond the ordinary
+ * preconditions `startEnrolment` already enforces.
+ */
+export function canStartDelivery(database: EduTrackDatabase, enrolment: Enrolment): boolean {
+  const { relationshipType, predecessorEnrolmentId } = deriveRelationshipView(enrolment);
+  if (relationshipType !== "progression") return true;
+  const predecessor = database.enrolments.find((item) => item.id === predecessorEnrolmentId);
+  return predecessor?.status === "completed";
+}
+
+function assertEnrolmentCanStartDelivery(database: EduTrackDatabase, enrolment: Enrolment): void {
+  if (!canStartDelivery(database, enrolment)) {
+    throw new DomainError("Progression successor cannot start delivery until its predecessor enrolment is completed");
+  }
 }
 
 function assertOpenLessonContext(database: EduTrackDatabase, session: LessonSession): void {

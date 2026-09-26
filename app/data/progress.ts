@@ -13,6 +13,7 @@ import type {
 import type { EduTrackDatabase } from "./storage";
 import { exactLessonSetReadiness, isReviewEligible, reviewLessonCounts as deriveReviewLessonCounts } from "../lib/domain/lesson-set-integrity";
 import { enrolmentStatusLabel, enrolmentStatusTone } from "../lib/domain/status-labels";
+import { deriveRelationshipType } from "../services/edu-track-service";
 
 export { enrolmentStatusLabel, enrolmentStatusTone };
 
@@ -89,6 +90,23 @@ export interface StudentProgress {
   readonly currentEnrolment: EnrolmentProgress | null;
   readonly pendingEnrolments: readonly EnrolmentProgress[];
   readonly historicalEnrolments: readonly EnrolmentProgress[];
+  /**
+   * E1 (next-version-local/provisional —
+   * docs/product/E1_FLEXIBLE_ENROLMENT_RELATIONSHIPS.md §17). Every
+   * enrolment that is genuinely current right now: independent enrolments in
+   * any current-status state, or a progression enrolment once it has
+   * actually started (`in_progress`). Unlike `currentEnrolment` (kept
+   * unchanged above for existing single-pick consumers), this is never
+   * truncated to one — a learner may legitimately have several.
+   */
+  readonly nowEnrolments: readonly EnrolmentProgress[];
+  /**
+   * E1: progression successors that exist (created — the approval act) but
+   * are not yet start-eligible or have not yet started. Never independent
+   * enrolments — independent enrolments go straight to `nowEnrolments` or
+   * `historicalEnrolments`, there is no "waiting" state for them.
+   */
+  readonly nextEnrolments: readonly EnrolmentProgress[];
   readonly recentLessonActivity: readonly ActivityRecord[];
   readonly journeyStage: ProgressJourneyStage;
   readonly journeySteps: readonly ProgressJourneyStep[];
@@ -402,6 +420,20 @@ export function getStudentProgress(db: EduTrackDatabase, studentId: string): Stu
     .filter((detail) => !isHistoricalEnrolmentStatus(detail.enrolment.status) && detail.enrolment.id !== currentEnrolment?.enrolment.id)
     .sort((left, right) => compareEnrolments(left.enrolment, right.enrolment));
   const historicalEnrolments = details.filter((detail) => isHistoricalEnrolmentStatus(detail.enrolment.status));
+  // E1 (next-version-local/provisional, §17): derived purely from
+  // relationshipType + status + predecessorEnrolmentId, no new stored
+  // classification. NOW is never truncated to one; NEXT excludes
+  // independent enrolments entirely (they have no "waiting" state).
+  const nowEnrolments = details
+    .filter((detail) => {
+      const relationshipType = deriveRelationshipType(detail.enrolment);
+      return isCurrentEnrolmentStatus(detail.enrolment.status)
+        && (relationshipType === "independent" || detail.enrolment.status === "in_progress");
+    })
+    .sort((left, right) => compareEnrolments(left.enrolment, right.enrolment));
+  const nextEnrolments = details
+    .filter((detail) => deriveRelationshipType(detail.enrolment) === "progression" && !isHistoricalEnrolmentStatus(detail.enrolment.status) && detail.enrolment.status !== "in_progress")
+    .sort((left, right) => compareEnrolments(left.enrolment, right.enrolment));
   const historicalScreening = [...historicalEnrolments].reverse().find((detail) => detail.screening)?.screening ?? null;
   const screening = currentEnrolment
     ? currentEnrolment.screening
@@ -425,6 +457,8 @@ export function getStudentProgress(db: EduTrackDatabase, studentId: string): Stu
     currentEnrolment,
     pendingEnrolments,
     historicalEnrolments,
+    nowEnrolments,
+    nextEnrolments,
     recentLessonActivity: recentLessonActivity(db, studentId, lessonIds),
     journeyStage,
     journeySteps,

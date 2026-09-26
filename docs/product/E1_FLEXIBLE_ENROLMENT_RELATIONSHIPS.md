@@ -995,6 +995,20 @@ there is no confirmed, authoritative "current" migration state to append
 E1's migration after. This is independent of E1's own design being ready;
 it is a sequencing dependency, not a design-quality gate.
 
+**SUPERSEDED (N1/E1.1 implementation session, product-owner decision):**
+the paragraph above described the state of things while this project was
+still preserving and closing the frozen RC. The product owner has since
+explicitly reopened LOCAL next-version development (the RC is now safely
+frozen and tagged as `v0.9.0-rc.1`) and decided that E1's schema/domain
+work MAY proceed locally, against disposable/local/test databases only,
+while migration 0011's hosted/deployment reconciliation remains separately
+and completely unresolved. This does not mean 0011 is resolved, and it does
+not mean E1's new migration history is anything other than provisional —
+see §28 below for the authoritative current status, which distinguishes
+"local next-version development" (now underway) from "hosted/deployable
+migration history" (still blocked exactly as this section originally
+described).
+
 ## 24. Test plan (Task 28)
 
 Real-path preferred throughout: HTTP → identity → validation → service →
@@ -1086,9 +1100,12 @@ fixes; adversarial/perf last):
 - **E1.1 — Schema/domain foundation.** The two new columns, their
   constraints/index (§23), the legacy-row backfill (§10), and the
   `relationshipType`/`predecessorEnrolmentId` fields on the `Enrolment`
-  domain type. **Blocked until the migration-0011 gate clears (§23) —
-  this phase cannot start before then, regardless of how ready the rest of
-  this design is.**
+  domain type. **Originally blocked until the migration-0011 gate clears
+  (§23) — SUPERSEDED by the product owner's N1/E1.1 decision to reopen
+  local next-version development (§28): this phase has since been
+  implemented, locally/provisionally, exactly as §23's superseding note
+  describes. The migration-0011 gate itself remains entirely unresolved
+  and still blocks any hosted/deployable use of this or any later phase.**
 - **E1.2 — Authoritative commands and guards.** `createProgressionEnrolment`,
   `canStartDelivery`, `assertEnrolmentCanStartDelivery` wired into
   `startEnrolmentDelivery`, `createIndependentEnrolment` as the explicit
@@ -1257,3 +1274,92 @@ implementation-time attention instead, exactly as the standing rule
 prescribes for genuine defects, applied here to two findings that were
 close enough to the line to warrant explicit reasoning rather than silent
 omission.
+
+---
+
+## 28. Implementation status (N1/E1.1 session — added post-design, does not alter §1–§27 above)
+
+This section is the single authoritative answer to "is E1 implemented?" as
+of the N1/E1.1 session. Everything in §1–§27 above remains the *design*
+record and is unchanged; this section records what has actually been
+*built*, against the exact same commit lineage as the frozen RC
+(`v0.9.0-rc.1`), on branch `next/e1-flexible-enrolments`.
+
+**LOCAL NEXT-VERSION DEVELOPMENT: implemented and verified.**
+- Domain model (§6/§9): `relationshipType`/`predecessorEnrolmentId` on
+  `Enrolment` (`app/lib/domain/types.ts`), independent + progression only.
+- Migration (§23): `migrations/0016_e1_relationship_metadata.sql` —
+  additive-only, mirrors 0009's trigger-based pattern, never applied to any
+  hosted/remote database.
+- Commands (§22): `createIndependentEnrolment`, `createProgressionEnrolment`,
+  `createNextEnrolment` (unchanged legacy path) — `app/services/edu-track-service.ts`.
+- Derived start eligibility + server-side guard (§7/§14): `canStartDelivery`,
+  wired into `startEnrolment` as the sole `LessonSession`-creation choke
+  point, proven non-vacuously (guard temporarily removed, the dependent
+  tests were confirmed to fail, then restored).
+- Legacy data (§10): migration backfill implements the exact deterministic
+  rule from §10; `deriveRelationshipType`/`deriveRelationshipView` apply
+  the identical rule at read time for any row predating explicit tagging.
+- Student360 read model (§17): `StudentProgress.nowEnrolments`/
+  `nextEnrolments` (`app/data/progress.ts`) — NOW is never truncated to
+  one; NEXT contains only not-yet-started progression successors.
+- A **real, previously-latent correctness bug found and fixed**: a
+  progression successor whose predecessor ranked *below* it in
+  `currentStatusRank` (e.g. predecessor `parent_accepted`, successor
+  freshly `enrolled`) could become the student's `currentEnrolment` pick
+  while still blocked, and both `app/data/selectors.ts`'s
+  `getStudentPrimaryAction` and `app/components/Student360View.tsx`'s
+  curriculum-history card would have shown a "Start curriculum"/"Start
+  delivery" action for it. Fixed by gating both on `canStartDelivery`, not
+  lifecycle status alone. A second, independent bug was found and fixed in
+  `loadLessonCommandSnapshot` (`worker/repositories/d1-edutrack-repository.ts`),
+  which did not load a progression successor's predecessor row at all,
+  making the server-side guard always reject even a genuinely-eligible
+  successor. Both fixes are covered by non-vacuous regression tests
+  (`tests/e1-flexible-enrolments.test.mjs`).
+- Insights (§18), two distinct changes:
+  - `buildJourneyStages` now counts every one of a student's NOW
+    enrolments' own stage, not a single per-student pick. This is
+    genuinely E1-scoped: it changes nothing for any student with zero or
+    one NOW enrolment (the common case today), and only changes counting
+    for a student with two or more concurrent NOW enrolments — a state E1
+    itself makes possible.
+  - `ACTIVE_ENROLMENT_STATUSES` aligned to `isCurrentEnrolmentStatus`
+    (both now include `parent_accepted`) is **NOT E1-scoped** — flagged
+    here for visibility, shipped as its own separate, clearly-labeled
+    commit rather than folded into E1's changeset. It corrects a
+    pre-existing inconsistency this design's own §18/§29 identified and
+    deliberately left unfixed at the time, but the correction itself
+    changes the centre-wide `activeEnrolments` count (and any affected
+    per-curriculum active count) for **every** `parent_accepted`
+    enrolment already in the system, independent of whether E1 is used at
+    all. A centre operator will see this number change the moment it
+    ships. This is a real, user-visible metric-definition change, not new
+    E1 functionality — see `app/data/insights.ts`'s own comment on
+    `ACTIVE_ENROLMENT_STATUSES` for the full reasoning.
+- Search, Reports: confirmed to need no change, exactly as §18 predicted —
+  verified directly against current code, not assumed.
+- Tests: `tests/e1-flexible-enrolments.test.mjs` — real HTTP → service →
+  repository → migrated SQLite → reload throughout, covering both
+  Independent and Progression journeys, graph/provenance invariants,
+  permissions, projections, work-queue correctness, data integrity, and
+  two non-vacuous proofs. All 742 pre-existing frozen-RC tests continue to
+  pass unmodified.
+- Explicitly **not** implemented in this session: the "genuinely new,
+  useful" per-enrolment Work Queue item enumeration (§18 calls this
+  optional polish, not v1's hard requirement, which is "never show a wrong
+  action" — that hard requirement is what was fixed and tested); the
+  deferred parent-approval gate for progression (§6/§12, explicitly out of
+  scope); Replacement/Supplementary relationship kinds (§4/§21, explicitly
+  deferred); E2/E3/C2/E4 (explicitly out of scope, §29 of the freeze
+  manifest).
+
+**HOSTED / DEPLOYABLE MIGRATION HISTORY: still blocked, unchanged from
+§23's original analysis.** Migration 0011's authoritative hosted state
+remains completely unverified. `migrations/0016_e1_relationship_metadata.sql`
+is provisional — its filename/position in the sequence, and potentially its
+SQL body, must be revalidated once 0011's hosted reconciliation completes
+(see `docs/project/PROJECT_FREEZE_AND_RESUME.md` §14). No Cloudflare, D1,
+or Wrangler access of any kind occurred in producing this implementation.
+Nothing in this section should be read as claiming hosted readiness for
+anything built here.

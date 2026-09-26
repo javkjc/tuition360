@@ -31,7 +31,7 @@ import { handleProgressRequest, type ProgressResource } from "./progress-api";
 import { handleReviewRequest } from "./review-api";
 import { handleShareRequest } from "./share-api";
 import { handleCurriculumRequest } from "./curriculum-api";
-import { handleNextCurriculumRequest } from "./next-curriculum-api";
+import { handleNextCurriculumRequest, handleProgressionEnrolmentRequest } from "./next-curriculum-api";
 import { authenticationFailure, createTuition360AuthModule } from "./integration/access-control/route-guard";
 import { handleStudentExists, handleStudentsList } from "./students-list-api";
 import { handleReviewsList } from "./reviews-list-api";
@@ -161,6 +161,10 @@ async function handleApi(request: Request, env: Env): Promise<Response | null> {
   if (url.pathname.startsWith("/api/enrolments/") && url.pathname.endsWith("/next")) {
     const suffix = url.pathname.slice("/api/enrolments/".length).split("/").filter(Boolean);
     return handleNextCurriculumRequest(request, env, suffix);
+  }
+  if (url.pathname.startsWith("/api/enrolments/") && url.pathname.endsWith("/progression")) {
+    const suffix = url.pathname.slice("/api/enrolments/".length).split("/").filter(Boolean);
+    return handleProgressionEnrolmentRequest(request, env, suffix);
   }
   if (url.pathname.startsWith("/api/reports/")) {
     const suffix = url.pathname.slice("/api/reports/".length).split("/").filter(Boolean);

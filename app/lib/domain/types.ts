@@ -238,6 +238,14 @@ export type EnrolmentStatus =
   | "completed"
   | "cancelled";
 
+/**
+ * E1 (flexible enrolment relationships, next-version-local/provisional —
+ * docs/product/E1_FLEXIBLE_ENROLMENT_RELATIONSHIPS.md). Independent of
+ * lifecycle status: an enrolment's relationship kind never implies or
+ * substitutes for its `status`.
+ */
+export type EnrolmentRelationshipType = "independent" | "progression";
+
 export interface Enrolment {
   id: string;
   studentId: string;
@@ -253,6 +261,22 @@ export interface Enrolment {
   sourceScreeningId?: string | null;
   previousEnrolmentId?: string | null;
   sourceReviewId?: string | null;
+  /**
+   * E1, optional for backward compatibility with rows/fixtures predating it —
+   * use `deriveRelationshipType`/`deriveRelationshipView`
+   * (app/services/edu-track-service.ts) to read the effective value, which
+   * falls back to the same deterministic legacy-data rule this field's
+   * absence would otherwise leave ambiguous (progression iff
+   * `previousEnrolmentId` is set, independent otherwise).
+   */
+  relationshipType?: EnrolmentRelationshipType;
+  /**
+   * E1: the general-purpose progression link, set only when
+   * `relationshipType === "progression"`. Distinct from `previousEnrolmentId`,
+   * which additionally requires an exact completed source review (only set
+   * by the legacy `createNextEnrolment` path).
+   */
+  predecessorEnrolmentId?: string | null;
 }
 
 export type LessonSessionStatus = "upcoming" | "current" | "completed";
@@ -438,6 +462,7 @@ export const ACTIVITY_TYPES = [
   "curriculum_completed",
   "next_curriculum_recommended",
   "next_curriculum_enrolment_created",
+  "progression_enrolment_created",
   "curriculum_draft_created",
   "curriculum_amended",
   "curriculum_draft_updated",
