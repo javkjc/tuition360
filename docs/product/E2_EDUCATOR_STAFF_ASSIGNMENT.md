@@ -1086,14 +1086,11 @@ it is enforced by the command surface itself (§33 has no `deleteAssignment`
 command). **Existing-data behavior:** every enrolment created before this
 table exists simply has zero rows in it — no backfill (§37).
 
-**Is E2 implementation migration-gated?** **Yes, unconditionally, for the
-same reason E1's schema work is** (E1A §23): migration 0011's authoritative
-hosted state remains unverified (`docs/product/RISKS.md`, RELEASE BLOCKER
-register), and any new migration — however additive — would apply after
-0011 in the ledger on any real database that has it. Until that gate
-clears, there is no confirmed "current" migration state to append E2's
-migration after, independent of how ready this design is. Migration 0011
-itself remains completely untouched by this document.
+**Is E2 implementation migration-gated?** **The 0011 sequencing gate is now
+complete according to the product owner's supplied 2026-09-26 staging
+evidence.** Migration 0011 is published historical history and remains
+untouched. E2 is still design-only/deferred and cannot start in this session;
+any future E2 migration requires its own scoped implementation and audit.
 
 ---
 
@@ -1132,9 +1129,8 @@ Safety-ordered, matching E1A §25's own dependency-driven (not
 task-suggested) sequencing:
 
 - **E2.1 — Schema/domain foundation.** The new join table, its
-  constraints/indexes (§38), the `StaffAssignment` domain type. **Blocked
-  until the migration-0011 gate clears (§38) — this phase cannot start
-  before then, regardless of design readiness.**
+  constraints/indexes (§38), the `StaffAssignment` domain type. **Deferred;
+  E2 remains outside this session and cannot start here.**
 - **E2.2 — Commands, permissions, audit.** `assignStaffToEnrolment`,
   `endStaffAssignment`, `changeAssignmentLabel` (§33); the two audit events
   (§27). No authorization change (§20) — this phase adds no new

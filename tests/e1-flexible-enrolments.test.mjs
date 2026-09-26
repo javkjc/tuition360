@@ -1,10 +1,9 @@
-// E1 (flexible enrolment relationships, next-version-local/provisional —
+// E1 (flexible enrolment relationships, locally implemented and verified —
 // docs/product/E1_FLEXIBLE_ENROLMENT_RELATIONSHIPS.md). Real HTTP -> service
 // -> repository -> migrated SQLite -> reload, matching this repository's
 // existing test style (tests/t7-next-curriculum.test.mjs,
-// tests/t11-golden-journey.test.mjs). Migration 0016 is next-version-local
-// and provisional (see migrations/0016_e1_relationship_metadata.sql) — it has
-// never been applied to any hosted/remote D1 database.
+// tests/t11-golden-journey.test.mjs). Migration 0016 remains unpublished
+// migration history; these tests make no hosted/remote D1 claim.
 import assert from "node:assert/strict";
 import test from "node:test";
 import { generateKeyPair } from "jose";
@@ -22,7 +21,7 @@ import { MemoryStorageAdapter } from "../app/data/storage.ts";
 import { EduTrackService } from "../app/services/edu-track-service.ts";
 import { getStudentProgress } from "../app/data/progress.ts";
 import { buildWorkQueue } from "../app/data/work-queue.ts";
-import { createTestDatabase } from "../packages/zeren-test-harness/src/database.mjs";
+import { applyMigrationFile, createTestDatabase } from "../packages/zeren-test-harness/src/database.mjs";
 import { sqliteD1Adapter } from "../packages/zeren-test-harness/src/d1-adapter.mjs";
 import { BASE_ENVIRONMENT as baseEnvironment, staffIdentityToken as identityToken, withStaffAuth } from "./support/actors.mjs";
 
@@ -35,6 +34,13 @@ const migrationFiles = [
   "0013_take_home_notes.sql", "0014_q4_query_indexes.sql", "0015_dashboard_activity_index.sql",
   "0016_e1_relationship_metadata.sql",
 ];
+const preE1MigrationFiles = [
+  ...migrationFiles.slice(0, -1),
+  "9001_authz_foundation.sql", "9002_enforce_canonical_user_emails.sql", "9003_admin_security_invariants.sql",
+  "9004_permission_registry.sql", "9005_default_role_registry.sql", "9006_role_keys.sql",
+  "9007_standardize_audit_events.sql", "9008_audit_in_progress_outcome.sql",
+];
+const fullMigrationFiles = [...preE1MigrationFiles, "0016_e1_relationship_metadata.sql"];
 
 const ALL_PERMISSIONS = [
   "students.manage", "students.read",
@@ -52,6 +58,15 @@ function d1(database) {
   return sqliteD1Adapter(database);
 }
 
+async function seedProductDatabase(database) {
+  const repository = new D1EduTrackRepository(d1(database), FULL_ACCESS_SCOPE);
+  const seed = buildSeedDatabase();
+  for (const resource of ["students", "curricula", "screenings", "enrolments", "lessons", "reviews", "reports"]) {
+    assert.equal(await repository.replaceResource(extractTuition360Resource(seed, resource), 0), 1, resource);
+  }
+  return { repository, seed };
+}
+
 /** Test-only shim table the real D1 schema doesn't have (matches tests/t11-golden-journey.test.mjs). */
 const AUDIT_EVENTS_SHIM_SQL =
   "CREATE TABLE audit_events (id TEXT PRIMARY KEY, actor_user_id TEXT, actor_label TEXT, actor_email TEXT, action TEXT NOT NULL, category TEXT NOT NULL, source TEXT NOT NULL, outcome TEXT NOT NULL, target_type TEXT, target_id TEXT, target_label TEXT, before_state TEXT, after_state TEXT, metadata TEXT, request_id TEXT, created_at TEXT NOT NULL)";
@@ -59,11 +74,7 @@ const AUDIT_EVENTS_SHIM_SQL =
 async function applicationDatabase() {
   const database = await createTestDatabase({ migrationsDir: MIGRATIONS_DIR, migrationFiles, bootstrapSql: [AUDIT_EVENTS_SHIM_SQL] });
   const applicationD1 = d1(database);
-  const repository = new D1EduTrackRepository(applicationD1, FULL_ACCESS_SCOPE);
-  const seed = buildSeedDatabase();
-  for (const resource of ["students", "curricula", "screenings", "enrolments", "lessons", "reviews", "reports"]) {
-    assert.equal(await repository.replaceResource(extractTuition360Resource(seed, resource), 0), 1, resource);
-  }
+  await seedProductDatabase(database);
   database.prepare(
     "INSERT INTO tuition360_staff_identities (identity_user_id, staff_id, linked_at) VALUES (?, ?, ?)",
   ).run("user-1", "STF-tan", "2026-01-01T00:00:00.000Z");
@@ -176,6 +187,263 @@ async function startDelivery(h, enrolmentId, { expectOk = true } = {}) {
   );
   return { response, body: await h.json(response, { expectOk }) };
 }
+
+function relationshipPayload(id, studentId, relationshipType, predecessorEnrolmentId) {
+  return JSON.stringify({
+    id,
+    studentId,
+    curriculumVersionId: "CV-acp-c-v1",
+    teacherId: "STF-tan",
+    status: "enrolled",
+    relationshipType,
+    predecessorEnrolmentId,
+  });
+}
+
+function insertRawEnrolment(database, { id, studentId = "STU-0001", relationshipType = "independent", predecessorEnrolmentId = null, payload = relationshipPayload(id, studentId, relationshipType, predecessorEnrolmentId), previousEnrolmentId = null, sourceReviewId = null }) {
+  database.prepare(
+    `INSERT INTO tuition360_enrolments
+      (id, school_id, student_id, curriculum_version_id, teacher_id, status, payload,
+       updated_at, previous_enrolment_id, source_review_id, relationship_type,
+       predecessor_enrolment_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    id, "SCH-001", studentId, "CV-acp-c-v1", "STF-tan", "enrolled", payload,
+    "2026-09-26T00:00:00.000Z", previousEnrolmentId, sourceReviewId,
+    relationshipType, predecessorEnrolmentId,
+  );
+}
+
+function updateRawRelationship(database, id, { studentId = "STU-0001", relationshipType, predecessorEnrolmentId }) {
+  database.prepare(
+    `UPDATE tuition360_enrolments
+     SET student_id = ?, relationship_type = ?, predecessor_enrolment_id = ?, payload = ?
+     WHERE id = ?`,
+  ).run(studentId, relationshipType, predecessorEnrolmentId, relationshipPayload(id, studentId, relationshipType, predecessorEnrolmentId), id);
+}
+
+function assertSqlRejected(action, pattern = /E1|UNIQUE|FOREIGN KEY/i) {
+  assert.throws(action, pattern);
+}
+
+async function populatedUpgradeDatabase() {
+  const database = await createTestDatabase({ migrationsDir: MIGRATIONS_DIR, migrationFiles: preE1MigrationFiles });
+  const { repository, seed } = await seedProductDatabase(database);
+  const memoryRepository = new EduTrackRepository(new MemoryStorageAdapter(seed));
+  const legacy = await new EduTrackService(memoryRepository, "STF-tan").createNextEnrolment(
+    "ENR-j-1",
+    "REV-j-e1-final",
+    { curriculumId: "CUR-fdp-b", curriculumVersionId: "CV-fdp-b-v2" },
+  );
+  const snapshot = memoryRepository.getSnapshot();
+  assert.equal(await repository.replaceResource(extractTuition360Resource(snapshot, "enrolments"), 1), 2);
+  const beforeRows = database.prepare(
+    "SELECT id, student_id, previous_enrolment_id, source_review_id, payload FROM tuition360_enrolments ORDER BY id",
+  ).all();
+  await applyMigrationFile(database, new URL("0016_e1_relationship_metadata.sql", MIGRATIONS_DIR));
+  return { database, repository: new D1EduTrackRepository(d1(database), FULL_ACCESS_SCOPE), beforeRows, legacyId: legacy.id };
+}
+
+test("E1 DB MIGRATION: clean full sequence leaves a healthy 0016 schema", async () => {
+  const database = await createTestDatabase({ migrationsDir: MIGRATIONS_DIR, migrationFiles: fullMigrationFiles });
+  const columns = database.prepare("PRAGMA table_info(tuition360_enrolments)").all().map((column) => column.name);
+  assert.ok(columns.includes("relationship_type"));
+  assert.ok(columns.includes("predecessor_enrolment_id"));
+  const triggerNames = database.prepare(
+    "SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'tuition360_e1_%' ORDER BY name",
+  ).all().map((row) => row.name);
+  assert.deepEqual(triggerNames, [
+    "tuition360_e1_predecessor_student_update_guard",
+    "tuition360_e1_relationship_immutable_update_guard",
+    "tuition360_e1_relationship_insert_guard",
+    "tuition360_e1_relationship_update_guard",
+  ]);
+  assert.deepEqual(database.prepare("PRAGMA foreign_key_check").all(), []);
+  assert.equal(database.prepare("PRAGMA quick_check").get().quick_check, "ok");
+});
+
+test("E1 DB GUARDS: valid inserts, valid correction, and every invalid pre-delivery update are enforced", async () => {
+  const { database } = await applicationDatabase();
+  insertRawEnrolment(database, { id: "DB-independent" });
+  insertRawEnrolment(database, { id: "DB-progression", predecessorEnrolmentId: "DB-independent", relationshipType: "progression" });
+  insertRawEnrolment(database, { id: "DB-correction-source" });
+  insertRawEnrolment(database, { id: "DB-correction-target" });
+  assertSqlRejected(() => insertRawEnrolment(database, {
+    id: "DB-invalid-independent-with-predecessor",
+    relationshipType: "independent",
+    predecessorEnrolmentId: "DB-independent",
+  }));
+  assertSqlRejected(() => insertRawEnrolment(database, {
+    id: "DB-invalid-progression-without-predecessor",
+    relationshipType: "progression",
+    predecessorEnrolmentId: null,
+  }));
+  assertSqlRejected(() => insertRawEnrolment(database, {
+    id: "DB-invalid-self-predecessor",
+    relationshipType: "progression",
+    predecessorEnrolmentId: "DB-invalid-self-predecessor",
+  }));
+  assertSqlRejected(() => insertRawEnrolment(database, {
+    id: "DB-invalid-cross-student-predecessor",
+    studentId: "STU-0004",
+    relationshipType: "progression",
+    predecessorEnrolmentId: "DB-independent",
+  }));
+  assertSqlRejected(() => insertRawEnrolment(database, {
+    id: "DB-invalid-missing-predecessor",
+    relationshipType: "progression",
+    predecessorEnrolmentId: "DB-no-such-predecessor",
+  }));
+  assertSqlRejected(() => insertRawEnrolment(database, {
+    id: "DB-invalid-legacy-provenance",
+    relationshipType: "progression",
+    predecessorEnrolmentId: "DB-independent",
+    previousEnrolmentId: "DB-correction-source",
+  }));
+  assertSqlRejected(() => insertRawEnrolment(database, {
+    id: "DB-invalid-null-legacy-payload",
+    payload: JSON.stringify({
+      ...JSON.parse(relationshipPayload("DB-invalid-null-legacy-payload", "STU-0001", "independent", null)),
+      previousEnrolmentId: "DB-ghost-provenance",
+      sourceReviewId: "REV-ghost-provenance",
+    }),
+  }));
+  assertSqlRejected(() => insertRawEnrolment(database, {
+    id: "DB-invalid-payload-student",
+    payload: relationshipPayload("DB-invalid-payload-student", "STU-0004", "independent", null),
+  }));
+  const missingIndependentRelationshipFields = JSON.parse(relationshipPayload(
+    "DB-invalid-missing-payload-relationship-fields", "STU-0001", "independent", null,
+  ));
+  delete missingIndependentRelationshipFields.relationshipType;
+  delete missingIndependentRelationshipFields.predecessorEnrolmentId;
+  assertSqlRejected(() => insertRawEnrolment(database, {
+    id: "DB-invalid-missing-payload-relationship-fields",
+    payload: JSON.stringify(missingIndependentRelationshipFields),
+  }));
+
+  updateRawRelationship(database, "DB-correction-target", { relationshipType: "progression", predecessorEnrolmentId: "DB-correction-source" });
+  const corrected = database.prepare(
+    "SELECT relationship_type, predecessor_enrolment_id FROM tuition360_enrolments WHERE id = ?",
+  ).get("DB-correction-target");
+  assert.equal(corrected.relationship_type, "progression");
+  assert.equal(corrected.predecessor_enrolment_id, "DB-correction-source");
+
+  assertSqlRejected(() => updateRawRelationship(database, "DB-correction-target", { relationshipType: "independent", predecessorEnrolmentId: "DB-correction-source" }));
+  assertSqlRejected(() => updateRawRelationship(database, "DB-correction-target", { relationshipType: "progression", predecessorEnrolmentId: null }));
+  assertSqlRejected(() => updateRawRelationship(database, "DB-correction-target", { relationshipType: "progression", predecessorEnrolmentId: "DB-correction-target" }));
+  assertSqlRejected(() => updateRawRelationship(database, "DB-correction-target", { studentId: "STU-0004", relationshipType: "progression", predecessorEnrolmentId: "DB-correction-source" }));
+  assertSqlRejected(() => updateRawRelationship(database, "DB-correction-target", { relationshipType: "progression", predecessorEnrolmentId: "DB-no-such-predecessor" }));
+  assertSqlRejected(() => database.prepare(
+    "UPDATE tuition360_enrolments SET payload = json_set(payload, '$.relationshipType', 'independent', '$.predecessorEnrolmentId', NULL) WHERE id = ?",
+  ).run("DB-progression"));
+  assertSqlRejected(() => database.prepare(
+    "UPDATE tuition360_enrolments SET payload = json_set(payload, '$.studentId', 'STU-0004') WHERE id = ?",
+  ).run("DB-progression"));
+  assertSqlRejected(() => database.prepare(
+    "UPDATE tuition360_enrolments SET payload = json_set(payload, '$.previousEnrolmentId', 'DB-ghost-provenance') WHERE id = ?",
+  ).run("DB-correction-target"));
+  assertSqlRejected(() => database.prepare(
+    "UPDATE tuition360_enrolments SET payload = json_remove(payload, '$.relationshipType', '$.predecessorEnrolmentId') WHERE id = ?",
+  ).run("DB-correction-source"));
+
+  insertRawEnrolment(database, { id: "DB-cycle-a" });
+  insertRawEnrolment(database, { id: "DB-cycle-b", relationshipType: "progression", predecessorEnrolmentId: "DB-cycle-a" });
+  assertSqlRejected(() => updateRawRelationship(database, "DB-cycle-a", { relationshipType: "progression", predecessorEnrolmentId: "DB-cycle-b" }));
+
+  insertRawEnrolment(database, { id: "DB-long-a" });
+  insertRawEnrolment(database, { id: "DB-long-b", relationshipType: "progression", predecessorEnrolmentId: "DB-long-a" });
+  insertRawEnrolment(database, { id: "DB-long-c", relationshipType: "progression", predecessorEnrolmentId: "DB-long-b" });
+  assertSqlRejected(() => updateRawRelationship(database, "DB-long-a", { relationshipType: "progression", predecessorEnrolmentId: "DB-long-c" }));
+
+  insertRawEnrolment(database, { id: "DB-duplicate-source" });
+  insertRawEnrolment(database, { id: "DB-duplicate-one", relationshipType: "progression", predecessorEnrolmentId: "DB-duplicate-source" });
+  assertSqlRejected(() => insertRawEnrolment(database, { id: "DB-duplicate-two", relationshipType: "progression", predecessorEnrolmentId: "DB-duplicate-source" }));
+
+  assertSqlRejected(() => insertRawEnrolment(database, {
+    id: "DB-payload-mismatch",
+    relationshipType: "progression",
+    predecessorEnrolmentId: "DB-independent",
+    payload: relationshipPayload("DB-payload-mismatch", "STU-0001", "independent", null),
+  }));
+});
+
+test("E1 DB GUARDS: ownership, post-delivery immutability, and legacy T7 continuation are protected", async () => {
+  const { database } = await applicationDatabase();
+  insertRawEnrolment(database, { id: "DB-owner-predecessor" });
+  insertRawEnrolment(database, { id: "DB-owner-successor", relationshipType: "progression", predecessorEnrolmentId: "DB-owner-predecessor" });
+  assertSqlRejected(() => database.prepare("UPDATE tuition360_enrolments SET student_id = ? WHERE id = ?").run("STU-0004", "DB-owner-successor"));
+  assertSqlRejected(() => database.prepare("UPDATE tuition360_enrolments SET student_id = ? WHERE id = ?").run("STU-0004", "DB-owner-predecessor"));
+
+  assertSqlRejected(() => database.prepare(
+    "UPDATE tuition360_enrolments SET relationship_type = ?, predecessor_enrolment_id = ?, payload = ? WHERE id = ?",
+  ).run("progression", "ENR-j-1", relationshipPayload("ENR-j-2", "STU-0001", "progression", "ENR-j-1"), "ENR-j-2"));
+  assertSqlRejected(() => database.prepare(
+    "UPDATE tuition360_enrolments SET payload = json_set(payload, '$.relationshipType', 'progression', '$.predecessorEnrolmentId', 'ENR-j-1') WHERE id = ?",
+  ).run("ENR-j-2"));
+  assertSqlRejected(() => database.prepare(
+    "UPDATE tuition360_enrolments SET payload = json_set(payload, '$.previousEnrolmentId', 'DB-wrong-provenance') WHERE id = ?",
+  ).run("ENR-j-2"));
+  const h = await harness();
+  const memoryRepository = new EduTrackRepository(new MemoryStorageAdapter(await h.setup.load()));
+  const legacy = await new EduTrackService(memoryRepository, "STF-tan").createNextEnrolment(
+    "ENR-j-1",
+    "REV-j-e1-final",
+    { curriculumId: "CUR-acp-c", curriculumVersionId: "CV-acp-c-v1", enrolmentId: "ENR-e1-legacy-next" },
+  );
+  const enrolmentRevision = await h.revisionOf("enrolments");
+  assert.equal(await h.setup.replaceResource(extractTuition360Resource(memoryRepository.getSnapshot(), "enrolments"), enrolmentRevision), enrolmentRevision + 1);
+  const stored = await h.setup.load();
+  const storedLegacy = stored.enrolments.find((enrolment) => enrolment.id === legacy.id);
+  assert.ok(storedLegacy);
+  assert.equal(storedLegacy.previousEnrolmentId, "ENR-j-1");
+  assert.equal(storedLegacy.sourceReviewId, "REV-j-e1-final");
+  assert.equal(storedLegacy.relationshipType, "progression");
+  assert.equal(storedLegacy.predecessorEnrolmentId, "ENR-j-1");
+  const { response } = await startDelivery(h, legacy.id);
+  assert.equal(response.status, 200);
+});
+
+test("E1 DB MIGRATION: populated pre-E1 upgrade preserves provenance and round-trips relationships", async () => {
+  const { database, repository, beforeRows, legacyId } = await populatedUpgradeDatabase();
+  const afterRows = database.prepare(
+    "SELECT id, student_id, previous_enrolment_id, source_review_id, relationship_type, predecessor_enrolment_id, payload FROM tuition360_enrolments ORDER BY id",
+  ).all();
+  const beforeById = new Map(beforeRows.map((row) => [row.id, row]));
+  for (const row of afterRows) {
+    const before = beforeById.get(row.id);
+    assert.ok(before);
+    assert.equal(row.student_id, before.student_id);
+    assert.equal(row.previous_enrolment_id, before.previous_enrolment_id);
+    assert.equal(row.source_review_id, before.source_review_id);
+    const beforePayload = JSON.parse(before.payload);
+    const afterPayload = JSON.parse(row.payload);
+    assert.equal(afterPayload.previousEnrolmentId ?? null, beforePayload.previousEnrolmentId ?? null);
+    assert.equal(afterPayload.sourceReviewId ?? null, beforePayload.sourceReviewId ?? null);
+    if (row.previous_enrolment_id === null) {
+      assert.equal(row.relationship_type, "independent");
+      assert.equal(row.predecessor_enrolment_id, null);
+    } else {
+      assert.equal(row.relationship_type, "progression");
+      assert.equal(row.predecessor_enrolment_id, row.previous_enrolment_id);
+    }
+    assert.equal(afterPayload.relationshipType, row.relationship_type);
+    assert.equal(afterPayload.predecessorEnrolmentId ?? null, row.predecessor_enrolment_id);
+  }
+  const loaded = await repository.load();
+  const legacy = loaded.enrolments.find((enrolment) => enrolment.id === legacyId);
+  assert.ok(legacy);
+  assert.equal(legacy.relationshipType, "progression");
+  assert.equal(legacy.predecessorEnrolmentId, legacy.previousEnrolmentId);
+  assertSqlRejected(() => database.prepare(
+    "UPDATE tuition360_enrolments SET relationship_type = ?, predecessor_enrolment_id = ?, payload = ? WHERE id = ?",
+  ).run("independent", null, relationshipPayload(legacyId, legacy.studentId, "independent", null), legacyId));
+  assertSqlRejected(() => database.prepare(
+    "UPDATE tuition360_enrolments SET payload = json_set(payload, '$.previousEnrolmentId', 'DB-wrong-provenance') WHERE id = ?",
+  ).run(legacyId));
+  assert.deepEqual(database.prepare("PRAGMA foreign_key_check").all(), []);
+  assert.equal(database.prepare("PRAGMA quick_check").get().quick_check, "ok");
+});
 
 test("E1 PROGRESSION: successor may be created while predecessor is still in_progress, is rejected for delivery, then becomes start-eligible once predecessor completes", async () => {
   const h = await harness();

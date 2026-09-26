@@ -135,6 +135,12 @@ CORRECTNESS," for the full account.
 
 ## 12. Current release status
 
+This section is a historical pre-reconciliation snapshot. The product owner
+supplied current staging evidence on 2026-09-26 after this case study was
+written: 0011 is published historical migration history and its reconciliation
+is closed; E1 migration 0016 remains unapplied remotely pending its final
+local pre-publication gate. See `docs/product/RISKS.md` for current status.
+
 Quoted directly from the sources that already established this wording,
 per this repository's standing rule against re-deriving release-status
 language — full detail and exact quotes: `docs/product/RISKS.md`.

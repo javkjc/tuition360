@@ -250,6 +250,15 @@ function payloadForEntity(collection: CollectionKey, entity: DomainEntity): stri
   return JSON.stringify(collection === "reportShares" ? { ...entity, token: "" } : entity);
 }
 
+function enrolmentPayloadEntity(entity: DomainEntity, supportsRelationshipMetadata: boolean): ParsedEntity {
+  if (!supportsRelationshipMetadata) return { ...entity };
+  return {
+    ...entity,
+    relationshipType: stringField(entity, "relationshipType") ?? "independent",
+    predecessorEnrolmentId: stringField(entity, "predecessorEnrolmentId"),
+  };
+}
+
 function commonValues(
   collection: CollectionKey,
   entity: DomainEntity,
@@ -298,7 +307,10 @@ function insertEntityStatement(
     return insertTakeHomeNoteStatement(database, entity);
   }
   const table = COLLECTION_TABLES[collection];
-  const payload = payloadForEntity(collection, entity);
+  const persistedEntity = collection === "enrolments"
+    ? enrolmentPayloadEntity(entity, supportsRelationshipMetadata)
+    : entity;
+  const payload = payloadForEntity(collection, persistedEntity);
   const extraColumns = collection === "assessmentSessions"
     ? ["recommendation_curriculum_version_id"]
     : collection === "enrolments"
@@ -337,6 +349,26 @@ function insertEntityStatement(
        token_hash = COALESCE(excluded.token_hash, token_hash), expires_at = excluded.expires_at,
        payload = excluded.payload, updated_at = excluded.updated_at${collection === "enrolments" && supportsNextProvenance ? ", previous_enrolment_id = excluded.previous_enrolment_id, source_review_id = excluded.source_review_id" : ""}${collection === "enrolments" && supportsRelationshipMetadata ? ", relationship_type = excluded.relationship_type, predecessor_enrolment_id = excluded.predecessor_enrolment_id" : ""}`,
   ).bind(...values);
+}
+
+function updateLegacyEnrolmentStatement(database: D1Database, entity: DomainEntity, now: string): D1Statement {
+  const persistedEntity = enrolmentPayloadEntity(entity, true);
+  return database.prepare(
+    `UPDATE tuition360_enrolments
+     SET student_id = ?, curriculum_version_id = ?, teacher_id = ?, status = ?,
+         payload = ?, updated_at = ?, relationship_type = ?, predecessor_enrolment_id = ?
+     WHERE id = ?`,
+  ).bind(
+    stringField(entity, "studentId"),
+    stringField(entity, "curriculumVersionId"),
+    stringField(entity, "teacherId"),
+    stringField(entity, "status"),
+    payloadForEntity("enrolments", persistedEntity),
+    now,
+    stringField(persistedEntity, "relationshipType"),
+    stringField(persistedEntity, "predecessorEnrolmentId"),
+    entity.id,
+  );
 }
 
 function insertTakeHomeNoteStatement(database: D1Database, note: TakeHomeNote): D1Statement {
@@ -2005,9 +2037,29 @@ export class D1EduTrackRepository {
     // and supply a "reviews" expected revision for what is almost always a
     // pure lesson-start operation.
     const reviewRevisionBefore = mutation.reviews.length > 0 ? await this.readRevision("reviews") : 0;
+    const enrolmentColumns = mutation.enrolment
+      ? await this.tableColumns("tuition360_enrolments")
+      : new Set<string>();
+    const supportsRelationshipMetadata = enrolmentColumns.has("relationship_type");
+    const hasLegacyNextProvenance = mutation.enrolment !== null
+      && (mutation.enrolment.previousEnrolmentId !== null || mutation.enrolment.sourceReviewId !== null);
+    const enrolmentStatement = mutation.enrolment === null
+      ? null
+      : supportsRelationshipMetadata && hasLegacyNextProvenance
+        ? updateLegacyEnrolmentStatement(this.database, mutation.enrolment, now)
+        : insertEntityStatement(
+          this.database,
+          "enrolments",
+          mutation.enrolment,
+          now,
+          null,
+          null,
+          false,
+          supportsRelationshipMetadata,
+        );
     const statements: D1Statement[] = [
       ...this.revisionStatements("lessons", mutation.expectedLessonRevision, lessonRevision + 1, now),
-      ...(mutation.enrolment ? [insertEntityStatement(this.database, "enrolments", mutation.enrolment, now, null)] : []),
+      ...(enrolmentStatement ? [enrolmentStatement] : []),
       ...[...changedLessons.values()].map((lesson) => insertEntityStatement(this.database, "lessonSessions", lesson, now, null)),
       ...mutation.reviews.map((review) => insertReviewStatement(this.database, review, now)),
       ...newActivities.map((activity) => insertEntityStatement(this.database, "activityRecords", activity, now, null)),

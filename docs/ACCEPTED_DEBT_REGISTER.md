@@ -18,34 +18,35 @@ risks/assumptions/open-decisions register) or `docs/M1_MIGRATION_0011_FORENSICS.
 ## A. Local RC blockers
 
 **Empty.** The P7 local release gate re-verification (2026-09-24) found no
-open local blocker: `npm test` is 742/742 green (both in the working tree
-and in an independent clean clone at the same commit), `npm run build`,
+open local blocker. N2.1 subsequently revalidated the branch at 756/756
+tests (724 core plus 32 rendered; focused E1 coverage 13/13). The P7
+validation also passed `npm run build`,
 `npm run build:demo`, `npx tsc --noEmit`, and `npm run lint` are all clean
 (lint: 0 errors, 2 pre-existing warnings confined to the generated
 `worker-configuration.d.ts`), `npm audit --omit=dev` is 0 vulnerabilities,
 and every release-gate regression test named in the P7 task brief passed.
-See `docs/QUALITY_EVIDENCE.md` and the P7 report for full evidence.
+The P7 count is retained as a point-in-time record; N2.1 is the current E1
+validation record. See `docs/QUALITY_EVIDENCE.md` and the P7 report for full
+evidence.
 
-## B. Hosted/staging gates (require real Cloudflare/D1 infrastructure)
+## B. Hosted/staging gates and historical migration context
 
-These cannot be closed from any local or sandboxed session — they require
-live Cloudflare/D1/Access contact, which this project's standing
+The 0011 reconciliation is closed for current staging sequencing according to
+the product owner's supplied evidence. The remaining hosted gates below
+require live Cloudflare/D1/Access contact, which this project's standing
 constraints exclude from every local session including this one.
 
-1. **D1 migration 0011 authoritative decision** — `migrations/0011_student_guardian_field_limits.sql`
-   has a known, reproduced bug: applying it to a *populated* pre-0011
-   database (not an empty one) fails at COMMIT due to a same-connection
-   DROP TABLE + RENAME-in rebuild tripping SQLite's deferred foreign-key
-   counter, even for fully consistent data. This is fully forensically
-   documented with real-SQLite reproductions in
-   `docs/M1_MIGRATION_0011_FORENSICS.md`, re-confirmed by this session's
-   22/22 passing `tests/h2-migration-upgrade-*.test.mjs` historical fixture
-   suite (which correctly *exercises* the bug as expected behavior, not a
-   test failure). A corrected-0011 proposal exists and is fixture-tested,
-   but is deliberately **not applied** — the decision is gated on
-   confirming real D1's transaction-model behavior for
-   `wrangler d1 migrations apply`, which no local session can observe.
-   `migrations/0011...sql` remains untouched, as required.
+1. **Closed 0011 historical context** — `migrations/0011_student_guardian_field_limits.sql`
+   has a known, reproduced local SQLite failure when applied to a populated
+   pre-0011 database (not an empty one): a same-connection DROP TABLE +
+   RENAME rebuild trips SQLite's deferred foreign-key counter, even for fully
+   consistent data. This remains documented in
+   `docs/M1_MIGRATION_0011_FORENSICS.md` and the historical fixture suite.
+   The product owner supplied current staging evidence on 2026-09-26 that
+   0011 is already applied published history with clean checks. Therefore
+   0011 is closed as a reconciliation item, remains untouched, and is not a
+   reason to block E1's unpublished 0016 local gate. This register makes no
+   independent claim about live D1 transaction behavior.
 2. **Cloudflare Access real behavior** — authenticated route verification
    against live Cloudflare Access has never been performed from this
    repository's own sessions. An isolated staging Worker/D1 rehearsal was
