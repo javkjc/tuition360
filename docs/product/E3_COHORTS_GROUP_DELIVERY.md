@@ -1869,6 +1869,15 @@ modify, or reinterpret any of C1's existing single-student scoping code in
 any way — exactly the same non-negotiable boundary E1A/E2A both already
 committed to for the same file.
 
+**Cross-reference (added by C2A, documentation-only — no other content in
+this section was altered):** the scoping primitive this section specifies as
+a requirement has since been designed in
+`docs/security/C2_MULTI_LEARNER_ACCESS_SCOPING.md`. That document is a
+prerequisite gate, restated from this section, not a relaxation of it: no
+group-delivery read path may ship until it is implemented and its
+independent authorization tests pass (see that document's own rollout-order
+section).
+
 ---
 
 ## 46. Transaction size / performance (Task 46)
@@ -2206,3 +2215,6 @@ findings — for completeness, not because it requires a stop.
   unverified hosted Cloudflare/D1) gating E3's schema work (§37).
 - `docs/ARCHITECTURE.md` — cited for the T2.6-style legacy-column
   retention pattern this document's own migration section (§37) follows.
+- `docs/security/C2_MULTI_LEARNER_ACCESS_SCOPING.md` — the multi-learner
+  scoping primitive this document's §45 specified as a requirement and
+  §47 named as a hard gate; designed there, not here.
