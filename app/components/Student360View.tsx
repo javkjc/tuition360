@@ -21,6 +21,7 @@ import {
   type EnrolmentDetail,
 } from "../data/selectors";
 import { getStudentProgress, isCurrentEnrolmentStatus } from "../data/progress";
+import { canStartDelivery as domainCanStartDelivery, deriveRelationshipView } from "../services/edu-track-service";
 import { effectiveParentShareStatus, isActiveParentShare, latestShareForReport } from "../lib/domain/parent-share";
 import { enrolmentStatusLabel, enrolmentStatusTone, reportVersionStatusLabel, reportVersionStatusTone, reviewStatusLabel, reviewStatusTone, shareStatusLabel, shareStatusTone, studentStatusLabel, type PillTone } from "../lib/domain/status-labels";
 import { useEduTrackDatabase, useEduTrackService, useTuition360Permission } from "../hooks/edu-track";
@@ -452,6 +453,16 @@ function CurriculumTab({ studentId, canStartDelivery }: { studentId: string; can
         <div className="curriculum-history">
           {details.map((detail) => {
             const status = detail.enrolment.status;
+            // E1 (next-version-local/provisional): a progression successor
+            // that exists but is not yet start-eligible (predecessor not
+            // completed) must never render a "Start delivery" action — the
+            // lifecycle status alone (parent_accepted/enrolled) is not
+            // sufficient here, unlike every other enrolment.
+            const eligibleToStart = domainCanStartDelivery(db, detail.enrolment);
+            const { relationshipType, predecessorEnrolmentId } = deriveRelationshipView(detail.enrolment);
+            const predecessorName = relationshipType === "progression" && !eligibleToStart
+              ? details.find((item) => item.enrolment.id === predecessorEnrolmentId)?.curriculumDefinition?.name ?? null
+              : null;
             return (
               <div className={`history-card ${isCurrentEnrolmentStatus(status) ? "is-current" : ""}`} key={detail.enrolment.id}>
                 <div className="history-index">{status === "completed" ? "✓" : isCurrentEnrolmentStatus(status) ? "●" : "○"}</div>
@@ -462,9 +473,10 @@ function CurriculumTab({ studentId, canStartDelivery }: { studentId: string; can
                     {detail.lessonsProgress.completed} of {detail.lessonsProgress.total} lessons
                     {detail.enrolment.startDate ? ` · ${detail.enrolment.startDate}` : ""}
                     {detail.enrolment.completedAt ? ` – ${detail.enrolment.completedAt.slice(0, 10)}` : ""}
+                    {predecessorName ? ` · Starts after ${predecessorName}` : ""}
                   </small>
                 </div>
-                {(status === "parent_accepted" || status === "enrolled") && canStartDelivery ? (
+                {(status === "parent_accepted" || status === "enrolled") && canStartDelivery && eligibleToStart ? (
                   <Button
                     variant="primary"
                     size="compact"

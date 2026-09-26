@@ -162,22 +162,44 @@ export const tuition360Enrolments = sqliteTable("tuition360_enrolments", {
   sourceScreeningId: text("source_screening_id"),
   previousEnrolmentId: text("previous_enrolment_id"),
   sourceReviewId: text("source_review_id"),
+  // E1 (flexible enrolment relationships, next-version-local/provisional —
+  // migrations/0016_e1_relationship_metadata.sql; see
+  // docs/product/E1_FLEXIBLE_ENROLMENT_RELATIONSHIPS.md §9/§23). Additive
+  // only, added via ALTER TABLE, not a table rebuild. As with
+  // nextCurriculumProvenanceCheck above, the pairing/self-reference/
+  // cross-student invariants here are documented via `check()` but actually
+  // enforced by the migration's triggers (SQLite ALTER TABLE ADD COLUMN
+  // cannot add a CHECK referencing other columns).
+  relationshipType: text("relationship_type").notNull().default("independent"),
+  predecessorEnrolmentId: text("predecessor_enrolment_id"),
 }, (table) => ({
   sourceScreeningUnique: uniqueIndex("tuition360_enrolments_source_screening_uq").on(table.sourceScreeningId).where(sql`${table.sourceScreeningId} IS NOT NULL`),
   previousEnrolmentUnique: uniqueIndex("tuition360_enrolments_previous_enrolment_uq").on(table.previousEnrolmentId).where(sql`${table.previousEnrolmentId} IS NOT NULL`),
   sourceReviewUnique: uniqueIndex("tuition360_enrolments_source_review_uq").on(table.sourceReviewId).where(sql`${table.sourceReviewId} IS NOT NULL`),
+  predecessorEnrolmentUnique: uniqueIndex("tuition360_enrolments_predecessor_enrolment_uq").on(table.predecessorEnrolmentId).where(sql`${table.predecessorEnrolmentId} IS NOT NULL`),
   identityUnique: uniqueIndex("tuition360_enrolments_id_student_uq").on(table.id, table.studentId),
   studentIndex: index("tuition360_enrolments_student_idx").on(table.studentId),
   curriculumVersionIndex: index("tuition360_enrolments_curriculum_version_idx").on(table.curriculumVersionId),
   sourceScreeningIndex: index("tuition360_enrolments_source_screening_idx").on(table.sourceScreeningId),
   previousEnrolmentIndex: index("tuition360_enrolments_previous_enrolment_idx").on(table.previousEnrolmentId),
   sourceReviewIndex: index("tuition360_enrolments_source_review_idx").on(table.sourceReviewId),
+  predecessorEnrolmentIndex: index("tuition360_enrolments_predecessor_enrolment_idx").on(table.predecessorEnrolmentId),
   studentForeignKey: foreignKey({ columns: [table.studentId], foreignColumns: [tuition360Students.id] }),
   curriculumVersionForeignKey: foreignKey({ columns: [table.curriculumVersionId], foreignColumns: [tuition360CurriculumVersions.id] }),
   teacherForeignKey: foreignKey({ columns: [table.teacherId], foreignColumns: [tuition360StaffUsers.id] }),
   sourceScreeningForeignKey: foreignKey(() => ({ columns: [table.sourceScreeningId, table.studentId], foreignColumns: [tuition360AssessmentSessions.id, tuition360AssessmentSessions.studentId] })),
+  // No Drizzle self-referential foreignKey() here (unlike sourceScreeningForeignKey
+  // above, which targets a different, already-defined table): a closure
+  // referencing tuition360Enrolments from inside its own sqliteTable(...)
+  // initializer makes TypeScript infer this table's type as `any` (circular
+  // initializer inference), which npx tsc --noEmit rejects. The identical
+  // cross-student/self-reference guarantee is enforced for real by this
+  // migration's tuition360_e1_relationship_insert_guard trigger instead —
+  // see migrations/0016_e1_relationship_metadata.sql.
   statusCheck: check("tuition360_enrolments_status_check", sql`${table.status} IN ('recommended', 'parent_accepted', 'enrolled', 'in_progress', 'completed', 'cancelled')`),
   nextCurriculumProvenanceCheck: check("tuition360_enrolments_next_provenance_check", sql`(${table.previousEnrolmentId} IS NULL AND ${table.sourceReviewId} IS NULL) OR (${table.previousEnrolmentId} IS NOT NULL AND ${table.sourceReviewId} IS NOT NULL)`),
+  relationshipTypeCheck: check("tuition360_enrolments_relationship_type_check", sql`${table.relationshipType} IN ('independent', 'progression')`),
+  relationshipPredecessorPairingCheck: check("tuition360_enrolments_relationship_predecessor_pairing_check", sql`(${table.relationshipType} = 'independent' AND ${table.predecessorEnrolmentId} IS NULL) OR (${table.relationshipType} = 'progression' AND ${table.predecessorEnrolmentId} IS NOT NULL)`),
 }));
 export const tuition360LessonSessions = sqliteTable("tuition360_lesson_sessions", {
   id: text("id").primaryKey().notNull(),

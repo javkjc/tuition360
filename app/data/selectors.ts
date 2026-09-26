@@ -12,6 +12,7 @@ import type {
 } from "../lib/domain/types";
 import type { EduTrackDatabase } from "./storage";
 import { buildStudentProgressIndex, enrolmentStatusLabel, getEnrolmentProgress, getStudentProgress, isCurrentEnrolmentStatus, type EnrolmentProgress, type StudentProgress } from "./progress";
+import { canStartDelivery } from "../services/edu-track-service";
 
 /**
  * The single kind of onward action to surface for a student's current stage
@@ -106,7 +107,12 @@ export function getStudentPrimaryAction(db: EduTrackDatabase, studentId: string,
     return NO_ACTION;
   }
 
-  if (current && (current.enrolment.status === "parent_accepted" || current.enrolment.status === "enrolled")) {
+  // E1 (next-version-local/provisional): a progression successor that is not
+  // yet start-eligible (predecessor not completed) must never surface a
+  // "start" action here, even though its own lifecycle status alone
+  // (parent_accepted/enrolled) looks identical to a normal ready-to-start
+  // enrolment — canStartDelivery is the authoritative, additional guard.
+  if (current && (current.enrolment.status === "parent_accepted" || current.enrolment.status === "enrolled") && canStartDelivery(db, current.enrolment)) {
     return { kind: "start_curriculum", label: "Start curriculum", href: null, enrolmentId: current.enrolment.id };
   }
 

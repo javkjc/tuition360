@@ -92,13 +92,45 @@ export interface InsightsSummary {
   readonly reportsGenerated: number;
 }
 
-const ACTIVE_ENROLMENT_STATUSES: readonly EnrolmentStatus[] = ["enrolled", "in_progress"];
+// STANDALONE CORRECTNESS FIX, not E1-specific behavior — this changes an
+// existing, centre-wide Insights number for ANY parent_accepted enrolment,
+// independent of E1's relationship model. Previously excluded
+// "parent_accepted" while progress.ts's isCurrentEnrolmentStatus already
+// included it (a pre-existing, two-definitions-of-"active" inconsistency
+// flagged but deliberately left unfixed by
+// docs/product/E1_FLEXIBLE_ENROLMENT_RELATIONSHIPS.md §18/§29 during design,
+// since no data could exercise the gap while at most one non-historical
+// enrolment existed per student). E1 made the gap exercisable (a student can
+// now legitimately be parent_accepted on one enrolment while another is also
+// current) and so is what surfaced the need to actually correct it now — but
+// the correction itself widens what "active" already meant for every
+// existing parent_accepted enrolment in the system, E1 or not. A centre
+// operator will see their Active Enrolments count (and any affected
+// per-curriculum active count) increase by however many parent_accepted
+// enrolments already exist, the moment this ships — this is a real,
+// user-visible number change, not a new E1 feature.
+const ACTIVE_ENROLMENT_STATUSES: readonly EnrolmentStatus[] = ["parent_accepted", "enrolled", "in_progress"];
 const HISTORICAL_ENROLMENT_STATUSES: readonly EnrolmentStatus[] = ["completed", "cancelled"];
 
+/**
+ * E1 (next-version-local/provisional, §18): counts every one of a student's
+ * currently-active enrolments' own stage, not just a single per-student
+ * pick — a student with two independent enrolments in different stages must
+ * contribute to both stage buckets, not just one. Falls back to the
+ * existing single per-student journeyStage for students with no NOW
+ * enrolment (screening-only / historical-only), matching prior behavior
+ * exactly for the common single-enrolment case.
+ */
 function buildJourneyStages(db: EduTrackDatabase, progressByStudent: ReadonlyMap<string, StudentProgress>): StageCount[] {
   const counts = new Map<ProgressJourneyStage, number>();
   for (const student of db.students) {
-    const stage = progressByStudent.get(student.id)?.journeyStage;
+    const progress = progressByStudent.get(student.id);
+    if (!progress) continue;
+    if (progress.nowEnrolments.length > 0) {
+      for (const detail of progress.nowEnrolments) counts.set(detail.journeyStage, (counts.get(detail.journeyStage) ?? 0) + 1);
+      continue;
+    }
+    const stage = progress.journeyStage;
     if (!stage) continue;
     counts.set(stage, (counts.get(stage) ?? 0) + 1);
   }

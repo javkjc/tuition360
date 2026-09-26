@@ -85,10 +85,47 @@ test("buildInsightsSummary: journey stage counts sum to the total student count 
   for (const stage of summary.journeyStages) assert.ok(stage.href.startsWith("/"), `stage ${stage.stage} must have a real drill-down href`);
 });
 
+test("buildInsightsSummary: E1 — a student with two concurrent independent NOW enrolments in different stages contributes to both stage buckets, not just one", () => {
+  const dataset = buildSeedDatabase();
+  const before = buildInsightsSummary(dataset, ALL_PERMISSIONS);
+  // STU-0001 already has ENR-j-2 (in_progress -> LESSON_DELIVERY). Add a second,
+  // fully independent, freshly-enrolled enrolment for the same student in a
+  // different curriculum -> a different journey stage (ENROLMENT).
+  const secondEnrolment = {
+    id: "ENR-e1-insights-test",
+    studentId: "STU-0001",
+    curriculumVersionId: "CV-acp-c-v1",
+    teacherId: "STF-tan",
+    startDate: null,
+    expectedCompletionDate: null,
+    completedAt: null,
+    status: "enrolled",
+    createdAt: "2026-09-01T00:00:00.000Z",
+    updatedAt: "2026-09-01T00:00:00.000Z",
+    relationshipType: "independent",
+    predecessorEnrolmentId: null,
+  };
+  const withSecondNow = { ...dataset, enrolments: [...dataset.enrolments, secondEnrolment] };
+  const after = buildInsightsSummary(withSecondNow, ALL_PERMISSIONS);
+  const beforeTotal = before.journeyStages.reduce((sum, stage) => sum + stage.count, 0);
+  const afterTotal = after.journeyStages.reduce((sum, stage) => sum + stage.count, 0);
+  assert.equal(beforeTotal, before.totalStudents, "baseline: one stage count per student, as today");
+  assert.equal(afterTotal, after.totalStudents + 1, "adding a second concurrent NOW enrolment for one student must add a second stage count, not collapse to the student's single pick");
+  const enrolmentStage = after.journeyStages.find((stage) => stage.stage === "ENROLMENT");
+  const beforeEnrolmentStage = before.journeyStages.find((stage) => stage.stage === "ENROLMENT");
+  assert.equal(enrolmentStage.count, (beforeEnrolmentStage?.count ?? 0) + 1, "the new enrolment's own ENROLMENT stage must be counted even though STU-0001 already has a different current-status enrolment elsewhere");
+});
+
 test("buildInsightsSummary: active vs historical enrolment counts are disjoint and match the raw enrolment statuses", () => {
   const dataset = buildSeedDatabase();
   const summary = buildInsightsSummary(dataset, ALL_PERMISSIONS);
-  const active = dataset.enrolments.filter((enrolment) => enrolment.status === "enrolled" || enrolment.status === "in_progress").length;
+  // STANDALONE CORRECTNESS FIX, not E1-specific: aligned this definition to
+  // progress.ts's isCurrentEnrolmentStatus, which already included
+  // "parent_accepted" — a pre-existing inconsistency between the two
+  // definitions. This changes the existing activeEnrolments metric for
+  // every parent_accepted enrolment already in the system, independent of
+  // E1. See app/data/insights.ts's own comment on ACTIVE_ENROLMENT_STATUSES.
+  const active = dataset.enrolments.filter((enrolment) => enrolment.status === "parent_accepted" || enrolment.status === "enrolled" || enrolment.status === "in_progress").length;
   const historical = dataset.enrolments.filter((enrolment) => enrolment.status === "completed" || enrolment.status === "cancelled").length;
   assert.equal(summary.activeEnrolments, active);
   assert.equal(summary.historicalEnrolments, historical);

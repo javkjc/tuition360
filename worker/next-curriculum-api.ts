@@ -7,7 +7,7 @@ import { applicationAuditStatement } from "./t1-api";
 import { D1EduTrackRepository, payloadIntegrityLogFields, type Tuition360D1Statement } from "./repositories/d1-edutrack-repository";
 import { EduTrackRepository } from "../app/data/repository";
 import { MemoryStorageAdapter } from "../app/data/storage";
-import { DomainError, EduTrackService, type CreateNextEnrolmentInput } from "../app/services/edu-track-service";
+import { DomainError, EduTrackService, type CreateNextEnrolmentInput, type CreateProgressionEnrolmentInput } from "../app/services/edu-track-service";
 import type { ActivityRecord, Enrolment, Review } from "../app/lib/domain/types";
 import { InvalidDomainTransitionError } from "./domain-validation";
 import { createApplicationRuntimeLogger, type ApplicationAuditEvent } from "@zeren/reusable-auth/integration";
@@ -51,6 +51,21 @@ function auditEvent(enrolment: Enrolment): ApplicationAuditEvent {
     metadata: {
       previousEnrolmentId: enrolment.previousEnrolmentId,
       sourceReviewId: enrolment.sourceReviewId,
+      newEnrolmentId: enrolment.id,
+      curriculumVersionId: enrolment.curriculumVersionId,
+    },
+  };
+}
+
+/** E1 (next-version-local/provisional). */
+function progressionAuditEvent(enrolment: Enrolment): ApplicationAuditEvent {
+  return {
+    action: "PROGRESSION_ENROLMENT_CREATED",
+    category: "APPLICATION",
+    outcome: "SUCCESS",
+    target: { type: "enrolment", id: enrolment.id },
+    metadata: {
+      predecessorEnrolmentId: enrolment.predecessorEnrolmentId,
       newEnrolmentId: enrolment.id,
       curriculumVersionId: enrolment.curriculumVersionId,
     },
@@ -152,5 +167,88 @@ export async function handleNextCurriculumRequest(
       fields: { errorName: errorName(error), ...payloadIntegrityLogFields(error) },
     });
     return Response.json({ error: "next_curriculum_mutation_failed" }, { status: 500 });
+  }
+}
+
+/**
+ * E1 (next-version-local/provisional — see
+ * docs/product/E1_FLEXIBLE_ENROLMENT_RELATIONSHIPS.md §22/§26).
+ * POST /api/enrolments/:predecessorId/progression — creates a progression
+ * successor immediately; the predecessor need not already be completed.
+ */
+export async function handleProgressionEnrolmentRequest(
+  request: Request,
+  environment: Tuition360AuthEnvironment,
+  segments: readonly string[],
+  authorizationOptions: Readonly<Pick<AccessIdentityConfiguration, "keySet" | "now">> = {},
+): Promise<Response | null> {
+  if (segments.length !== 2 || segments[1] !== "progression") return null;
+  if (request.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST" } });
+  const authorization = await authorizeSideEffects(request, environment, authorizationOptions);
+  if (authorization instanceof Response) return authorization;
+  if (!environment.DB) return Response.json({ error: "production_storage_unavailable" }, { status: 503 });
+  const bodyValue: unknown = await request.json().catch(() => null);
+  if (!isRecord(bodyValue)) return Response.json({ error: "invalid_progression_enrolment_request" }, { status: 400 });
+  const predecessorEnrolmentId = segments[0] ?? null;
+  const enrolmentId = bodyValue.enrolmentId === undefined ? undefined : stringValue(bodyValue.enrolmentId);
+  const curriculumId = stringValue(bodyValue.curriculumId);
+  const curriculumVersionId = stringValue(bodyValue.curriculumVersionId);
+  const teacherId = bodyValue.teacherId === undefined ? undefined : stringValue(bodyValue.teacherId);
+  const revisions = expectedRevisions(bodyValue);
+  if (!predecessorEnrolmentId || !curriculumId || !curriculumVersionId || (bodyValue.enrolmentId !== undefined && enrolmentId === null) || (bodyValue.teacherId !== undefined && teacherId === null) || !revisions) {
+    return Response.json({ error: "invalid_progression_enrolment_request" }, { status: 400 });
+  }
+
+  const repository = new D1EduTrackRepository(environment.DB, authorization.scope);
+  try {
+    const before = await repository.load();
+    const localRepository = new EduTrackRepository(new MemoryStorageAdapter(before));
+    const service = new EduTrackService(localRepository, authorization.staffId);
+    const input: CreateProgressionEnrolmentInput = {
+      curriculumId,
+      curriculumVersionId,
+      ...(teacherId === null ? {} : { teacherId }),
+      ...(enrolmentId === null ? {} : { enrolmentId }),
+    };
+    const enrolment = service.createProgressionEnrolment(predecessorEnrolmentId, input);
+    const currentRevisions = new Map<"enrolments" | "reviews", number>([
+      ["enrolments", await repository.readResource("enrolments").then((resource) => resource.revision)],
+      ["reviews", await repository.readResource("reviews").then((resource) => resource.revision)],
+    ]);
+    const existing = before.enrolments.find((item) => item.id === enrolment.id);
+    if (existing) {
+      return Response.json({
+        responses: [
+          enrolmentResponse(currentRevisions.get("enrolments") ?? 0, existing),
+          reviewsResponse(currentRevisions.get("reviews") ?? 0, []),
+        ],
+      });
+    }
+    if (currentRevisions.get("enrolments") !== revisions.get("enrolments") || currentRevisions.get("reviews") !== revisions.get("reviews")) return conflict(currentRevisions);
+
+    const after = localRepository.getSnapshot();
+    const created = after.enrolments.find((item) => item.id === enrolment.id);
+    if (!created) throw new DomainError("Progression enrolment missing after mutation");
+    const activityRecords = after.activityRecords.filter((item) => !before.activityRecords.some((candidate) => candidate.id === item.id));
+    const reviews = after.reviews.filter((item) => !before.reviews.some((candidate) => candidate.id === item.id));
+    const auditStatements: readonly Tuition360D1Statement[] = [applicationAuditStatement(environment, authorization, progressionAuditEvent(created))];
+    const next = await repository.persistProgressionEnrolment({ enrolment: created, reviews, activityRecords, expectedRevisions: revisions }, auditStatements);
+    if (next === null) return conflict(new Map([
+      ["enrolments", await repository.readResource("enrolments").then((resource) => resource.revision)],
+      ["reviews", await repository.readResource("reviews").then((resource) => resource.revision)],
+    ]));
+    return Response.json({
+      responses: [
+        enrolmentResponse(next.get("enrolments") ?? 0, created, activityRecords),
+        reviewsResponse(next.get("reviews") ?? 0, reviews),
+      ],
+    });
+  } catch (error: unknown) {
+    if (error instanceof DomainError || error instanceof InvalidDomainTransitionError) return Response.json({ error: "validation_failed", message: error.message }, { status: 400 });
+    createApplicationRuntimeLogger({ requestId: authorization.requestId }).error({
+      event: "tuition360.progression_enrolment.mutation_failed",
+      fields: { errorName: errorName(error), ...payloadIntegrityLogFields(error) },
+    });
+    return Response.json({ error: "progression_enrolment_mutation_failed" }, { status: 500 });
   }
 }
