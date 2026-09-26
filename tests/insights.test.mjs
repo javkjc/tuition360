@@ -88,7 +88,13 @@ test("buildInsightsSummary: journey stage counts sum to the total student count 
 test("buildInsightsSummary: active vs historical enrolment counts are disjoint and match the raw enrolment statuses", () => {
   const dataset = buildSeedDatabase();
   const summary = buildInsightsSummary(dataset, ALL_PERMISSIONS);
-  const active = dataset.enrolments.filter((enrolment) => enrolment.status === "enrolled" || enrolment.status === "in_progress").length;
+  // STANDALONE CORRECTNESS FIX, not E1-specific: aligned this definition to
+  // progress.ts's isCurrentEnrolmentStatus, which already included
+  // "parent_accepted" — a pre-existing inconsistency between the two
+  // definitions. This changes the existing activeEnrolments metric for
+  // every parent_accepted enrolment already in the system, independent of
+  // E1. See app/data/insights.ts's own comment on ACTIVE_ENROLMENT_STATUSES.
+  const active = dataset.enrolments.filter((enrolment) => enrolment.status === "parent_accepted" || enrolment.status === "enrolled" || enrolment.status === "in_progress").length;
   const historical = dataset.enrolments.filter((enrolment) => enrolment.status === "completed" || enrolment.status === "cancelled").length;
   assert.equal(summary.activeEnrolments, active);
   assert.equal(summary.historicalEnrolments, historical);
