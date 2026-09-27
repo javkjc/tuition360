@@ -1,6 +1,5 @@
 -- E1 (flexible enrolment relationships) — additive pre-publication migration.
--- Additive-only: two new columns plus constraints/indexes referencing only
--- those two new columns. Deliberately does NOT touch, rebuild, or recreate
+-- Additive-only. Deliberately does NOT touch, rebuild, or recreate
 -- tuition360_enrolments' existing structure — the opposite shape from
 -- migration 0011's rebuild-with-live-FK-references failure pattern
 -- (docs/M1_MIGRATION_0011_FORENSICS.md §1.2). Guards use triggers, not
@@ -20,6 +19,53 @@ ALTER TABLE tuition360_enrolments
     CHECK (relationship_type IN ('independent', 'progression'));
 ALTER TABLE tuition360_enrolments
   ADD COLUMN predecessor_enrolment_id TEXT REFERENCES tuition360_enrolments(id);
+-- Delivery evidence must outlive mutable lesson rows and enrolment status
+-- changes such as cancellation. This is internal lifecycle metadata, not a
+-- product relationship field.
+ALTER TABLE tuition360_enrolments
+  ADD COLUMN delivery_started_at TEXT;
+
+UPDATE tuition360_enrolments
+  SET delivery_started_at = COALESCE(
+    (
+      SELECT json_extract(activity.payload, '$.occurredAt')
+      FROM tuition360_activity_records activity
+      WHERE activity.entity_type = 'enrolment'
+        AND activity.entity_id = tuition360_enrolments.id
+        AND activity.student_id = tuition360_enrolments.student_id
+        AND CASE WHEN json_valid(activity.payload) THEN
+          json_extract(activity.payload, '$.entityType') = 'enrolment'
+          AND json_extract(activity.payload, '$.entityId') = tuition360_enrolments.id
+          AND json_extract(activity.payload, '$.studentId') = tuition360_enrolments.student_id
+          AND json_extract(activity.payload, '$.type') = 'enrolment_created'
+          AND json_extract(activity.payload, '$.summary') = 'Curriculum delivery started'
+          AND json_type(activity.payload, '$.occurredAt') = 'text'
+          AND NULLIF(trim(json_extract(activity.payload, '$.occurredAt')), '') IS NOT NULL
+        ELSE 0 END
+      ORDER BY json_extract(activity.payload, '$.occurredAt'), activity.id
+      LIMIT 1
+    ),
+    updated_at,
+    CURRENT_TIMESTAMP
+  )
+  WHERE status IN ('in_progress', 'completed')
+    OR EXISTS (
+      SELECT 1 FROM tuition360_lesson_sessions session
+      WHERE session.enrolment_id = tuition360_enrolments.id
+    )
+    OR EXISTS (
+      SELECT 1 FROM tuition360_activity_records activity
+      WHERE activity.entity_type = 'enrolment'
+        AND activity.entity_id = tuition360_enrolments.id
+        AND activity.student_id = tuition360_enrolments.student_id
+        AND CASE WHEN json_valid(activity.payload) THEN
+          json_extract(activity.payload, '$.entityType') = 'enrolment'
+          AND json_extract(activity.payload, '$.entityId') = tuition360_enrolments.id
+          AND json_extract(activity.payload, '$.studentId') = tuition360_enrolments.student_id
+          AND json_extract(activity.payload, '$.type') = 'enrolment_created'
+          AND json_extract(activity.payload, '$.summary') = 'Curriculum delivery started'
+        ELSE 0 END
+    );
 
 -- Legacy-data backfill (E1A §10): a total, unambiguous function of data that
 -- already exists — a row that already names a predecessor via the existing
@@ -69,17 +115,144 @@ WHEN (NEW.relationship_type = 'independent' AND NEW.predecessor_enrolment_id IS 
     WHERE predecessor.id = NEW.predecessor_enrolment_id
       AND predecessor.student_id = NEW.student_id
   ))
+  OR EXISTS (
+    WITH RECURSIVE reachable(id) AS (
+      SELECT NEW.predecessor_enrolment_id
+      UNION
+      SELECT enrolment.predecessor_enrolment_id
+      FROM tuition360_enrolments enrolment
+      JOIN reachable ON enrolment.id = reachable.id
+      WHERE enrolment.predecessor_enrolment_id IS NOT NULL
+    )
+    SELECT 1 FROM reachable WHERE id = NEW.id
+  )
   OR (NEW.previous_enrolment_id IS NOT NULL AND (
     NEW.relationship_type <> 'progression'
     OR NEW.predecessor_enrolment_id IS NOT NEW.previous_enrolment_id
   ))
   OR json_extract(NEW.payload, '$.studentId') IS NOT NEW.student_id
+  OR json_extract(NEW.payload, '$.sourceScreeningId') IS NOT NEW.source_screening_id
   OR json_extract(NEW.payload, '$.previousEnrolmentId') IS NOT NEW.previous_enrolment_id
   OR json_extract(NEW.payload, '$.sourceReviewId') IS NOT NEW.source_review_id
   OR json_extract(NEW.payload, '$.relationshipType') IS NOT NEW.relationship_type
   OR json_extract(NEW.payload, '$.predecessorEnrolmentId') IS NOT NEW.predecessor_enrolment_id
 BEGIN
   SELECT RAISE(ABORT, 'E1 enrolment relationship invariant violated');
+END;
+
+-- INSERT OR REPLACE and other unique-key replacement paths enter through
+-- BEFORE INSERT, not the UPDATE guards. Emulate the UPDATE-only protections
+-- against the existing row before SQLite can remove it.
+CREATE TRIGGER tuition360_e1_relationship_replace_guard
+BEFORE INSERT ON tuition360_enrolments
+WHEN EXISTS (
+  SELECT 1
+  FROM tuition360_enrolments existing
+  WHERE existing.id = NEW.id
+    AND (
+      (existing.delivery_started_at IS NOT NULL
+        AND existing.delivery_started_at IS NOT NEW.delivery_started_at)
+      OR existing.source_screening_id IS NOT NEW.source_screening_id
+      OR json_extract(existing.payload, '$.sourceScreeningId') IS NOT json_extract(NEW.payload, '$.sourceScreeningId')
+      OR existing.previous_enrolment_id IS NOT NEW.previous_enrolment_id
+      OR existing.source_review_id IS NOT NEW.source_review_id
+      OR json_extract(existing.payload, '$.previousEnrolmentId') IS NOT json_extract(NEW.payload, '$.previousEnrolmentId')
+      OR json_extract(existing.payload, '$.sourceReviewId') IS NOT json_extract(NEW.payload, '$.sourceReviewId')
+      OR (existing.delivery_started_at IS NOT NULL AND (
+        existing.student_id IS NOT NEW.student_id
+        OR existing.relationship_type IS NOT NEW.relationship_type
+        OR existing.predecessor_enrolment_id IS NOT NEW.predecessor_enrolment_id
+        OR json_extract(existing.payload, '$.studentId') IS NOT json_extract(NEW.payload, '$.studentId')
+        OR json_extract(existing.payload, '$.relationshipType') IS NOT json_extract(NEW.payload, '$.relationshipType')
+        OR json_extract(existing.payload, '$.predecessorEnrolmentId') IS NOT json_extract(NEW.payload, '$.predecessorEnrolmentId')
+        OR json_extract(existing.payload, '$.previousEnrolmentId') IS NOT json_extract(NEW.payload, '$.previousEnrolmentId')
+        OR json_extract(existing.payload, '$.sourceReviewId') IS NOT json_extract(NEW.payload, '$.sourceReviewId')
+      ))
+      OR EXISTS (
+        SELECT 1
+        FROM tuition360_enrolments child
+        WHERE child.previous_enrolment_id = existing.id
+          AND (
+            existing.student_id IS NOT NEW.student_id
+            OR existing.curriculum_version_id IS NOT NEW.curriculum_version_id
+            OR existing.status IS NOT NEW.status
+            OR json_extract(existing.payload, '$.curriculumVersionId') IS NOT json_extract(NEW.payload, '$.curriculumVersionId')
+            OR json_extract(existing.payload, '$.completedAt') IS NOT json_extract(NEW.payload, '$.completedAt')
+          )
+      )
+    )
+)
+OR (NEW.predecessor_enrolment_id IS NOT NULL AND EXISTS (
+  SELECT 1 FROM tuition360_enrolments conflict
+  WHERE conflict.id <> NEW.id
+    AND conflict.predecessor_enrolment_id = NEW.predecessor_enrolment_id
+))
+OR (NEW.previous_enrolment_id IS NOT NULL AND EXISTS (
+  SELECT 1 FROM tuition360_enrolments conflict
+  WHERE conflict.id <> NEW.id
+    AND conflict.previous_enrolment_id = NEW.previous_enrolment_id
+))
+OR (NEW.source_review_id IS NOT NULL AND EXISTS (
+  SELECT 1 FROM tuition360_enrolments conflict
+  WHERE conflict.id <> NEW.id
+    AND conflict.source_review_id = NEW.source_review_id
+))
+BEGIN
+  SELECT RAISE(ABORT, 'E1 enrolment replacement would bypass immutable relationship invariants or screening provenance');
+END;
+
+-- SQLite REPLACE may delete another row for any UNIQUE/PRIMARY KEY conflict
+-- before inserting or updating. Preflight each cross-ID partial unique key;
+-- same-ID replacement is checked by the relationship replacement guard above.
+-- The standalone id and (id, student_id) indexes identify that same logical
+-- row; the other entries mirror indexes in migrations 0005, 0009, and 0016.
+CREATE TRIGGER tuition360_e1_replace_conflict_insert_guard
+BEFORE INSERT ON tuition360_enrolments
+WHEN EXISTS (
+  SELECT 1
+  FROM tuition360_enrolments conflict
+  WHERE conflict.id <> NEW.id
+    AND (
+      (NEW.source_screening_id IS NOT NULL AND conflict.source_screening_id = NEW.source_screening_id)
+      OR (NEW.previous_enrolment_id IS NOT NULL AND conflict.previous_enrolment_id = NEW.previous_enrolment_id)
+      OR (NEW.source_review_id IS NOT NULL AND conflict.source_review_id = NEW.source_review_id)
+      OR (NEW.predecessor_enrolment_id IS NOT NULL AND conflict.predecessor_enrolment_id = NEW.predecessor_enrolment_id)
+    )
+)
+BEGIN
+  SELECT RAISE(ABORT, 'E1 enrolment replacement conflict would remove another row');
+END;
+
+CREATE TRIGGER tuition360_e1_replace_conflict_update_guard
+BEFORE UPDATE OF id, source_screening_id, previous_enrolment_id, source_review_id, predecessor_enrolment_id ON tuition360_enrolments
+WHEN EXISTS (
+  SELECT 1
+  FROM tuition360_enrolments conflict
+  WHERE conflict.id <> OLD.id
+    AND (
+      conflict.id = NEW.id
+      OR (NEW.source_screening_id IS NOT NULL AND conflict.source_screening_id = NEW.source_screening_id)
+      OR (NEW.previous_enrolment_id IS NOT NULL AND conflict.previous_enrolment_id = NEW.previous_enrolment_id)
+      OR (NEW.source_review_id IS NOT NULL AND conflict.source_review_id = NEW.source_review_id)
+      OR (NEW.predecessor_enrolment_id IS NOT NULL AND conflict.predecessor_enrolment_id = NEW.predecessor_enrolment_id)
+    )
+)
+BEGIN
+  SELECT RAISE(ABORT, 'E1 enrolment replacement conflict would remove another row');
+END;
+
+CREATE TRIGGER tuition360_e1_predecessor_student_insert_guard
+BEFORE INSERT ON tuition360_enrolments
+WHEN EXISTS (
+  SELECT 1
+  FROM tuition360_enrolments existing
+  JOIN tuition360_enrolments successor
+    ON successor.predecessor_enrolment_id = existing.id
+  WHERE existing.id = NEW.id
+    AND existing.student_id IS NOT NEW.student_id
+)
+BEGIN
+  SELECT RAISE(ABORT, 'E1 predecessor student ownership is immutable while referenced');
 END;
 
 -- Pre-delivery UPDATE invariants (E1A §§11/20): relationship corrections are
@@ -134,6 +307,15 @@ BEGIN
   SELECT RAISE(ABORT, 'E1 enrolment relationship invariant violated');
 END;
 
+CREATE TRIGGER tuition360_e1_screening_provenance_update_guard
+BEFORE UPDATE OF source_screening_id, payload ON tuition360_enrolments
+WHEN OLD.source_screening_id IS NOT NEW.source_screening_id
+  OR json_extract(OLD.payload, '$.sourceScreeningId') IS NOT json_extract(NEW.payload, '$.sourceScreeningId')
+  OR json_extract(NEW.payload, '$.sourceScreeningId') IS NOT NEW.source_screening_id
+BEGIN
+  SELECT RAISE(ABORT, 'E1 screening provenance is immutable and must match its normalized column');
+END;
+
 -- A predecessor's student ownership cannot change while a progression
 -- successor points at it. This protects the reverse side of the same-student
 -- invariant; the update guard above protects a successor changing its own
@@ -150,15 +332,21 @@ BEGIN
   SELECT RAISE(ABORT, 'E1 predecessor student ownership is immutable while referenced');
 END;
 
--- Mutability (E1A §20): relationship metadata is correctable up until the
--- first LessonSession is materialized for this enrolment (startEnrolment is
--- the sole write path that creates LessonSession rows, E1A §14), and
--- effectively immutable after — including equivalent relationship fields in
--- the repository payload.
+-- Mutability (E1A §20): a durable timestamp records the first delivery start,
+-- including legacy rows, so deleting lesson rows or later cancelling delivery
+-- cannot reopen relationship correction.
 CREATE TRIGGER tuition360_e1_relationship_immutable_update_guard
-BEFORE UPDATE OF relationship_type, predecessor_enrolment_id, payload ON tuition360_enrolments
-WHEN EXISTS (SELECT 1 FROM tuition360_lesson_sessions ls WHERE ls.enrolment_id = OLD.id)
+BEFORE UPDATE OF student_id, relationship_type, predecessor_enrolment_id, payload ON tuition360_enrolments
+WHEN (
+    OLD.delivery_started_at IS NOT NULL
+    OR NEW.delivery_started_at IS NOT NULL
+    OR OLD.status IN ('in_progress', 'completed')
+    OR NEW.status IN ('in_progress', 'completed')
+    OR EXISTS (SELECT 1 FROM tuition360_lesson_sessions ls WHERE ls.enrolment_id = OLD.id)
+  )
   AND (
+    OLD.student_id IS NOT NEW.student_id
+    OR
     OLD.relationship_type IS NOT NEW.relationship_type
     OR OLD.predecessor_enrolment_id IS NOT NEW.predecessor_enrolment_id
     OR json_extract(OLD.payload, '$.relationshipType') IS NOT json_extract(NEW.payload, '$.relationshipType')
@@ -168,6 +356,50 @@ WHEN EXISTS (SELECT 1 FROM tuition360_lesson_sessions ls WHERE ls.enrolment_id =
   )
 BEGIN
   SELECT RAISE(ABORT, 'E1 relationship metadata is immutable once delivery has begun');
+END;
+
+CREATE TRIGGER tuition360_e1_delivery_started_insert_marker
+AFTER INSERT ON tuition360_enrolments
+WHEN NEW.delivery_started_at IS NULL
+  AND (NEW.status IN ('in_progress', 'completed') OR EXISTS (
+    SELECT 1 FROM tuition360_lesson_sessions session WHERE session.enrolment_id = NEW.id
+  ))
+BEGIN
+  UPDATE tuition360_enrolments
+    SET delivery_started_at = COALESCE(NEW.updated_at, CURRENT_TIMESTAMP)
+    WHERE id = NEW.id AND delivery_started_at IS NULL;
+END;
+
+CREATE TRIGGER tuition360_e1_delivery_started_update_marker
+AFTER UPDATE OF status ON tuition360_enrolments
+WHEN NEW.delivery_started_at IS NULL
+  AND (NEW.status IN ('in_progress', 'completed') OR EXISTS (
+    SELECT 1 FROM tuition360_lesson_sessions session WHERE session.enrolment_id = NEW.id
+  ))
+BEGIN
+  UPDATE tuition360_enrolments
+    SET delivery_started_at = COALESCE(NEW.updated_at, CURRENT_TIMESTAMP)
+    WHERE id = NEW.id AND delivery_started_at IS NULL;
+END;
+
+CREATE TRIGGER tuition360_e1_delivery_started_session_marker
+AFTER INSERT ON tuition360_lesson_sessions
+WHEN EXISTS (
+  SELECT 1 FROM tuition360_enrolments enrolment
+  WHERE enrolment.id = NEW.enrolment_id AND enrolment.delivery_started_at IS NULL
+)
+BEGIN
+  UPDATE tuition360_enrolments
+    SET delivery_started_at = COALESCE(updated_at, CURRENT_TIMESTAMP)
+    WHERE id = NEW.enrolment_id AND delivery_started_at IS NULL;
+END;
+
+CREATE TRIGGER tuition360_e1_delivery_started_marker_guard
+BEFORE UPDATE OF delivery_started_at ON tuition360_enrolments
+WHEN OLD.delivery_started_at IS NOT NULL
+  AND NEW.delivery_started_at IS NOT OLD.delivery_started_at
+BEGIN
+  SELECT RAISE(ABORT, 'E1 delivery-start evidence is immutable');
 END;
 
 SELECT * FROM pragma_foreign_key_check;
