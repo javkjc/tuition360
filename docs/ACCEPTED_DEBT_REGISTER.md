@@ -18,16 +18,26 @@ risks/assumptions/open-decisions register) or `docs/M1_MIGRATION_0011_FORENSICS.
 ## A. Local RC blockers
 
 **Empty.** The P7 local release gate re-verification (2026-09-24) found no
-open local blocker. N2.1 subsequently revalidated the branch at 756/756
-tests (724 core plus 32 rendered; focused E1 coverage 13/13). The P7
+open local blocker. N2.1's 756/756 result (focused E1 coverage 13/13) is
+retained as a point-in-time record. The 2026-09-27 fixture/migration
+correction pass is
+the current local E1 validation record: 769/769 tests (737 core plus 32
+rendered), focused E1 coverage 26/26, H2 migration matrix 22/22, zero skips,
+and 769/769 again from a disposable clean worktree. The clean and populated
+migration paths, including the corrected tracked H2-A historical
+screening-provenance fixture, passed with clean
+foreign-key and quick checks. TypeScript and production build passed; lint
+reported 0 errors and 2 pre-existing generated-file warnings; production
+dependency audit found 0 vulnerabilities. This is local validation only:
+0016 remains unpublished, and hosted/production verification has not occurred.
+The P7
 validation also passed `npm run build`,
 `npm run build:demo`, `npx tsc --noEmit`, and `npm run lint` are all clean
 (lint: 0 errors, 2 pre-existing warnings confined to the generated
 `worker-configuration.d.ts`), `npm audit --omit=dev` is 0 vulnerabilities,
 and every release-gate regression test named in the P7 task brief passed.
-The P7 count is retained as a point-in-time record; N2.1 is the current E1
-validation record. See `docs/QUALITY_EVIDENCE.md` and the P7 report for full
-evidence.
+See `docs/QUALITY_EVIDENCE.md` and the P7 report for the separate point-in-time
+release-gate evidence.
 
 ## B. Hosted/staging gates and historical migration context
 
@@ -128,7 +138,8 @@ for the existing plan per package.
   CI-wiring, not on product accessibility.
 - `docs/RELEASE_RC1.md` is a point-in-time session record (2026-09-10) that
   is not re-synced every session (its `npm test` count, 328/328, reflects
-  the suite size at that time, not today's 742/742). This P7 session added
+  the suite size at that time, not the then-current 742/742 suite). This P7
+  session added
   a note pointing readers to `docs/QUALITY_EVIDENCE.md` for the current
   count rather than rewriting the historical record. A future session could
   consider whether `RELEASE_RC1.md` should be re-dated/consolidated instead

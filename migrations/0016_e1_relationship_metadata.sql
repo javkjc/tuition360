@@ -14,6 +14,118 @@
 
 PRAGMA foreign_keys = ON;
 
+-- Historical preflight runs before any enrolment row is changed. H2-A records
+-- one supported legacy shape: sourceScreeningId survived in the enrolment JSON
+-- before 0004 added source_screening_id, while the completed same-student
+-- screening's canonical recommendationCurriculumVersionId also survived only
+-- in JSON. The canonical key is required and is the only source used; the
+-- unverified recommendedCurriculumVersionId alias is never a fallback. Accept
+-- and normalize only single-sided NULL/value pairs after validating lineage.
+-- Conflicting values, wrong JSON types, ambiguous duplicates, and missing or
+-- cross-student screening evidence fail closed for an operator to investigate.
+DROP TRIGGER IF EXISTS tuition360_e1_legacy_preflight_guard;
+CREATE TRIGGER tuition360_e1_legacy_preflight_guard
+BEFORE UPDATE OF updated_at ON tuition360_enrolments
+BEGIN
+  SELECT CASE WHEN
+    CASE WHEN json_valid(NEW.payload) THEN json_type(NEW.payload) <> 'object' ELSE 1 END
+  THEN RAISE(ABORT, 'E1 0016 preflight: enrolment payload must be a valid JSON object') END;
+
+  SELECT CASE WHEN COALESCE(
+    json_type(NEW.payload, '$.sourceScreeningId') NOT IN ('null', 'text'), 0
+  )
+  THEN RAISE(ABORT, 'E1 0016 preflight: sourceScreeningId must be a JSON string or null') END;
+
+  SELECT CASE WHEN NEW.source_screening_id IS NOT NULL
+    AND json_type(NEW.payload, '$.sourceScreeningId') = 'text'
+    AND json_extract(NEW.payload, '$.sourceScreeningId') IS NOT NEW.source_screening_id
+  THEN RAISE(ABORT, 'E1 0016 preflight: screening provenance representations conflict') END;
+
+  SELECT CASE WHEN (
+    CASE WHEN NEW.source_screening_id IS NOT NULL
+      THEN NEW.source_screening_id
+      WHEN json_type(NEW.payload, '$.sourceScreeningId') = 'text'
+      THEN json_extract(NEW.payload, '$.sourceScreeningId')
+    END
+  ) IS NOT NULL
+    AND NOT EXISTS (
+      SELECT 1
+      FROM tuition360_assessment_sessions screening
+      WHERE screening.id = CASE WHEN NEW.source_screening_id IS NOT NULL
+        THEN NEW.source_screening_id
+        ELSE json_extract(NEW.payload, '$.sourceScreeningId')
+      END
+        AND screening.student_id = NEW.student_id
+        AND screening.kind = 'screening'
+        AND screening.status = 'completed'
+        AND CASE WHEN json_valid(screening.payload) THEN
+          CASE
+            WHEN json_type(screening.payload) <> 'object' THEN 0
+            WHEN COALESCE(json_type(screening.payload, '$.recommendationCurriculumVersionId') <> 'text', 1) THEN 0
+            WHEN json_type(screening.payload, '$.recommendedCurriculumVersionId') IS NOT NULL
+              AND (
+                json_type(screening.payload, '$.recommendedCurriculumVersionId') <> 'text'
+                OR json_extract(screening.payload, '$.recommendedCurriculumVersionId')
+                  IS NOT json_extract(screening.payload, '$.recommendationCurriculumVersionId')
+              ) THEN 0
+            WHEN json_extract(screening.payload, '$.recommendationCurriculumVersionId') IS NOT NEW.curriculum_version_id THEN 0
+            WHEN screening.recommendation_curriculum_version_id IS NOT NULL
+              AND screening.recommendation_curriculum_version_id IS NOT
+                json_extract(screening.payload, '$.recommendationCurriculumVersionId') THEN 0
+            ELSE 1
+          END
+        ELSE 0 END
+    )
+  THEN RAISE(ABORT, 'E1 0016 preflight: screening provenance is ambiguous or invalid') END;
+
+  SELECT CASE WHEN (NEW.source_screening_id IS NOT NULL OR
+      json_type(NEW.payload, '$.sourceScreeningId') = 'text')
+    AND EXISTS (
+      SELECT 1
+      FROM tuition360_enrolments other
+      WHERE other.id <> NEW.id
+        AND CASE
+          WHEN other.source_screening_id IS NOT NULL THEN other.source_screening_id
+          WHEN CASE WHEN json_valid(other.payload)
+              THEN json_type(other.payload) = 'object'
+                AND json_type(other.payload, '$.sourceScreeningId') = 'text'
+              ELSE 0
+            END
+          THEN json_extract(other.payload, '$.sourceScreeningId')
+          ELSE NULL
+        END = CASE WHEN NEW.source_screening_id IS NOT NULL
+          THEN NEW.source_screening_id
+          ELSE json_extract(NEW.payload, '$.sourceScreeningId')
+        END
+    )
+  THEN RAISE(ABORT, 'E1 0016 preflight: screening provenance is ambiguous or invalid') END;
+END;
+
+-- A no-op update invokes the row preflight without changing application data.
+-- In particular, malformed payloads fail before relationship backfill calls
+-- json_set(), with an actionable migration-specific diagnostic.
+UPDATE tuition360_enrolments SET updated_at = updated_at;
+DROP TRIGGER tuition360_e1_legacy_preflight_guard;
+
+-- Reconcile only proven one-sided legacy omissions. The matching lineage was
+-- checked above against the completed same-student screening and its effective
+-- curriculum recommendation. Conflicting non-NULL values are never guessed.
+UPDATE tuition360_enrolments
+  SET source_screening_id = CASE
+        WHEN source_screening_id IS NULL
+          AND json_type(payload, '$.sourceScreeningId') = 'text'
+        THEN json_extract(payload, '$.sourceScreeningId')
+        ELSE source_screening_id
+      END,
+      payload = CASE
+        WHEN source_screening_id IS NOT NULL
+          AND json_type(payload, '$.sourceScreeningId') IS NOT 'text'
+        THEN json_set(payload, '$.sourceScreeningId', source_screening_id)
+        ELSE payload
+      END
+  WHERE (source_screening_id IS NULL AND json_type(payload, '$.sourceScreeningId') = 'text')
+     OR (source_screening_id IS NOT NULL AND json_type(payload, '$.sourceScreeningId') IS NOT 'text');
+
 ALTER TABLE tuition360_enrolments
   ADD COLUMN relationship_type TEXT NOT NULL DEFAULT 'independent'
     CHECK (relationship_type IN ('independent', 'progression'));

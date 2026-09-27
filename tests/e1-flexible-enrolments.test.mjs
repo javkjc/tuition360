@@ -6,6 +6,7 @@
 // migration history; these tests make no hosted/remote D1 claim.
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFile } from "node:fs/promises";
 import { generateKeyPair } from "jose";
 
 import { buildSeedDatabase } from "../app/data/seed.ts";
@@ -23,6 +24,15 @@ import { getStudentProgress } from "../app/data/progress.ts";
 import { buildWorkQueue } from "../app/data/work-queue.ts";
 import { applyMigrationFile, createTestDatabase } from "../packages/zeren-test-harness/src/database.mjs";
 import { sqliteD1Adapter } from "../packages/zeren-test-harness/src/d1-adapter.mjs";
+import {
+  MILESTONES,
+  applyMigrationRange,
+  newDatabase as newHistoricalDatabase,
+  seedMilestoneA,
+  rowCount,
+  integrityCheck,
+  foreignKeyCheck,
+} from "./h2-migration-shared.mjs";
 import { BASE_ENVIRONMENT as baseEnvironment, staffIdentityToken as identityToken, withStaffAuth } from "./support/actors.mjs";
 
 const MIGRATIONS_DIR = new URL("../migrations/", import.meta.url);
@@ -79,6 +89,16 @@ async function applicationDatabase(selectedMigrationFiles = migrationFiles, boot
     "INSERT INTO tuition360_staff_identities (identity_user_id, staff_id, linked_at) VALUES (?, ?, ?)",
   ).run("user-1", "STF-tan", "2026-01-01T00:00:00.000Z");
   return { database, d1: applicationD1 };
+}
+
+async function h2aThrough0015() {
+  const database = newHistoricalDatabase();
+  await seedMilestoneA(database);
+  await applyMigrationRange(database, MILESTONES.A_early_normalized, 10);
+  const proposalSql = await readFile(new URL("./fixtures/0011-corrected-proposal.sql", import.meta.url), "utf8");
+  database.exec(proposalSql);
+  await applyMigrationRange(database, 11, 15);
+  return database;
 }
 
 function compositeDatabase(application, permissions) {
@@ -257,6 +277,285 @@ function assertRejectedAndPreserves(database, victimId, action, pattern = /E1 en
   assert.ok(failure instanceof Error, "replacement must be rejected before changing its conflict victim");
   assert.match(failure.message, pattern);
 }
+
+test("E1 migration reconciles and repository-round-trips the H2-A screening provenance", async () => {
+  const database = await h2aThrough0015();
+  const enrolmentsBefore = rowCount(database, "tuition360_enrolments");
+  const before = database.prepare(
+    "SELECT source_screening_id, student_id, curriculum_version_id, payload FROM tuition360_enrolments WHERE id = 'ENR-h2a-1'",
+  ).get();
+  assert.equal(before.source_screening_id, null);
+  assert.equal(JSON.parse(before.payload).sourceScreeningId, "SES-h2a-screen");
+  assert.equal(JSON.parse(before.payload).studentId, "STU-h2a-1");
+  assert.equal(JSON.parse(before.payload).curriculumVersionId, "CV-h2a");
+  assert.equal(database.prepare(
+    "SELECT recommendation_curriculum_version_id, payload FROM tuition360_assessment_sessions WHERE id = 'SES-h2a-screen'",
+  ).get().recommendation_curriculum_version_id, null);
+
+  await applyMigrationFile(database, new URL("0016_e1_relationship_metadata.sql", MIGRATIONS_DIR));
+
+  const repository = new D1EduTrackRepository(d1(database), FULL_ACCESS_SCOPE);
+  const studentDetail = await repository.loadStudentDetail("STU-h2a-1");
+  const migrated = studentDetail.enrolments.find((enrolment) => enrolment.id === "ENR-h2a-1");
+  assert.ok(migrated, "the exact migrated H2-A enrolment is visible through the repository read path");
+  assert.equal(migrated.sourceScreeningId, "SES-h2a-screen");
+  assert.equal(migrated.relationshipType, "independent");
+  assert.equal(migrated.predecessorEnrolmentId, null);
+
+  const resourceBefore = await repository.readResource("enrolments");
+  const updatedPayload = {
+    ...resourceBefore.payload,
+    enrolments: resourceBefore.payload.enrolments.map((enrolment) => enrolment.id === "ENR-h2a-1"
+      ? { ...enrolment, updatedAt: "2024-01-07T00:00:00.000Z" }
+      : enrolment),
+  };
+  assert.equal(
+    await repository.replaceResource({ resource: "enrolments", payload: updatedPayload }, resourceBefore.revision),
+    resourceBefore.revision + 1,
+    "ordinary repository UPSERT of the exact H2-A row succeeds",
+  );
+
+  const resourceAfter = await repository.readResource("enrolments");
+  const readBack = resourceAfter.payload.enrolments.find((enrolment) => enrolment.id === "ENR-h2a-1");
+  assert.equal(readBack.sourceScreeningId, "SES-h2a-screen");
+  assert.equal(readBack.relationshipType, "independent");
+  assert.equal(readBack.predecessorEnrolmentId, null);
+  assert.equal((await repository.loadStudentDetail("STU-h2a-1")).enrolments.find((enrolment) => enrolment.id === "ENR-h2a-1").sourceScreeningId, "SES-h2a-screen");
+
+  const normalized = database.prepare(
+    "SELECT * FROM tuition360_enrolments WHERE id = 'ENR-h2a-1'",
+  ).get();
+  assert.equal(normalized.source_screening_id, "SES-h2a-screen");
+  assert.equal(JSON.parse(normalized.payload).sourceScreeningId, "SES-h2a-screen");
+  assert.equal(normalized.relationship_type, "independent");
+  assert.equal(normalized.predecessor_enrolment_id, null);
+  assert.ok(normalized.delivery_started_at, "legacy in-progress delivery receives a durable marker");
+  assert.throws(() => database.prepare(
+    `UPDATE tuition360_enrolments
+     SET source_screening_id = NULL, payload = json_set(payload, '$.sourceScreeningId', NULL)
+     WHERE id = 'ENR-h2a-1'`,
+  ).run(), /E1 screening provenance is immutable/);
+  assert.deepEqual(database.prepare("SELECT * FROM tuition360_enrolments WHERE id = 'ENR-h2a-1'").get(), normalized);
+  assert.equal(rowCount(database, "tuition360_enrolments"), enrolmentsBefore);
+  assert.deepEqual(foreignKeyCheck(database), []);
+  assert.deepEqual(database.prepare("PRAGMA quick_check").all().map((row) => row.quick_check), ["ok"]);
+});
+
+test("E1 migration rejects malformed legacy enrolment JSON before schema or row mutation", async () => {
+  for (const [id, payload] of [["ENR-malformed-preflight", "not-json"], ["ENR-nonobject-preflight", "[]"]]) {
+    const { database } = await applicationDatabase(preE1MigrationFiles, []);
+    const row = database.prepare(
+      `SELECT enrolment.* FROM tuition360_enrolments enrolment
+       WHERE enrolment.source_screening_id IS NULL
+         AND NOT EXISTS (
+           SELECT 1 FROM tuition360_enrolments successor
+           WHERE successor.previous_enrolment_id = enrolment.id
+         )
+       ORDER BY enrolment.id LIMIT 1`,
+    ).get();
+    assert.ok(row, "the seeded pre-E1 database has an enrolment without screening provenance");
+    const malformed = {
+      ...row,
+      id,
+      source_screening_id: null,
+      previous_enrolment_id: null,
+      source_review_id: null,
+      payload,
+    };
+    const malformedColumns = Object.keys(malformed);
+    database.prepare(
+      `INSERT INTO tuition360_enrolments (${malformedColumns.join(", ")}) VALUES (${malformedColumns.map(() => "?").join(", ")})`,
+    ).run(...malformedColumns.map((column) => malformed[column]));
+    const malformedBefore = database.prepare("SELECT * FROM tuition360_enrolments WHERE id = ?").get(id);
+
+    await assert.rejects(
+      applyMigrationFile(database, new URL("0016_e1_relationship_metadata.sql", MIGRATIONS_DIR)),
+      /E1 0016 preflight: enrolment payload must be a valid JSON object/,
+      `${id} must fail deliberately before backfill`,
+    );
+
+    assert.deepEqual(database.prepare("SELECT * FROM tuition360_enrolments WHERE id = ?").get(id), malformedBefore);
+    const columns = database.prepare("PRAGMA table_info(tuition360_enrolments)").all().map((column) => column.name);
+    assert.equal(columns.includes("relationship_type"), false, "preflight failure must precede migration schema changes");
+  }
+});
+
+test("E1 migration backfill keeps screening provenance writable through the repository", async () => {
+  const { database, d1: applicationD1 } = await applicationDatabase(preE1MigrationFiles, []);
+  const enrolment = database.prepare(
+    "SELECT id, source_screening_id, payload FROM tuition360_enrolments WHERE source_screening_id IS NOT NULL ORDER BY id LIMIT 1",
+  ).get();
+  assert.ok(enrolment);
+  const originalPayload = JSON.parse(enrolment.payload);
+  database.prepare("UPDATE tuition360_enrolments SET source_screening_id = NULL WHERE id = ?").run(enrolment.id);
+
+  await applyMigrationFile(database, new URL("0016_e1_relationship_metadata.sql", MIGRATIONS_DIR));
+  assert.ok(database.prepare(
+    "SELECT 1 FROM tuition360_enrolments WHERE source_screening_id IS NULL AND json_type(payload, '$.sourceScreeningId') = 'null' LIMIT 1",
+  ).get(), "unrelated enrolments without screening provenance remain unlinked");
+
+  const repository = new D1EduTrackRepository(applicationD1, FULL_ACCESS_SCOPE);
+  const before = await repository.readResource("enrolments");
+  assert.equal(await repository.replaceResource(extractTuition360Resource(buildSeedDatabase(), "enrolments"), before.revision), before.revision + 1);
+  const after = await repository.readResource("enrolments");
+  assert.equal(after.payload.enrolments.find((row) => row.id === enrolment.id).sourceScreeningId, originalPayload.sourceScreeningId);
+  const normalized = database.prepare("SELECT * FROM tuition360_enrolments WHERE id = ?").get(enrolment.id);
+  assert.equal(normalized.source_screening_id, originalPayload.sourceScreeningId);
+  assert.equal(JSON.parse(normalized.payload).sourceScreeningId, originalPayload.sourceScreeningId);
+  assert.throws(() => database.prepare(
+    "UPDATE tuition360_enrolments SET payload = json_remove(payload, '$.sourceScreeningId') WHERE id = ?",
+  ).run(enrolment.id), /E1 screening provenance is immutable/);
+  assert.deepEqual(database.prepare("SELECT * FROM tuition360_enrolments WHERE id = ?").get(enrolment.id), normalized);
+  assert.deepEqual(foreignKeyCheck(database), []);
+  assert.deepEqual(integrityCheck(database), ["ok"]);
+});
+
+test("E1 migration mirrors validated normalized screening provenance into a missing payload field", async () => {
+  const { database } = await applicationDatabase(preE1MigrationFiles, []);
+  const enrolment = database.prepare(
+    "SELECT id, source_screening_id FROM tuition360_enrolments WHERE source_screening_id IS NOT NULL ORDER BY id LIMIT 1",
+  ).get();
+  assert.ok(enrolment);
+  database.prepare(
+    "UPDATE tuition360_enrolments SET payload = json_remove(payload, '$.sourceScreeningId') WHERE id = ?",
+  ).run(enrolment.id);
+
+  await applyMigrationFile(database, new URL("0016_e1_relationship_metadata.sql", MIGRATIONS_DIR));
+
+  const migrated = database.prepare("SELECT source_screening_id, payload FROM tuition360_enrolments WHERE id = ?").get(enrolment.id);
+  assert.equal(migrated.source_screening_id, enrolment.source_screening_id);
+  assert.equal(JSON.parse(migrated.payload).sourceScreeningId, enrolment.source_screening_id);
+  assert.deepEqual(foreignKeyCheck(database), []);
+});
+
+test("E1 migration preflight rejects ambiguous, missing, and cross-student screening provenance", async () => {
+  const sourceRow = (database) => database.prepare(
+    "SELECT id, student_id, source_screening_id, payload FROM tuition360_enrolments WHERE source_screening_id IS NOT NULL ORDER BY id LIMIT 1",
+  ).get();
+  const cases = [
+    ["non-null disagreement", /E1 0016 preflight: screening provenance representations conflict/, (database, row) => database.prepare(
+      "UPDATE tuition360_enrolments SET payload = json_set(payload, '$.sourceScreeningId', 'SES-not-the-normalized-id') WHERE id = ?",
+    ).run(row.id)],
+    ["missing screening", /E1 0016 preflight: screening provenance is ambiguous or invalid/, (database, row) => database.prepare(
+      "UPDATE tuition360_enrolments SET source_screening_id = NULL, payload = json_set(payload, '$.sourceScreeningId', 'SES-missing') WHERE id = ?",
+    ).run(row.id)],
+    ["wrong JSON type", /E1 0016 preflight: sourceScreeningId must be a JSON string or null/, (database, row) => database.prepare(
+      "UPDATE tuition360_enrolments SET source_screening_id = NULL, payload = json_set(payload, '$.sourceScreeningId', 42) WHERE id = ?",
+    ).run(row.id)],
+    ["cross-student screening", /E1 0016 preflight: screening provenance is ambiguous or invalid/, (database, row) => {
+      const other = database.prepare(
+        "SELECT id FROM tuition360_assessment_sessions WHERE student_id <> ? AND kind = 'screening' AND status = 'completed' ORDER BY id LIMIT 1",
+      ).get(row.student_id);
+      assert.ok(other, "fixture includes a completed screening for another student");
+      database.prepare(
+        "UPDATE tuition360_enrolments SET source_screening_id = NULL, payload = json_set(payload, '$.sourceScreeningId', ?) WHERE id = ?",
+      ).run(other.id, row.id);
+    }],
+    ["duplicate historical source", /E1 0016 preflight: screening provenance is ambiguous or invalid/, (database, row) => {
+      const duplicate = database.prepare("SELECT * FROM tuition360_enrolments WHERE id = ?").get(row.id);
+      const duplicatePayload = {
+        ...JSON.parse(duplicate.payload),
+        id: "ENR-duplicate-historical-source",
+        sourceScreeningId: duplicate.source_screening_id,
+        previousEnrolmentId: null,
+        sourceReviewId: null,
+      };
+      const candidate = {
+        ...duplicate,
+        id: duplicatePayload.id,
+        source_screening_id: null,
+        previous_enrolment_id: null,
+        source_review_id: null,
+        payload: JSON.stringify(duplicatePayload),
+      };
+      const columns = Object.keys(candidate);
+      database.prepare(
+        `INSERT INTO tuition360_enrolments (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,
+      ).run(...columns.map((column) => candidate[column]));
+    }],
+  ];
+
+  for (const [label, message, mutate] of cases) {
+    const { database } = await applicationDatabase(preE1MigrationFiles, []);
+    const row = sourceRow(database);
+    assert.ok(row, `${label}: source enrolment fixture exists`);
+    mutate(database, row);
+    const before = database.prepare("SELECT * FROM tuition360_enrolments WHERE id = ?").get(row.id);
+    await assert.rejects(
+      applyMigrationFile(database, new URL("0016_e1_relationship_metadata.sql", MIGRATIONS_DIR)),
+      message,
+      label,
+    );
+    assert.deepEqual(database.prepare("SELECT * FROM tuition360_enrolments WHERE id = ?").get(row.id), before, `${label}: original row preserved`);
+    assert.equal(database.prepare("PRAGMA table_info(tuition360_enrolments)").all().some((column) => column.name === "relationship_type"), false, `${label}: migration schema unchanged`);
+  }
+});
+
+test("E1 migration requires an unambiguous canonical screening recommendation before any backfill", async () => {
+  const cases = [
+    { name: "both keys absent", canonical: null, alias: null, accepted: false },
+    { name: "canonical valid string only", canonical: { present: true, value: "CV-h2a" }, alias: null, accepted: true },
+    { name: "canonical explicit null", canonical: { present: true, value: null }, alias: null, accepted: false },
+    { name: "alias-only value", canonical: null, alias: { present: true, value: "CV-h2a" }, accepted: false },
+    { name: "matching canonical and alias strings", canonical: { present: true, value: "CV-h2a" }, alias: { present: true, value: "CV-h2a" }, accepted: true },
+    { name: "conflicting strings", canonical: { present: true, value: "CV-h2a" }, alias: { present: true, value: "CV-other" }, accepted: false },
+    { name: "canonical null and alias string", canonical: { present: true, value: null }, alias: { present: true, value: "CV-h2a" }, accepted: false },
+    { name: "canonical string and alias null", canonical: { present: true, value: "CV-h2a" }, alias: { present: true, value: null }, accepted: false },
+    { name: "both explicit null", canonical: { present: true, value: null }, alias: { present: true, value: null }, accepted: false },
+    { name: "canonical wrong type and alias string", canonical: { present: true, value: 42 }, alias: { present: true, value: "CV-h2a" }, accepted: false },
+    { name: "canonical string and alias wrong type", canonical: { present: true, value: "CV-h2a" }, alias: { present: true, value: 42 }, accepted: false },
+  ];
+
+  for (const scenario of cases) {
+    const database = await h2aThrough0015();
+    const screeningBefore = database.prepare(
+      "SELECT * FROM tuition360_assessment_sessions WHERE id = 'SES-h2a-screen'",
+    ).get();
+    const screeningPayload = JSON.parse(screeningBefore.payload);
+    delete screeningPayload.recommendationCurriculumVersionId;
+    delete screeningPayload.recommendedCurriculumVersionId;
+    if (scenario.canonical?.present) screeningPayload.recommendationCurriculumVersionId = scenario.canonical.value;
+    if (scenario.alias?.present) screeningPayload.recommendedCurriculumVersionId = scenario.alias.value;
+    database.prepare("UPDATE tuition360_assessment_sessions SET payload = ? WHERE id = 'SES-h2a-screen'")
+      .run(JSON.stringify(screeningPayload));
+
+    const screeningCandidate = database.prepare(
+      "SELECT * FROM tuition360_assessment_sessions WHERE id = 'SES-h2a-screen'",
+    ).get();
+    const enrolmentBefore = database.prepare(
+      "SELECT * FROM tuition360_enrolments WHERE id = 'ENR-h2a-1'",
+    ).get();
+
+    if (scenario.accepted) {
+      await applyMigrationFile(database, new URL("0016_e1_relationship_metadata.sql", MIGRATIONS_DIR));
+      const migrated = database.prepare(
+        "SELECT source_screening_id, payload FROM tuition360_enrolments WHERE id = 'ENR-h2a-1'",
+      ).get();
+      assert.equal(migrated.source_screening_id, "SES-h2a-screen", `${scenario.name}: canonical value validates and reconciles`);
+      assert.equal(JSON.parse(migrated.payload).sourceScreeningId, "SES-h2a-screen");
+      assert.deepEqual(foreignKeyCheck(database), []);
+      assert.deepEqual(database.prepare("PRAGMA quick_check").all().map((row) => row.quick_check), ["ok"]);
+    } else {
+      await assert.rejects(
+        applyMigrationFile(database, new URL("0016_e1_relationship_metadata.sql", MIGRATIONS_DIR)),
+        /E1 0016 preflight: screening provenance is ambiguous or invalid/,
+        scenario.name,
+      );
+      assert.deepEqual(
+        database.prepare("SELECT * FROM tuition360_assessment_sessions WHERE id = 'SES-h2a-screen'").get(),
+        screeningCandidate,
+        `${scenario.name}: screening source row is not partially mutated`,
+      );
+      assert.deepEqual(
+        database.prepare("SELECT * FROM tuition360_enrolments WHERE id = 'ENR-h2a-1'").get(),
+        enrolmentBefore,
+        `${scenario.name}: enrolment row is not partially mutated`,
+      );
+      const columns = database.prepare("PRAGMA table_info(tuition360_enrolments)").all().map((column) => column.name);
+      assert.equal(columns.includes("relationship_type"), false, `${scenario.name}: E1 schema changes have not started`);
+    }
+  }
+});
 
 function insertT7ReplacementCandidate(database, id) {
   insertRawEnrolment(database, {
