@@ -9,7 +9,18 @@ than re-derived, per this repository's standing documentation rule.
 
 ## RELEASE BLOCKER
 
-### Migration 0011 repair decision — pending M5 state
+### Migration 0011 repair decision — closed historical migration state
+
+The product owner supplied current staging evidence on 2026-09-26: 0011 is
+applied, its hosted reconciliation is complete, `PRAGMA foreign_key_check`
+is empty, `PRAGMA quick_check` is `ok`, and the pre-E1 enrolments schema is
+present. Migration 0011 is published historical migration history and must
+not be rewritten. Migration 0016 remains unapplied; its staging application
+is gated on the final local pre-publication audit. This does not claim live
+Cloudflare Access, authenticated route, or production verification.
+
+The following is the historical M5 decision record, retained for provenance:
+
 Quoted verbatim from `docs/M1_MIGRATION_0011_FORENSICS.md` (status line):
 
 > Status: **forensics and design complete; no authoritative migration file
@@ -29,12 +40,11 @@ And, from the same document's decision matrix:
 > only Cases 1 and 2 clear it for editing, and even those still depend on
 > confirming the D1 transaction-model question from 1.3 first.
 
-This session did not touch `migrations/0011...sql`, does not resolve which
-of the five cases applies, and did not attempt to observe M5's state
-(no live D1, no Cloudflare contact — out of scope for this session as for
-the forensics session).
+The 2026-09-26 local audit did not touch `migrations/0011...sql` and did not
+independently observe M5; the current staging state above is product-owner-
+supplied evidence.
 
-### Real Cloudflare staging / production not yet reconciled
+### Live Cloudflare Access / production not verified
 Quoted from `docs/RELEASE_RC1.md` §1 (RC1 acceptance criteria) and §6:
 
 > **Still NOT part of RC1** — authenticated staging and production-readiness
@@ -60,8 +70,9 @@ And `docs/DEPLOYMENT.md`:
 
 This session did not deploy anything, did not contact Cloudflare, and did
 not use live D1 — consistent with, and in addition to, the above.
-**Tuition360 must not be described as production-proven** until both this
-item and the migration 0011 item above are resolved.
+**Tuition360 must not be described as production-proven** until the live
+Cloudflare Access and authenticated route checks above are resolved. The 0011
+reconciliation is complete for staging sequencing; 0016 remains unapplied.
 
 ## OPEN PRODUCT DECISIONS
 

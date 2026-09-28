@@ -46,6 +46,13 @@ record — no account, no login).
 
 ## Quality evidence (this P7 local release gate, 2026-09-24)
 
+This section is a point-in-time P7 record. Subsequent N2.1 evidence on
+2026-09-27 supersedes its current-count and migration-sequencing summary:
+0011 is published historical migration history, the product owner supplied
+staging reconciliation evidence on 2026-09-26, and E1 migration 0016 is
+locally implemented but remains unapplied remotely pending its final staging
+gate.
+
 - `npm test`: **742/742 passing**, both in the working tree and in an
   independently cloned, dependency-fresh checkout of the same commit.
 - Clean-clone reproduction: `npm ci`, `npm test`, `npm run build`,
@@ -99,12 +106,12 @@ Nothing below has been verified, deployed, or tested against live
 infrastructure from this repository's own sessions. All are tracked in
 `docs/product/RISKS.md` and `docs/ACCEPTED_DEBT_REGISTER.md` §B:
 
-- **Migration 0011 on a populated historical database** has a known,
-  fully reproduced bug (a same-connection table-rebuild trips SQLite's
-  deferred foreign-key counter). A corrected proposal is fixture-tested
-  but deliberately not applied — the fix depends on confirming real D1's
-  transaction-model behavior, which requires live Cloudflare/D1 access no
-  local session has. `migrations/0011...sql` remains untouched.
+- **Migration 0011 hosted status** is reconciled by the product owner's
+  supplied 2026-09-26 staging evidence: it is applied published historical
+  migration history and must remain untouched. The local populated-upgrade
+  reproduction remains historical forensic evidence, not a reason to rewrite
+  0011. E1 migration 0016 is still unapplied remotely and is the subject of
+  the current local pre-publication gate.
 - **Cloudflare Access** has never been verified live from this repository.
   An isolated staging Worker/D1 rehearsal was performed once
   (2026-09-10), without live Access verification.

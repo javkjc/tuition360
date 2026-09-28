@@ -101,13 +101,15 @@ historical database shapes rather than reading the SQL text.
 pre-existing gap (M10: a stale-revision review-conflict guard) that the
 hand-written suite had missed. Migration 0011 forensics reproduced a real
 FK-rebuild-under-enforcement failure at `COMMIT` against a populated
-database — root-caused and documented, with a corrected proposal designed
-and fixture-tested, but deliberately **not applied** to the authoritative
-migration pending confirmation of the real D1 transaction-model behavior
-(see `docs/product/RISKS.md`, RELEASE BLOCKER).
+database — root-caused and documented. The product owner subsequently
+supplied 2026-09-26 staging evidence that 0011 is applied published
+historical migration history with clean checks, so 0011 remains untouched and
+is no longer an unresolved reconciliation gate. E1 migration 0016 is locally
+verified and remains unapplied remotely pending its final staging gate.
 
-**Result**: Green on everything within local control. Migration 0011's
-repair decision remains an open release blocker, not resolved here.
+**Result**: Green on everything within local control. Hosted E1 and
+production behavior remain unverified; this document does not claim staging
+application or production proof.
 
 ## PERFORMANCE
 
@@ -181,12 +183,13 @@ failing against a real, populated database rather than only a fresh one.
 populated historical database shapes (`docs/M1_MIGRATION_0011_FORENSICS.md`).
 
 **Result**: Root cause reproduced and documented (an FK-rebuild-under-
-enforcement failure at `COMMIT`). A corrected proposal is designed and
-fixture-tested but explicitly not applied — the decision is gated on
-confirming real D1's transaction-model behavior, which requires live
-infrastructure access this project does not have from any local session.
-Migration 0011 itself was not touched this session, consistent with the
-standing constraint.
+enforcement failure at `COMMIT`). The product owner subsequently supplied
+current staging evidence on 2026-09-26: 0011 is applied published historical
+migration history, with clean foreign-key and quick checks, and must not be
+rewritten. The local forensic reproduction remains historical evidence; this
+file makes no independent hosted or production claim. E1 migration 0016 is
+locally verified and remains unapplied remotely pending its final staging
+gate.
 
 ## OPERATIONAL ACCEPTANCE
 
@@ -241,7 +244,7 @@ Per `docs/M3_MUTATION_TESTING_REPORT.md`: mutation testing here is a
 sensitivity signal for the specific rules exercised, not a measure of
 overall product quality — most schema, UI, and observability/backup code
 was not mutated. Per `docs/product/RISKS.md`: authenticated Cloudflare
-staging/production verification, and the migration 0011 decision, remain
-open — this evidence summary is not a claim that the product is
-production-proven. See `docs/CASE_STUDY.md` §12 and `docs/product/
-RISKS.md` for the exact release-status wording.
+staging/production verification and hosted E1 verification remain open —
+this evidence summary is not a claim that the product is production-proven.
+See `docs/CASE_STUDY.md` §12 and `docs/product/RISKS.md` for the exact
+release-status wording.

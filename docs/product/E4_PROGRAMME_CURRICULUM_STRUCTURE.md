@@ -790,9 +790,10 @@ versions); E4 invents nothing new here.
 ## 43. Conceptual migration design (Task 43)
 
 **DESIGN ONLY. No SQL, no migration number, no schema edit.** Migration
-0011 remains unresolved and untouched; any implementation of the below
-remains gated on that resolution, exactly as E1A's own conceptual migration
-design (§23 of that document) stipulated for itself.
+0011 is published historical history and remains untouched. Its reconciliation
+is complete according to the product owner's supplied 2026-09-26 staging
+evidence, but E4 remains deferred and is not authorized to start in this
+session. Any future implementation requires its own scoped audit.
 
 **Conceptual delta, if Model 2 (§39) is chosen:**
 
@@ -1083,7 +1084,8 @@ extended by E1A/E2A/E3A):
 
 ## 54. Implementation phasing (Task 54)
 
-If E4 v1 (§52) is ever implemented, once migration 0011 clears:
+If E4 v1 (§52) is ever implemented, with migration 0011's sequencing gate now
+complete according to supplied evidence:
 
 - **E4.1** — catalog metadata/schema: the four new `Curriculum` fields +
   optional `ProgrammeSeries` table (§43). Migration-gated.
@@ -1193,12 +1195,11 @@ mark. The one genuine open item (rolling entry, §20) is an **execution-model**
 question explicitly out of E4's domain-structure scope, not a domain-design
 gap this arc is responsible for closing.
 
-**Recommendation: freeze the domain-design arc here.** The next deliberate
-gate is migration 0011's resolution — every E-series document in this arc
-(P6B, E1A, E2A, E3A, E4A) has independently reached and stated the same
-conclusion: real, additive, low-risk schema deltas are fully designed and
-ready, and all of them wait on the same pre-existing infrastructure gate,
-not on further domain modelling.
+**Recommendation: freeze the domain-design arc here.** Migration 0011's
+hosted reconciliation is now complete according to the product owner's
+supplied 2026-09-26 staging evidence. E1's additive 0016 is locally
+implemented and remains pending this final pre-publication audit; E2/C2/E3/E4
+remain design-only and require their own scoped implementation and audit.
 
 ## 59. Confirmation checklist (Task V)
 

@@ -599,10 +599,13 @@ currently documented model** — exactly the "what not to generalise
 prematurely" framing this task itself warns against overcorrecting on.
 
 This document does **not** reopen or restate the two items already in
-`docs/product/RISKS.md`'s RELEASE BLOCKER section (migration 0011's pending
-M5 state; unverified live Cloudflare/D1 infrastructure) — those are
+`docs/product/RISKS.md`'s release-status section (the published historical
+0011 state, now reconciled from product-owner-supplied 2026-09-26 staging
+evidence, and unverified live Cloudflare/D1 infrastructure) — those are
 pre-existing, unrelated release-gate items outside this analysis's scope,
-and this document changes nothing about their status.
+and this document changes nothing about their status. E1 migration 0016 is
+locally implemented but remains unapplied remotely pending its final local
+pre-publication gate.
 
 ## O. Next step
 
@@ -615,11 +618,12 @@ evidence-backed roadmap candidates, but nothing in this analysis found them
 urgent enough to gate the next release step on — the current product
 remains internally consistent and truthful about what it does; it is
 simply narrower than the future direction this analysis maps out. The
-existing pre-P6B release blockers recorded in `docs/product/RISKS.md`
-(migration 0011's pending M5 state; unverified live Cloudflare/D1
-infrastructure) are unaffected by this analysis and remain whatever gate
-they already were — this document does not change, resolve, or add to
-them. E1/E2 design refinement can proceed in parallel with, or after, P7;
+The existing release limitations recorded in `docs/product/RISKS.md`
+(unverified live Cloudflare/D1 infrastructure and the unapplied E1 migration
+0016) are unaffected by this analysis and remain outside its scope — this
+document does not change, resolve, or add to them. The 0011 historical
+reconciliation is complete according to the supplied staging evidence.
+E1/E2 design refinement can proceed in parallel with, or after, P7;
 it does not need to precede it.
 
 ---

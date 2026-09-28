@@ -1571,14 +1571,11 @@ brief's characterization that E3 is structurally the largest of the three,
 even though each individual piece is additive-only and low-risk in the same
 way E1A's/E2A's additions were.
 
-**Is E3 implementation migration-gated?** **Yes, unconditionally, for the
-identical reason E1A §23 and E2A §38 both are:** migration 0011's
-authoritative hosted state remains unverified
-(`docs/product/RISKS.md`, RELEASE BLOCKER register); any new migration —
-however purely additive — would apply after 0011 in the ledger on any real
-database that has it. Until that gate clears, there is no confirmed
-"current" migration state to append E3's migration(s) after. Migration
-0011 itself remains completely untouched by this document.
+**Is E3 implementation migration-gated?** **The 0011 sequencing gate is
+complete according to the product owner's supplied 2026-09-26 staging
+evidence.** Migration 0011 is published historical history and remains
+untouched. E3 remains deferred, additionally gated on C2, and cannot start in
+this session.
 
 ---
 
@@ -2060,10 +2057,8 @@ taken uncritically (matching E1A §25's/E2A §40's identical discipline):
 
 - **E3.1 — Schema/domain foundation.** `Cohort`, `CohortMembership`,
   `CohortAssignment`, `DeliverySession`, `IndividualLearningRecord` and
-  their constraints/indexes (§37); the domain types. **Blocked until the
-  migration-0011 gate clears (§37) — cannot start before then, regardless
-  of design readiness**, identical to E1A §25/E2A §40's own blocking
-  condition.
+  their constraints/indexes (§37); the domain types. **Deferred; E3 cannot
+  start in this session and remains additionally gated on C2.**
 - **E3.2 — Membership lifecycle.** Create/end cohort membership commands,
   the append-only history rules (§12), audit events (§39's membership
   pair). No delivery mechanism yet.

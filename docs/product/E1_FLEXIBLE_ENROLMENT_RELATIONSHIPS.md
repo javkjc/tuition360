@@ -462,9 +462,11 @@ command (§26) — `createIndependentEnrolment` → `independent`;
 `createProgressionEnrolment` / `createNextEnrolment` → `progression` +
 `predecessorEnrolmentId`. No command ever leaves it to be inferred later.
 
-This backfill is a genuine schema/data change and is **subject to the
-migration-0011 gate** (§14/M below) — it does not happen in this session
-and does not happen until that gate clears.
+This backfill is implemented by migration 0016 and is locally verified
+against both clean and populated SQLite paths. Migration 0011 is published
+historical migration history and is not rewritten. Applying 0016 to staging
+remains a separate post-audit operation; this document does not claim that
+0016 has been deployed or that E1 is hosted-verified.
 
 ## 11. Graph / cardinality invariants (Task 9)
 
@@ -975,8 +977,9 @@ constraints/indexes) precisely because nothing else was reshaped — but
 "simple in principle" is not the same as "verified," and this session does
 not verify it against real D1, for the reason below.
 
-**How the unresolved migration-0011 gate affects when E1 schema work may
-begin: it blocks it entirely, unconditionally.** Per
+**Historical sequencing analysis (superseded by the 2026-09-26 hosted
+reconciliation):** the unresolved migration-0011 gate previously blocked
+E1 schema work entirely. Per
 `docs/product/RISKS.md`'s RELEASE BLOCKER register and this project's
 standing constraint, migration 0011's authoritative hosted state (pending /
 applied / attempted-and-rolled-back / partially-modified) on the real
@@ -987,8 +990,9 @@ contact was made. Any new migration — including this fully additive one —
 would apply *after* 0011 in the migration ledger on any real database that
 has that ledger. If 0011's own state on a given database is unknown or
 inconsistent, applying anything after it (additive or not) is applying on
-top of an unverified foundation. **Concretely: E1's schema work cannot
-begin until the migration-0011 hosted-reconciliation gate clears** —
+top of an unverified foundation. **Concretely: E1's schema work could not
+historically begin until the migration-0011 hosted-reconciliation gate
+cleared** —
 whatever that resolution turns out to be (correct 0011 historically,
 forward-repair, or confirmation it was never applied) — because until then,
 there is no confirmed, authoritative "current" migration state to append
@@ -1001,13 +1005,11 @@ still preserving and closing the frozen RC. The product owner has since
 explicitly reopened LOCAL next-version development (the RC is now safely
 frozen and tagged as `v0.9.0-rc.1`) and decided that E1's schema/domain
 work MAY proceed locally, against disposable/local/test databases only,
-while migration 0011's hosted/deployment reconciliation remains separately
-and completely unresolved. This does not mean 0011 is resolved, and it does
-not mean E1's new migration history is anything other than provisional —
-see §28 below for the authoritative current status, which distinguishes
-"local next-version development" (now underway) from "hosted/deployable
-migration history" (still blocked exactly as this section originally
-described).
+while migration 0011's hosted/deployment reconciliation remained separately
+unresolved. The product owner later supplied the authoritative 2026-09-26
+staging evidence: 0011 is applied historical migration history, 0016 is not
+yet applied, and only this final local pre-publication audit gates staging
+application. See §28 for the current status.
 
 ## 24. Test plan (Task 28)
 
@@ -1101,11 +1103,10 @@ fixes; adversarial/perf last):
   constraints/index (§23), the legacy-row backfill (§10), and the
   `relationshipType`/`predecessorEnrolmentId` fields on the `Enrolment`
   domain type. **Originally blocked until the migration-0011 gate clears
-  (§23) — SUPERSEDED by the product owner's N1/E1.1 decision to reopen
-  local next-version development (§28): this phase has since been
-  implemented, locally/provisionally, exactly as §23's superseding note
-  describes. The migration-0011 gate itself remains entirely unresolved
-  and still blocks any hosted/deployable use of this or any later phase.**
+  (§23); implemented and locally verified in the E1 next-version line. The
+  0011 history is now reconciled for staging sequencing, while 0016 remains
+  unpublished and its staging application is gated on the final pre-apply
+  audit.**
 - **E1.2 — Authoritative commands and guards.** `createProgressionEnrolment`,
   `canStartDelivery`, `assertEnrolmentCanStartDelivery` wired into
   `startEnrolmentDelivery`, `createIndependentEnrolment` as the explicit
@@ -1155,8 +1156,8 @@ alongside it for centres that need concurrent or sequenced programmes.
 ## 27. Non-goals (restated for this document)
 
 Explicitly not touched or designed by E1: Cloudflare/D1/Access/deployment
-(untouched this session, §S below); migration 0011 (untouched, unresolved,
-gating §23); teacher/staff assignment (E2, §28); cohorts; scheduling;
+(untouched this session, §S below); migration 0011 (untouched published
+history); teacher/staff assignment (E2, §28); cohorts; scheduling;
 attendance; branches; billing; messaging; parent/student accounts; Subject/
 Learning Area (§19); Replacement and Supplementary relationship kinds
 (§21); `@zeren/reusable-auth` (untouched); Zeren Foundation packages
@@ -1188,10 +1189,10 @@ against inflating every item:
   independently, §L "Risks" — this design's own §18 Insights corrective is
   aimed directly at this, but the risk is in *completeness of coverage*
   during implementation, not in this design's correctness).
-- **The migration-0011 sequencing dependency (§23) turning out to gate E1
-  far longer than expected** — E1's schema work has a hard, external
-  precondition this document cannot resolve or estimate a timeline for.
-  This is a scheduling risk, not a design risk.
+- **The staging application of 0016** — 0011's hosted reconciliation is
+  complete according to the product owner's supplied evidence, but 0016 has
+  not yet been applied remotely. This is a remaining release-operation gate,
+  not an unresolved 0011 design or history decision.
 - **Scope creep into the deferred parent-approval gate** (§12) during
   implementation — because the task's own narrative describes a parent-
   facing "approves" step, an implementer could be tempted to build it as
@@ -1277,20 +1278,19 @@ omission.
 
 ---
 
-## 28. Implementation status (N1/E1.1 session — added post-design, does not alter §1–§27 above)
+## 28. Implementation status (N2/E1.2 pre-publication audit — current)
 
 This section is the single authoritative answer to "is E1 implemented?" as
-of the N1/E1.1 session. Everything in §1–§27 above remains the *design*
-record and is unchanged; this section records what has actually been
-*built*, against the exact same commit lineage as the frozen RC
-(`v0.9.0-rc.1`), on branch `next/e1-flexible-enrolments`.
+of the N2/E1.2 audit. Everything in §1–§27 above remains the *design*
+record; this section records the locally implemented E1 line after the
+frozen RC (`v0.9.0-rc.1`) and E1 merge baseline.
 
 **LOCAL NEXT-VERSION DEVELOPMENT: implemented and verified.**
 - Domain model (§6/§9): `relationshipType`/`predecessorEnrolmentId` on
   `Enrolment` (`app/lib/domain/types.ts`), independent + progression only.
 - Migration (§23): `migrations/0016_e1_relationship_metadata.sql` —
-  additive-only, mirrors 0009's trigger-based pattern, never applied to any
-  hosted/remote database.
+  additive-only, mirrors 0009's trigger-based pattern, and is hardened by
+  the N2 pre-publication audit. It remains unapplied remotely.
 - Commands (§22): `createIndependentEnrolment`, `createProgressionEnrolment`,
   `createNextEnrolment` (unchanged legacy path) — `app/services/edu-track-service.ts`.
 - Derived start eligibility + server-side guard (§7/§14): `canStartDelivery`,
@@ -1343,8 +1343,9 @@ record and is unchanged; this section records what has actually been
   repository → migrated SQLite → reload throughout, covering both
   Independent and Progression journeys, graph/provenance invariants,
   permissions, projections, work-queue correctness, data integrity, and
-  two non-vacuous proofs. All 742 pre-existing frozen-RC tests continue to
-  pass unmodified.
+  two non-vacuous proofs. The frozen-RC baseline was 752 passing before this
+  audit; the current focused E1 suite also includes the database-boundary
+  tests added for this pre-publication audit.
 - Explicitly **not** implemented in this session: the "genuinely new,
   useful" per-enrolment Work Queue item enumeration (§18 calls this
   optional polish, not v1's hard requirement, which is "never show a wrong
@@ -1354,12 +1355,12 @@ record and is unchanged; this section records what has actually been
   deferred); E2/E3/C2/E4 (explicitly out of scope, §29 of the freeze
   manifest).
 
-**HOSTED / DEPLOYABLE MIGRATION HISTORY: still blocked, unchanged from
-§23's original analysis.** Migration 0011's authoritative hosted state
-remains completely unverified. `migrations/0016_e1_relationship_metadata.sql`
-is provisional — its filename/position in the sequence, and potentially its
-SQL body, must be revalidated once 0011's hosted reconciliation completes
-(see `docs/project/PROJECT_FREEZE_AND_RESUME.md` §14). No Cloudflare, D1,
-or Wrangler access of any kind occurred in producing this implementation.
-Nothing in this section should be read as claiming hosted readiness for
-anything built here.
+**HOSTED / DEPLOYABLE MIGRATION HISTORY: 0011 reconciliation complete;
+0016 still pending.** The product owner supplied current staging evidence on
+2026-09-26: migrations 0001–0015 and 9001–9008 are applied, 0011 is
+published historical migration history and will not be rewritten, and 0016
+has not been applied. E1 is locally implemented and verified; this final
+pre-publication audit is the remaining gate before staging application.
+No Cloudflare, D1, or Wrangler access occurred in this local audit. Nothing
+in this section claims that 0016 is deployed, that E1 is hosted-verified, or
+that production is verified.

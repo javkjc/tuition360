@@ -1,16 +1,21 @@
 # M1 — Migration 0011 Forensics & Repair Design
 
-Status: **forensics and design complete; no authoritative migration file changed.**
-`migrations/0011_student_guardian_field_limits.sql` is untouched and remains the
-live, already-applied-in-this-repo's-own-history migration it was before this
-session. Everything below is evidence and non-authoritative proposals, prepared
-so that whichever action turns out to be correct can be taken immediately once
-M5 (the unseen Cloudflare/D1 machine's applied-migration state) is confirmed.
+Status: **historical forensics and design complete; no authoritative migration
+file changed.** `migrations/0011_student_guardian_field_limits.sql` is untouched
+and remains published historical migration history. The product owner supplied
+current staging reconciliation evidence on 2026-09-26: 0011 is applied,
+`PRAGMA foreign_key_check` is empty, `PRAGMA quick_check` is `ok`, and the
+pre-E1 enrolments schema is present. Migration 0016 is a separate, unpublished
+local migration pending its final pre-publication audit.
 
-This session could not observe M5's database state and did not attempt to
-(no live D1, no Cloudflare contact — see repository-level constraints). Section
-5 (the decision matrix) is the actual deliverable; everything before it is the
-evidence that matrix rests on.
+The forensic reproductions and decision matrix below remain historical evidence;
+they are not a request to rewrite 0011. This document does not independently
+query Cloudflare or claim hosted or production verification.
+
+This document's original session could not observe M5's database state and did
+not attempt to (no live D1, no Cloudflare contact — see repository-level
+constraints). Section 5 (the decision matrix) remains the historical
+deliverable; everything before it is the evidence that matrix rests on.
 
 ---
 

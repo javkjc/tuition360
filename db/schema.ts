@@ -172,6 +172,7 @@ export const tuition360Enrolments = sqliteTable("tuition360_enrolments", {
   // cannot add a CHECK referencing other columns).
   relationshipType: text("relationship_type").notNull().default("independent"),
   predecessorEnrolmentId: text("predecessor_enrolment_id"),
+  deliveryStartedAt: text("delivery_started_at"),
 }, (table) => ({
   sourceScreeningUnique: uniqueIndex("tuition360_enrolments_source_screening_uq").on(table.sourceScreeningId).where(sql`${table.sourceScreeningId} IS NOT NULL`),
   previousEnrolmentUnique: uniqueIndex("tuition360_enrolments_previous_enrolment_uq").on(table.previousEnrolmentId).where(sql`${table.previousEnrolmentId} IS NOT NULL`),

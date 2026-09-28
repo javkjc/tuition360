@@ -214,11 +214,11 @@ from memory; read the source document before acting on any of them.
 | Arc | Problem solved | Principal decision | Status | Hard gate |
 |---|---|---|---|---|
 | P6B (Learning-ops domain model) | What does the domain actually look like across provider archetypes? | Confirmed current model's shape; sketched E1–E4 as roadmap *definition*, not commitment | Design only | None |
-| E1A (flexible enrolment relationships) | Concurrent/planned/sequenced enrolments for one learner | `relationshipType: independent \| progression` on `Enrolment`; approval ≠ commencement, derived `canStartDelivery` | Design only, not implemented | Migration 0011 |
-| E2A (educator/staff assignment) | Who is responsible for a learner's specific programme, distinct from who delivered/reviewed/assessed | New `enrolment_staff_assignments` join table; many-to-many, append-only, **descriptive/operational only — never an authorization predicate** | Design only, not implemented | Migration 0011 |
-| E3A (cohorts / group delivery) | Represent a shared teaching event across learners without corrupting individual learning records | `Cohort`/`CohortMembership`/`CohortAssignment` + shared `DeliverySession` + per-learner `IndividualLearningRecord` (Option B) | Design only, not implemented | Migration 0011 **and** C2 (security, hard gate — see §13) |
+| E1A (flexible enrolment relationships) | Concurrent/planned/sequenced enrolments for one learner | `relationshipType: independent \| progression` on `Enrolment`; approval ≠ commencement, derived `canStartDelivery` | Locally implemented and verified; 0016 pre-publication audit | 0011 reconciled; staging application of 0016 pending |
+| E2A (educator/staff assignment) | Who is responsible for a learner's specific programme, distinct from who delivered/reviewed/assessed | New `enrolment_staff_assignments` join table; many-to-many, append-only, **descriptive/operational only — never an authorization predicate** | Design only, not implemented | Separate scoped implementation and audit |
+| E3A (cohorts / group delivery) | Represent a shared teaching event across learners without corrupting individual learning records | `Cohort`/`CohortMembership`/`CohortAssignment` + shared `DeliverySession` + per-learner `IndividualLearningRecord` (Option B) | Design only, not implemented | C2 (security, hard gate — see §13) |
 | C2A (multi-learner access scoping) | Authorize reads/writes on resources relating to more than one learner without weakening C1 | ANY-participant read + strict field-level information separation; new additive `scopeCondition` branch; C1 untouched | Design only, not implemented | Must itself be implemented + its own security/mutation tests green **before** any E3 shared-resource route ships |
-| E4A (programme/curriculum structure) | Does the catalog need new hierarchy to represent what a provider offers? | **No new Programme entity.** At most an optional, non-enrolable `ProgrammeSeries` grouping + optional descriptive metadata (`learningArea`, `levelLabel`, `displayOrder`), all presentational, all on `CurriculumDefinition` only | Design only, not implemented | Migration 0011 |
+| E4A (programme/curriculum structure) | Does the catalog need new hierarchy to represent what a provider offers? | **No new Programme entity.** At most an optional, non-enrolable `ProgrammeSeries` grouping + optional descriptive metadata (`learningArea`, `levelLabel`, `displayOrder`), all presentational, all on `CurriculumDefinition` only | Design only, not implemented | Separate scoped implementation and audit |
 
 ---
 
@@ -241,8 +241,9 @@ from memory; read the source document before acting on any of them.
 - Relationship is explicit, persisted domain data (`relationshipType`,
   `predecessorEnrolmentId`) — never inferred from curriculum name, code, or
   insertion order.
-- **Not implemented.** Schema-affecting (two new columns on
-  `tuition360_enrolments`, additive only). **Migration-0011-gated.**
+- **Locally implemented and verified.** Migration 0016 adds the two columns
+  on `tuition360_enrolments` additively and is the subject of the final
+  pre-publication audit. It has not been applied remotely.
 
 ---
 
@@ -442,15 +443,18 @@ Source: `docs/M1_MIGRATION_0011_FORENSICS.md`, `docs/product/RISKS.md`,
   fixture-tested to work from populated data through to HEAD schema — but
   is **NOT applied to the authoritative migration file.**
 
-**Unknown remotely (cannot be inferred, requires live evidence):**
+**Current hosted reconciliation (2026-09-26, supplied by the product owner;
+not independently queried in this local session):**
 
-- Whether the hosted D1 database has 0011 applied, pending, failed,
-  partially applied, or rolled back.
-- Whether Cloudflare D1's real `wrangler d1 migrations apply` runs each
-  migration file inside its own pre-opened transaction, or in
-  autocommit/statement-batch mode — this determines whether the corrected
-  proposal's self-managed `BEGIN/COMMIT` shape is correct as-is or needs
-  adjustment.
+- Staging has 0001–0015 and 9001–9008 applied; 0011 is published historical
+  migration history and will not be rewritten.
+- Staging foreign-key and integrity checks are clean, and its current
+  `tuition360_enrolments` table is the expected pre-E1 schema.
+- Migration 0016 has not been applied remotely. Its staging application is
+  gated only on this final local pre-publication audit.
+
+The product owner supplied this reconciliation as authoritative for the
+current session. No Cloudflare, D1, or Wrangler access is claimed here.
 
 **Safe decision tree (high level — see the forensics document's full
 decision matrix for the actual evidence-gathering steps per case):**
@@ -461,20 +465,22 @@ decision matrix for the actual evidence-gathering steps per case):**
 | Populated, pre-0011 | Do NOT edit historical 0011; gather evidence, likely needs the corrected body applied for real, not a historical edit |
 | Populated, successfully post-0011 | Do NOT edit historical 0011; if repair is needed at all, it must be a NEW forward migration, never a rewrite of 0011's text |
 | Populated, attempted-and-failed | Do NOT edit historical 0011 yet; first confirm which failure-state model actually applies (clean rollback vs. partial state) |
-| Unknown | **Gather more evidence before acting — full stop.** Never guess. |
+| Unknown (historical decision tree) | **Gather more evidence before acting — full stop.** Never guess. |
 
-**Critical statement, restated verbatim from the task brief: NO FUTURE
-SCHEMA-EVOLUTION IMPLEMENTATION (E1/E2/E3/C2/E4, or anything else) SHOULD
-BEGIN UNTIL THE AUTHORITATIVE 0011 / MIGRATION-HISTORY DECISION IS MADE.**
+**Historical freeze rule, now superseded for E1:** no future
+schema-evolution implementation was to begin until the authoritative 0011
+migration-history decision was made. That decision is now supplied as
+complete for staging sequencing. 0016 remains unpublished until this local
+pre-apply audit passes; E2/C2/E3/E4 remain outside this session.
 
 ---
 
 ## 15. Cloudflare gate
 
-- **Hosted/Cloudflare state is NOT verified.** The only real hosted attempt
-  on record was `wrangler whoami` → **not authenticated** → stopped. No
-  Cloudflare resource was inspected or mutated by that attempt or by this
-  manifest.
+- **Hosted/Cloudflare state is not independently verified by this local
+  session.** The product owner supplied current staging reconciliation for
+  0011 and the pre-E1 schema; no Cloudflare resource was inspected or
+  mutated here.
 - An isolated staging Worker/D1 rehearsal was performed once
   (2026-09-10, per `docs/RELEASE_NOTES_LOCAL_RC.md`), **without** live
   Cloudflare Access verification.
@@ -496,8 +502,11 @@ failure mode at some point in its history. Do not summarize, trim, or
 paraphrase this list — treat it as load-bearing as the code itself.**
 
 - Do not assume hosted D1 state.
-- Do not assume migration 0011 is applied, pending, failed, or partially
-  applied — its state is unknown and must be confirmed with live evidence.
+- Do not infer hosted state from configuration or local files. The current
+  product-owner-supplied evidence records 0011 as applied published
+  historical migration history with clean checks; do not rewrite it. Migration
+  0016 remains unapplied remotely until its explicitly authorized staging
+  application.
 - Do not claim production-proven behavior. Nothing in this project has
   been verified against live Cloudflare/D1/Access.
 - Do not implement E3's shared-resource read path before C2 is implemented
@@ -540,16 +549,17 @@ without the product owner explicitly choosing one of these.
 
 ### Path A — Migration / hosted reconciliation
 
-Only when **explicitly authorized** by the product owner. Start by
-obtaining authoritative infrastructure state (D1 schema query, migration
-history table, wrangler logs) — **do not deploy first.** Follow
-`docs/M1_MIGRATION_0011_FORENSICS.md` §1.5's decision matrix exactly; it
-already specifies what evidence is needed for each possible case.
+Only when **explicitly authorized** by the product owner. The 0011 hosted
+reconciliation is now complete according to supplied 2026-09-26 staging
+evidence; any later hosted action must still begin with authoritative state
+and must not deploy first. Migration 0016 remains unapplied until its local
+pre-publication audit completes.
 
 ### Path B — Future product implementation
 
-**Gated on Path A's migration-0011 resolution first**, for any
-schema-affecting work (E1/E2/E3/C2/E4 all touch schema). Likely
+**E1's local schema-affecting work is now past the migration-0011 gate**
+according to the supplied reconciliation. E2/E3/C2/E4 remain separately
+gated and are not started by this manifest. Likely
 implementation order, per the arc's own stated dependencies — but defer to
 the source documents' own ordering if it differs from this summary:
 
@@ -659,28 +669,31 @@ self-consistent, narrower model (single-enrolment-relationship, single
 educator FK, no cohorts, flat curriculum catalog) with no false capability
 claims anywhere in shipped code.
 
-**D. Designed / not implemented state** — see §7–§12 (E1/E2/E3/C2/E4). None
-implemented. All migration-gated on §14. E3's shared-resource path is
-additionally gated on C2 (§11).
+**D. Designed / not implemented state** — see §7–§12. E2/E3/C2/E4 remain
+design-only; E1 is the locally implemented exception and remains gated only
+by this final local audit before staging migration application. E3's
+shared-resource path is additionally gated on C2 (§11).
 
 **E. Security hard gates** — C2 before any E3 shared-resource route ships,
 non-negotiable (§11). C1 itself is untouched and unweakened by any design
 in this arc.
 
 **F. Migration / hosted gates** — Migration 0011's populated-database
-COMMIT-time FK-rebuild failure is fully reproduced locally; its hosted
-(D1) state is unknown and unverifiable from any local session (§14).
-Cloudflare/Access has never been verified live; the only real attempt
-stopped at an unauthenticated `wrangler whoami` (§15).
+COMMIT-time FK-rebuild failure is fully reproduced locally, and the product
+owner supplied current staging evidence that 0011 is applied historical
+history with clean FK/integrity checks. Migration 0016 remains unapplied and
+staging application is gated on its final local audit. This manifest makes no
+independent Cloudflare/Access verification claim (§14–§15).
 
 **G. Foundation** — Pagination, Data Exchange, Test Harness, Request
 Context are all Level 3 (package-ready, boundary-proven, zero second-app
 proof). No inflated claim made. Reusable Auth is external/vendored/
 off-limits (§6).
 
-**H. Resume paths** — Path A (migration/hosted reconciliation, owner
-authorization required), Path B (future implementation, gated on Path A),
-Path C (portfolio/demo, always available) — §17.
+**H. Resume paths** — Path A's 0011 reconciliation is complete according to
+supplied evidence; the current local path is the E1 0016 pre-publication
+audit. E2/E3/C2/E4 remain future implementation paths; Path C remains
+available — §17.
 
 **I. Contradiction check** — none found; see §20 for what was specifically
 checked and how.
@@ -696,7 +709,8 @@ NO PRODUCT/RELEASE CHANGE — DOCUMENTATION HANDOFF ONLY
 ```
 LOCAL RC FROZEN
 DOMAIN DESIGN FROZEN
-HOSTED TRACK DEFERRED
+E1 NEXT-VERSION IMPLEMENTED; 0016 PRE-PUBLICATION
+0016 STAGING APPLICATION PENDING
 ```
 
 **L. Next action:**
@@ -705,11 +719,12 @@ HOSTED TRACK DEFERRED
 NO AUTOMATIC NEXT DEVELOPMENT PHASE.
 ```
 
-Future work resumes only when the product owner deliberately chooses one
-of: hosted/migration reconciliation (Path A), future implementation after
-the migration gate clears (Path B), or portfolio/demo work (Path C).
+The current E1 local audit is authorized and in progress; no E2/C2/E3/E4
+implementation is implied. Future hosted work still requires explicit
+product-owner authorization.
 
-**M. Confirm:**
+**M. Original freeze-manifest checklist (historical at creation; current
+status is recorded above):**
 
 - [x] No Cloudflare access performed.
 - [x] No D1 access performed.

@@ -250,6 +250,15 @@ function payloadForEntity(collection: CollectionKey, entity: DomainEntity): stri
   return JSON.stringify(collection === "reportShares" ? { ...entity, token: "" } : entity);
 }
 
+function enrolmentPayloadEntity(entity: DomainEntity, supportsRelationshipMetadata: boolean): ParsedEntity {
+  if (!supportsRelationshipMetadata) return { ...entity };
+  return {
+    ...entity,
+    relationshipType: stringField(entity, "relationshipType") ?? "independent",
+    predecessorEnrolmentId: stringField(entity, "predecessorEnrolmentId"),
+  };
+}
+
 function commonValues(
   collection: CollectionKey,
   entity: DomainEntity,
@@ -292,17 +301,21 @@ function insertEntityStatement(
   studentIdOverride: string | null = null,
   supportsNextProvenance = false,
   supportsRelationshipMetadata = false,
+  supportsDeliveryStartedAt = false,
 ): D1Statement {
   if (collection === "takeHomeNotes") {
     if (!isTakeHomeNote(entity)) throw new InvalidDomainTransitionError("take_home_note_payload_invalid");
     return insertTakeHomeNoteStatement(database, entity);
   }
   const table = COLLECTION_TABLES[collection];
-  const payload = payloadForEntity(collection, entity);
+  const persistedEntity = collection === "enrolments"
+    ? enrolmentPayloadEntity(entity, supportsRelationshipMetadata)
+    : entity;
+  const payload = payloadForEntity(collection, persistedEntity);
   const extraColumns = collection === "assessmentSessions"
     ? ["recommendation_curriculum_version_id"]
     : collection === "enrolments"
-      ? ["source_screening_id", ...(supportsNextProvenance ? ["previous_enrolment_id", "source_review_id"] : []), ...(supportsRelationshipMetadata ? ["relationship_type", "predecessor_enrolment_id"] : [])]
+      ? ["source_screening_id", ...(supportsNextProvenance ? ["previous_enrolment_id", "source_review_id"] : []), ...(supportsRelationshipMetadata ? ["relationship_type", "predecessor_enrolment_id"] : []), ...(supportsDeliveryStartedAt ? ["delivery_started_at"] : [])]
       : collection === "reportVersions"
         ? ["recommendation_curriculum_version_id"]
         : [];
@@ -318,11 +331,18 @@ function insertEntityStatement(
        lesson_template_id, session_id, report_version_id, entity_type, entity_id,
        teacher_id, status, kind, version_number, token_hash, expires_at, payload,
        updated_at${extraColumns.length > 0 ? `, ${extraColumns.join(", ")}` : ""}`;
-  const placeholders = [...commonValues(collection, entity, payload, now, studentIdOverride), ...extraValues]
-    .map(() => "?")
-    .join(", ");
-  const values = [...commonValues(collection, entity, payload, now, studentIdOverride), ...extraValues]
+  const insertValues = [...commonValues(collection, entity, payload, now, studentIdOverride), ...extraValues];
+  const placeholders = [
+    ...insertValues.map(() => "?"),
+    ...(collection === "enrolments" && supportsDeliveryStartedAt
+      ? ["COALESCE((SELECT delivery_started_at FROM tuition360_enrolments WHERE id = ?), CASE WHEN ? IN ('in_progress', 'completed') THEN CURRENT_TIMESTAMP ELSE NULL END)"]
+      : []),
+  ].join(", ");
+  const values = insertValues
     .map((value, index) => index === 18 ? tokenHash : value);
+  if (collection === "enrolments" && supportsDeliveryStartedAt) {
+    values.push(entity.id, stringField(entity, "status") ?? "");
+  }
   return database.prepare(
     `INSERT INTO ${table} (${columns}) VALUES (${placeholders})
      ON CONFLICT(id) DO UPDATE SET
@@ -335,8 +355,28 @@ function insertEntityStatement(
        entity_id = excluded.entity_id, teacher_id = excluded.teacher_id, status = excluded.status,
        kind = excluded.kind, version_number = excluded.version_number,
        token_hash = COALESCE(excluded.token_hash, token_hash), expires_at = excluded.expires_at,
-       payload = excluded.payload, updated_at = excluded.updated_at${collection === "enrolments" && supportsNextProvenance ? ", previous_enrolment_id = excluded.previous_enrolment_id, source_review_id = excluded.source_review_id" : ""}${collection === "enrolments" && supportsRelationshipMetadata ? ", relationship_type = excluded.relationship_type, predecessor_enrolment_id = excluded.predecessor_enrolment_id" : ""}`,
+       payload = excluded.payload, updated_at = excluded.updated_at${collection === "enrolments" && supportsNextProvenance ? ", previous_enrolment_id = excluded.previous_enrolment_id, source_review_id = excluded.source_review_id" : ""}${collection === "enrolments" && supportsRelationshipMetadata ? ", relationship_type = excluded.relationship_type, predecessor_enrolment_id = excluded.predecessor_enrolment_id" : ""}${collection === "enrolments" && supportsDeliveryStartedAt ? ", delivery_started_at = excluded.delivery_started_at" : ""}`,
   ).bind(...values);
+}
+
+function updateLegacyEnrolmentStatement(database: D1Database, entity: DomainEntity, now: string): D1Statement {
+  const persistedEntity = enrolmentPayloadEntity(entity, true);
+  return database.prepare(
+    `UPDATE tuition360_enrolments
+     SET student_id = ?, curriculum_version_id = ?, teacher_id = ?, status = ?,
+         payload = ?, updated_at = ?, relationship_type = ?, predecessor_enrolment_id = ?
+     WHERE id = ?`,
+  ).bind(
+    stringField(entity, "studentId"),
+    stringField(entity, "curriculumVersionId"),
+    stringField(entity, "teacherId"),
+    stringField(entity, "status"),
+    payloadForEntity("enrolments", persistedEntity),
+    now,
+    stringField(persistedEntity, "relationshipType"),
+    stringField(persistedEntity, "predecessorEnrolmentId"),
+    entity.id,
+  );
 }
 
 function insertTakeHomeNoteStatement(database: D1Database, note: TakeHomeNote): D1Statement {
@@ -775,6 +815,13 @@ export class D1EduTrackRepository {
     statements.push(...additionalStatements);
     const resources = new Set(writes.map((write) => write.envelope.resource));
     const collections = PERSISTENCE_ORDER.filter((collection) => requestedCollections.has(collection));
+    if (resources.has("screenings") && resources.has("enrolments")) {
+      const assessmentCollection = collections.find((collection) => collection === "assessmentSessions");
+      if (assessmentCollection) {
+        collections.splice(collections.indexOf(assessmentCollection), 1);
+        collections.splice(collections.indexOf("enrolments"), 0, assessmentCollection);
+      }
+    }
     for (const collection of collections) {
       const previous = new Map(collectionEntries(before, collection).map((entity) => [entity.id, JSON.stringify(entity)]));
       if (collection === "lessonTemplates") {
@@ -810,7 +857,17 @@ export class D1EduTrackRepository {
           ? insertReviewStatement(this.database, entity as Review, now)
           : collection === "reportVersions" && t6ReportColumns.has("review_id")
             ? insertReportVersionStatement(this.database, entity as ReportVersion, now)
-            : insertEntityStatement(this.database, collection, entity, now, tokenHash, studentId, collection === "enrolments" && t7EnrolmentColumns.has("previous_enrolment_id"), collection === "enrolments" && t7EnrolmentColumns.has("relationship_type"));
+            : insertEntityStatement(
+              this.database,
+              collection,
+              entity,
+              now,
+              tokenHash,
+              studentId,
+              collection === "enrolments" && t7EnrolmentColumns.has("previous_enrolment_id"),
+              collection === "enrolments" && t7EnrolmentColumns.has("relationship_type"),
+              collection === "enrolments" && t7EnrolmentColumns.has("delivery_started_at"),
+            );
         statements.push(statement);
       }
     }
@@ -1622,6 +1679,9 @@ export class D1EduTrackRepository {
     if (changedResources.some((resource) => currentRevisions.get(resource) !== mutation.expectedRevisions.get(resource))) return null;
 
     const before = await this.load();
+    const enrolmentColumns = mutation.enrolment
+      ? await this.tableColumns("tuition360_enrolments")
+      : new Set<string>();
     const currentReview = before.reviews.find((item) => item.id === mutation.review.id);
     const currentEnrolment = before.enrolments.find((item) => item.id === mutation.review.enrolmentId);
     if (!currentReview || !currentEnrolment) throw new InvalidDomainTransitionError("review_reference");
@@ -1713,7 +1773,17 @@ export class D1EduTrackRepository {
     statements.push(insertReviewStatement(this.database, mutation.review, now));
     if (mutation.supersededReport) statements.push(insertReportVersionStatement(this.database, mutation.supersededReport, now));
     if (mutation.report) statements.push(insertReportVersionStatement(this.database, mutation.report, now));
-    if (mutation.enrolment) statements.push(insertEntityStatement(this.database, "enrolments", mutation.enrolment, now, null));
+    if (mutation.enrolment) statements.push(insertEntityStatement(
+      this.database,
+      "enrolments",
+      mutation.enrolment,
+      now,
+      null,
+      null,
+      enrolmentColumns.has("previous_enrolment_id"),
+      enrolmentColumns.has("relationship_type"),
+      enrolmentColumns.has("delivery_started_at"),
+    ));
     statements.push(...newActivities.map((record) => insertEntityStatement(this.database, "activityRecords", record, now, null)));
     statements.push(...auditStatements);
     try {
@@ -1782,13 +1852,16 @@ export class D1EduTrackRepository {
     // migrated database has them yet — detect at runtime rather than assume,
     // unlike the always-required previous_enrolment_id/source_review_id pair
     // this method's own migration (0009) predates.
-    const supportsRelationshipMetadata = (await this.tableColumns("tuition360_enrolments")).has("relationship_type");
+    const enrolmentColumns = await this.tableColumns("tuition360_enrolments");
+    const supportsNextProvenance = enrolmentColumns.has("previous_enrolment_id");
+    const supportsRelationshipMetadata = enrolmentColumns.has("relationship_type");
+    const supportsDeliveryStartedAt = enrolmentColumns.has("delivery_started_at");
     const statements: D1Statement[] = [
       ...this.revisionStatements("enrolments", mutation.expectedRevisions.get("enrolments") ?? 0, enrolmentRevision + 1, now),
       ...(mutation.reviews.length > 0
         ? this.revisionStatements("reviews", mutation.expectedRevisions.get("reviews") ?? 0, nextReviewRevision, now)
         : this.revisionCheckStatements("reviews", mutation.expectedRevisions.get("reviews") ?? 0)),
-      insertEntityStatement(this.database, "enrolments", next, now, null, null, true, supportsRelationshipMetadata),
+      insertEntityStatement(this.database, "enrolments", next, now, null, null, supportsNextProvenance, supportsRelationshipMetadata, supportsDeliveryStartedAt),
       ...mutation.reviews.map((review) => insertReviewStatement(this.database, review, now)),
       ...newActivities.map((record) => insertEntityStatement(this.database, "activityRecords", record, now, null)),
       ...auditStatements,
@@ -1863,12 +1936,23 @@ export class D1EduTrackRepository {
     });
     const now = new Date().toISOString();
     const nextReviewRevision = mutation.reviews.length > 0 ? reviewRevision + 1 : reviewRevision;
+    const enrolmentColumns = await this.tableColumns("tuition360_enrolments");
     const statements: D1Statement[] = [
       ...this.revisionStatements("enrolments", mutation.expectedRevisions.get("enrolments") ?? 0, enrolmentRevision + 1, now),
       ...(mutation.reviews.length > 0
         ? this.revisionStatements("reviews", mutation.expectedRevisions.get("reviews") ?? 0, nextReviewRevision, now)
         : this.revisionCheckStatements("reviews", mutation.expectedRevisions.get("reviews") ?? 0)),
-      insertEntityStatement(this.database, "enrolments", next, now, null, null, true, true),
+      insertEntityStatement(
+        this.database,
+        "enrolments",
+        next,
+        now,
+        null,
+        null,
+        enrolmentColumns.has("previous_enrolment_id"),
+        enrolmentColumns.has("relationship_type"),
+        enrolmentColumns.has("delivery_started_at"),
+      ),
       ...mutation.reviews.map((review) => insertReviewStatement(this.database, review, now)),
       ...newActivities.map((record) => insertEntityStatement(this.database, "activityRecords", record, now, null)),
       ...auditStatements,
@@ -2005,9 +2089,31 @@ export class D1EduTrackRepository {
     // and supply a "reviews" expected revision for what is almost always a
     // pure lesson-start operation.
     const reviewRevisionBefore = mutation.reviews.length > 0 ? await this.readRevision("reviews") : 0;
+    const enrolmentColumns = mutation.enrolment
+      ? await this.tableColumns("tuition360_enrolments")
+      : new Set<string>();
+    const supportsRelationshipMetadata = enrolmentColumns.has("relationship_type");
+    const supportsDeliveryStartedAt = enrolmentColumns.has("delivery_started_at");
+    const hasLegacyNextProvenance = mutation.enrolment !== null
+      && (mutation.enrolment.previousEnrolmentId !== null || mutation.enrolment.sourceReviewId !== null);
+    const enrolmentStatement = mutation.enrolment === null
+      ? null
+      : supportsRelationshipMetadata && hasLegacyNextProvenance
+        ? updateLegacyEnrolmentStatement(this.database, mutation.enrolment, now)
+        : insertEntityStatement(
+          this.database,
+          "enrolments",
+          mutation.enrolment,
+          now,
+          null,
+          null,
+          false,
+          supportsRelationshipMetadata,
+          supportsDeliveryStartedAt,
+        );
     const statements: D1Statement[] = [
       ...this.revisionStatements("lessons", mutation.expectedLessonRevision, lessonRevision + 1, now),
-      ...(mutation.enrolment ? [insertEntityStatement(this.database, "enrolments", mutation.enrolment, now, null)] : []),
+      ...(enrolmentStatement ? [enrolmentStatement] : []),
       ...[...changedLessons.values()].map((lesson) => insertEntityStatement(this.database, "lessonSessions", lesson, now, null)),
       ...mutation.reviews.map((review) => insertReviewStatement(this.database, review, now)),
       ...newActivities.map((activity) => insertEntityStatement(this.database, "activityRecords", activity, now, null)),
