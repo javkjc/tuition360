@@ -815,6 +815,13 @@ export class D1EduTrackRepository {
     statements.push(...additionalStatements);
     const resources = new Set(writes.map((write) => write.envelope.resource));
     const collections = PERSISTENCE_ORDER.filter((collection) => requestedCollections.has(collection));
+    if (resources.has("screenings") && resources.has("enrolments")) {
+      const assessmentCollection = collections.find((collection) => collection === "assessmentSessions");
+      if (assessmentCollection) {
+        collections.splice(collections.indexOf(assessmentCollection), 1);
+        collections.splice(collections.indexOf("enrolments"), 0, assessmentCollection);
+      }
+    }
     for (const collection of collections) {
       const previous = new Map(collectionEntries(before, collection).map((entity) => [entity.id, JSON.stringify(entity)]));
       if (collection === "lessonTemplates") {

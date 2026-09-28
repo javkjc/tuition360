@@ -14,6 +14,7 @@ import { extractTuition360Resource } from "../app/data/api-contract.ts";
 import { D1EduTrackRepository } from "../worker/repositories/d1-edutrack-repository.ts";
 import { FULL_ACCESS_SCOPE } from "../worker/integration/access-control/access-scope.ts";
 import { handleT1Request } from "../worker/t1-api.ts";
+import { handleT2Request } from "../worker/t2-api.ts";
 import { handleLessonRequest } from "../worker/lesson-api.ts";
 import { handleReviewRequest } from "../worker/review-api.ts";
 import { handleProgressionEnrolmentRequest } from "../worker/next-curriculum-api.ts";
@@ -208,11 +209,11 @@ async function startDelivery(h, enrolmentId, { expectOk = true } = {}) {
   return { response, body: await h.json(response, { expectOk }) };
 }
 
-function relationshipPayload(id, studentId, relationshipType, predecessorEnrolmentId, status = "enrolled", previousEnrolmentId = null, sourceReviewId = null, sourceScreeningId = null) {
+function relationshipPayload(id, studentId, relationshipType, predecessorEnrolmentId, status = "enrolled", previousEnrolmentId = null, sourceReviewId = null, sourceScreeningId = null, curriculumVersionId = "CV-acp-c-v1") {
   return JSON.stringify({
     id,
     studentId,
-    curriculumVersionId: "CV-acp-c-v1",
+    curriculumVersionId,
     teacherId: "STF-tan",
     status,
     sourceScreeningId,
@@ -223,7 +224,7 @@ function relationshipPayload(id, studentId, relationshipType, predecessorEnrolme
   });
 }
 
-function insertRawEnrolment(database, { id, studentId = "STU-0001", curriculumVersionId = "CV-acp-c-v1", relationshipType = "independent", predecessorEnrolmentId = null, previousEnrolmentId = null, sourceReviewId = null, sourceScreeningId = null, status = "enrolled", payload = relationshipPayload(id, studentId, relationshipType, predecessorEnrolmentId, status, previousEnrolmentId, sourceReviewId, sourceScreeningId), deliveryStartedAt, replace = false }) {
+function insertRawEnrolment(database, { id, studentId = "STU-0001", curriculumVersionId = "CV-acp-c-v1", relationshipType = "independent", predecessorEnrolmentId = null, previousEnrolmentId = null, sourceReviewId = null, sourceScreeningId = null, status = "enrolled", payload = relationshipPayload(id, studentId, relationshipType, predecessorEnrolmentId, status, previousEnrolmentId, sourceReviewId, sourceScreeningId, curriculumVersionId), deliveryStartedAt, replace = false }) {
   const deliveryColumn = deliveryStartedAt === undefined ? "" : ", delivery_started_at";
   const deliveryPlaceholder = deliveryStartedAt === undefined ? "" : ", ?";
   database.prepare(
@@ -339,6 +340,303 @@ test("E1 migration reconciles and repository-round-trips the H2-A screening prov
   assert.equal(rowCount(database, "tuition360_enrolments"), enrolmentsBefore);
   assert.deepEqual(foreignKeyCheck(database), []);
   assert.deepEqual(database.prepare("PRAGMA quick_check").all().map((row) => row.quick_check), ["ok"]);
+});
+
+test("E1 DB GUARDS: completed screenings linked as enrolment provenance cannot be invalidated", async () => {
+  const database = await h2aThrough0015();
+  await applyMigrationFile(database, new URL("0016_e1_relationship_metadata.sql", MIGRATIONS_DIR));
+
+  const repository = new D1EduTrackRepository(d1(database), FULL_ACCESS_SCOPE);
+  const detail = await repository.loadStudentDetail("STU-h2a-1");
+  const screeningDetail = await repository.loadScreeningDetail("SES-h2a-screen");
+  const enrolment = detail.enrolments.find((item) => item.id === "ENR-h2a-1");
+  const screening = screeningDetail.assessmentSessions.find((item) => item.id === "SES-h2a-screen");
+  assert.equal(enrolment?.sourceScreeningId, "SES-h2a-screen");
+  assert.equal(screening?.status, "completed");
+  assert.equal(screening?.kind, "screening");
+  assert.equal(screening?.recommendationCurriculumVersionId, "CV-h2a");
+
+  const screeningResource = await repository.readResource("screenings");
+  assert.equal(
+    await repository.replaceResource(
+      { resource: "screenings", payload: screeningResource.payload },
+      screeningResource.revision,
+    ),
+    screeningResource.revision + 1,
+    "a normal repository UPSERT with unchanged completed-screening lineage remains valid",
+  );
+  const normalizedScreening = database.prepare(
+    "SELECT * FROM tuition360_assessment_sessions WHERE id = 'SES-h2a-screen'",
+  ).get();
+  assert.equal(normalizedScreening.recommendation_curriculum_version_id, null);
+  database.prepare(
+    `UPDATE tuition360_assessment_sessions
+     SET recommendation_curriculum_version_id = 'CV-h2a', updated_at = '2026-09-28T00:00:00.000Z'
+     WHERE id = 'SES-h2a-screen'`,
+  ).run();
+  assert.equal(database.prepare(
+    "SELECT recommendation_curriculum_version_id FROM tuition360_assessment_sessions WHERE id = 'SES-h2a-screen'",
+  ).get().recommendation_curriculum_version_id, "CV-h2a", "a matching normalized projection repair remains allowed");
+
+  const linkedId = "SES-h2a-screen";
+  const enrolmentId = "ENR-h2a-1";
+  const uniqueIndexColumns = database.prepare("PRAGMA index_list('tuition360_assessment_sessions')")
+    .all()
+    .filter((index) => index.unique)
+    .map((index) => database.prepare(`PRAGMA index_info('${index.name}')`).all().map((column) => column.name));
+  assert.equal(uniqueIndexColumns.length, 2, "assessment sessions have only the primary id and redundant (id, student_id) unique paths");
+  assert.ok(uniqueIndexColumns.some((columns) => columns.join(",") === "id"));
+  assert.ok(uniqueIndexColumns.some((columns) => columns.join(",") === "id,student_id"));
+  database.prepare(
+    `INSERT INTO tuition360_curriculum_versions
+      (id, definition_id, status, version_number, payload, updated_at)
+     SELECT 'CV-h2a-screening-guard', definition_id, status, version_number + 1,
+       json_set(payload, '$.id', 'CV-h2a-screening-guard', '$.versionNumber', version_number + 1), updated_at
+     FROM tuition360_curriculum_versions WHERE id = 'CV-h2a'`,
+  ).run();
+  const otherCurriculum = database.prepare(
+    "SELECT id FROM tuition360_curriculum_versions WHERE id = 'CV-h2a-screening-guard'",
+  ).get()?.id;
+  assert.ok(otherCurriculum, "fixture includes a valid alternate curriculum for a normalized-column attack");
+  database.prepare(
+    `INSERT INTO tuition360_students (id, school_id, teacher_id, status, payload, updated_at)
+     SELECT 'STU-h2a-screening-guard', school_id, teacher_id, status,
+       json_set(payload, '$.id', 'STU-h2a-screening-guard'), updated_at
+     FROM tuition360_students WHERE id = 'STU-h2a-1'`,
+  ).run();
+  const otherStudent = database.prepare(
+    "SELECT id FROM tuition360_students WHERE id = 'STU-h2a-screening-guard'",
+  ).get()?.id;
+  assert.ok(otherStudent, "fixture includes another valid student for an ownership attack");
+
+  function assertRejectedWithoutLineageChange(
+    action,
+    pattern = /E1 linked screening provenance is immutable/,
+    protectedScreeningId = linkedId,
+    protectedEnrolmentId = enrolmentId,
+  ) {
+    const screeningBefore = database.prepare("SELECT * FROM tuition360_assessment_sessions WHERE id = ?").get(protectedScreeningId);
+    const enrolmentBefore = database.prepare("SELECT * FROM tuition360_enrolments WHERE id = ?").get(protectedEnrolmentId);
+    assert.ok(screeningBefore);
+    assert.ok(enrolmentBefore);
+    assert.throws(action, pattern);
+    assert.deepEqual(database.prepare("SELECT * FROM tuition360_assessment_sessions WHERE id = ?").get(protectedScreeningId), screeningBefore);
+    assert.deepEqual(database.prepare("SELECT * FROM tuition360_enrolments WHERE id = ?").get(protectedEnrolmentId), enrolmentBefore);
+    assert.equal(database.prepare("SELECT source_screening_id FROM tuition360_enrolments WHERE id = ?").get(protectedEnrolmentId).source_screening_id, protectedScreeningId);
+    assert.deepEqual(foreignKeyCheck(database), []);
+    assert.deepEqual(database.prepare("PRAGMA quick_check").all().map((row) => row.quick_check), ["ok"]);
+  }
+
+  const changedRecommendation = (payload) => JSON.stringify({
+    ...JSON.parse(payload),
+    recommendationCurriculumVersionId: otherCurriculum,
+  });
+
+  const draftScreeningId = "SES-h2a-screen-invalid-draft-link";
+  database.prepare(
+    `INSERT INTO tuition360_assessment_sessions
+      (id, student_id, assessment_version_id, rubric_version_id, teacher_id, status, kind, payload, updated_at)
+     SELECT ?, student_id, assessment_version_id, rubric_version_id, teacher_id, 'draft', kind,
+       json_remove(json_set(payload, '$.id', ?, '$.status', 'draft'), '$.recommendationCurriculumVersionId'), updated_at
+     FROM tuition360_assessment_sessions WHERE id = ?`,
+  ).run(draftScreeningId, draftScreeningId, linkedId);
+  const sourceEnrolment = database.prepare("SELECT * FROM tuition360_enrolments WHERE id = ?").get(enrolmentId);
+  const invalidLinkedEnrolment = {
+    ...sourceEnrolment,
+    id: "ENR-h2a-invalid-draft-link",
+    status: "recommended",
+    source_screening_id: draftScreeningId,
+    delivery_started_at: null,
+    payload: JSON.stringify({
+      ...JSON.parse(sourceEnrolment.payload),
+      id: "ENR-h2a-invalid-draft-link",
+      status: "recommended",
+      sourceScreeningId: draftScreeningId,
+    }),
+  };
+  const invalidEnrolmentColumns = Object.keys(invalidLinkedEnrolment);
+  assertRejectedWithoutLineageChange(() => database.prepare(
+    `INSERT INTO tuition360_enrolments (${invalidEnrolmentColumns.join(", ")}) VALUES (${invalidEnrolmentColumns.map(() => "?").join(", ")})`,
+  ).run(...invalidEnrolmentColumns.map((column) => invalidLinkedEnrolment[column])), /E1 enrolment relationship invariant violated/);
+  assert.equal(database.prepare("SELECT 1 FROM tuition360_enrolments WHERE id = 'ENR-h2a-invalid-draft-link'").get(), undefined);
+
+  const editableEnrolmentId = "ENR-h2a-screening-curriculum-guard";
+  const editableScreeningId = "SES-h2a-screening-curriculum-guard";
+  const linkedScreeningRow = database.prepare("SELECT * FROM tuition360_assessment_sessions WHERE id = ?").get(linkedId);
+  const editableScreening = {
+    ...linkedScreeningRow,
+    id: editableScreeningId,
+    payload: JSON.stringify({ ...JSON.parse(linkedScreeningRow.payload), id: editableScreeningId }),
+  };
+  const editableScreeningColumns = Object.keys(editableScreening);
+  database.prepare(
+    `INSERT INTO tuition360_assessment_sessions (${editableScreeningColumns.join(", ")}) VALUES (${editableScreeningColumns.map(() => "?").join(", ")})`,
+  ).run(...editableScreeningColumns.map((column) => editableScreening[column]));
+  const editableEnrolment = {
+    ...sourceEnrolment,
+    id: editableEnrolmentId,
+    status: "enrolled",
+    source_screening_id: editableScreeningId,
+    delivery_started_at: null,
+    payload: JSON.stringify({
+      ...JSON.parse(sourceEnrolment.payload),
+      id: editableEnrolmentId,
+      status: "enrolled",
+      sourceScreeningId: editableScreeningId,
+    }),
+  };
+  const editableEnrolmentColumns = Object.keys(editableEnrolment);
+  database.prepare(
+    `INSERT INTO tuition360_enrolments (${editableEnrolmentColumns.join(", ")}) VALUES (${editableEnrolmentColumns.map(() => "?").join(", ")})`,
+  ).run(...editableEnrolmentColumns.map((column) => editableEnrolment[column]));
+  assertRejectedWithoutLineageChange(() => database.prepare(
+    `UPDATE tuition360_enrolments SET curriculum_version_id = ?,
+       payload = json_set(payload, '$.curriculumVersionId', ?) WHERE id = ?`,
+  ).run(otherCurriculum, otherCurriculum, editableEnrolmentId), /E1 screening provenance is immutable/, editableScreeningId, editableEnrolmentId);
+  assertRejectedWithoutLineageChange(() => database.prepare(
+    "UPDATE tuition360_enrolments SET payload = json_set(payload, '$.curriculumVersionId', ?) WHERE id = ?",
+  ).run(otherCurriculum, editableEnrolmentId), /E1 screening provenance is immutable/, editableScreeningId, editableEnrolmentId);
+  assertRejectedWithoutLineageChange(() => database.prepare(
+    `UPDATE OR REPLACE tuition360_enrolments SET curriculum_version_id = ?,
+       payload = json_set(payload, '$.curriculumVersionId', ?) WHERE id = ?`,
+  ).run(otherCurriculum, otherCurriculum, editableEnrolmentId), /E1 screening provenance is immutable/, editableScreeningId, editableEnrolmentId);
+  const invalidCurriculumReplacement = {
+    ...editableEnrolment,
+    curriculum_version_id: otherCurriculum,
+    payload: JSON.stringify({ ...JSON.parse(editableEnrolment.payload), curriculumVersionId: otherCurriculum }),
+  };
+  assertRejectedWithoutLineageChange(() => database.prepare(
+    `INSERT OR REPLACE INTO tuition360_enrolments (${editableEnrolmentColumns.join(", ")}) VALUES (${editableEnrolmentColumns.map(() => "?").join(", ")})`,
+  ).run(...editableEnrolmentColumns.map((column) => invalidCurriculumReplacement[column])), /E1 enrolment relationship invariant violated/, editableScreeningId, editableEnrolmentId);
+
+  assertRejectedWithoutLineageChange(() => database.prepare(
+    "DELETE FROM tuition360_assessment_sessions WHERE id = ?",
+  ).run(linkedId), /FOREIGN KEY constraint failed/);
+  assertRejectedWithoutLineageChange(() => database.prepare(
+    "UPDATE tuition360_assessment_sessions SET id = 'SES-h2a-screen-renamed' WHERE id = ?",
+  ).run(linkedId));
+  assertRejectedWithoutLineageChange(() => database.prepare(
+    "UPDATE tuition360_assessment_sessions SET status = 'draft' WHERE id = ?",
+  ).run(linkedId));
+  assertRejectedWithoutLineageChange(() => database.prepare(
+    "UPDATE tuition360_assessment_sessions SET payload = ? WHERE id = ?",
+  ).run(changedRecommendation(normalizedScreening.payload), linkedId));
+  assertRejectedWithoutLineageChange(() => database.prepare(
+    "UPDATE tuition360_assessment_sessions SET recommendation_curriculum_version_id = ? WHERE id = ?",
+  ).run(otherCurriculum, linkedId));
+  assertRejectedWithoutLineageChange(() => database.prepare(
+    "UPDATE tuition360_assessment_sessions SET student_id = ? WHERE id = ?",
+  ).run(otherStudent, linkedId));
+  assertRejectedWithoutLineageChange(() => database.prepare(
+    "UPDATE tuition360_assessment_sessions SET kind = 'mid_review' WHERE id = ?",
+  ).run(linkedId));
+  assertRejectedWithoutLineageChange(() => database.prepare(
+    "UPDATE tuition360_assessment_sessions SET payload = 'not-json' WHERE id = ?",
+  ).run(linkedId));
+  assertRejectedWithoutLineageChange(() => database.prepare(
+    "UPDATE tuition360_assessment_sessions SET payload = '[]' WHERE id = ?",
+  ).run(linkedId));
+  assertRejectedWithoutLineageChange(() => database.prepare(
+    "UPDATE tuition360_assessment_sessions SET payload = json_set(payload, '$.recommendationCurriculumVersionId', NULL) WHERE id = ?",
+  ).run(linkedId));
+  assertRejectedWithoutLineageChange(() => database.prepare(
+    "UPDATE tuition360_assessment_sessions SET payload = json_remove(payload, '$.recommendationCurriculumVersionId') WHERE id = ?",
+  ).run(linkedId));
+
+  assertRejectedWithoutLineageChange(() => database.prepare(
+    `UPDATE OR REPLACE tuition360_assessment_sessions
+     SET status = 'draft', payload = ? WHERE id = ?`,
+  ).run(changedRecommendation(normalizedScreening.payload), linkedId));
+
+  const replacementColumns = Object.keys(normalizedScreening);
+  const replacement = {
+    ...normalizedScreening,
+    status: "draft",
+    payload: changedRecommendation(normalizedScreening.payload),
+  };
+  assertRejectedWithoutLineageChange(() => database.prepare(
+    `INSERT OR REPLACE INTO tuition360_assessment_sessions (${replacementColumns.join(", ")}) VALUES (${replacementColumns.map(() => "?").join(", ")})`,
+  ).run(...replacementColumns.map((column) => replacement[column])));
+
+  const replacementId = "SES-h2a-screen-replacement-victim";
+  database.prepare(
+    `INSERT INTO tuition360_assessment_sessions
+      (id, student_id, assessment_version_id, rubric_version_id, teacher_id, status, kind, payload, updated_at, recommendation_curriculum_version_id)
+     SELECT ?, student_id, assessment_version_id, rubric_version_id, teacher_id, status, kind,
+       json_set(payload, '$.id', ?), updated_at, recommendation_curriculum_version_id
+     FROM tuition360_assessment_sessions WHERE id = ?`,
+  ).run(replacementId, replacementId, linkedId);
+  const replacementBefore = database.prepare("SELECT * FROM tuition360_assessment_sessions WHERE id = ?").get(replacementId);
+  assertRejectedWithoutLineageChange(() => database.prepare(
+    `UPDATE OR REPLACE tuition360_assessment_sessions
+     SET id = ?, status = 'draft', payload = json_set(payload, '$.status', 'draft')
+     WHERE id = ?`,
+  ).run(linkedId, replacementId));
+  assert.deepEqual(database.prepare("SELECT * FROM tuition360_assessment_sessions WHERE id = ?").get(replacementId), replacementBefore);
+});
+
+test("E1 T2 FLOW: completed screening lineage survives recommendation, parent acceptance, and repository reload", async () => {
+  const h = await harness();
+  const studentId = "STU-0003";
+  const startBody = await h.json(await handleT2Request(
+    await h.call("POST", "/api/screenings", {
+      screening: { studentId },
+      expectedRevision: await h.revisionOf("screenings"),
+    }),
+    h.environment,
+    h.options,
+  ));
+  const started = startBody.payload.assessmentSessions.find((item) => item.studentId === studentId && item.status === "draft");
+  assert.ok(started, "screening start is persisted");
+
+  const completionRevisions = {
+    screenings: await h.revisionOf("screenings"),
+    students: await h.revisionOf("students"),
+    enrolments: await h.revisionOf("enrolments"),
+    reports: await h.revisionOf("reports"),
+  };
+  const completedBody = await h.json(await handleT2Request(
+    await h.call("POST", `/api/screenings/${started.id}/complete`, {
+      screening: { scores: ["80", "80", "80", "80"], observations: "Completed screening for lineage validation." },
+      expectedRevision: completionRevisions.screenings,
+      expectedRevisions: completionRevisions,
+    }),
+    h.environment,
+    h.options,
+  ));
+  const recommended = completedBody.responses.find((response) => response.resource === "enrolments")
+    .payload.enrolments.find((item) => item.studentId === studentId && item.sourceScreeningId === started.id);
+  assert.ok(recommended, "screening completion creates its pinned recommendation enrolment");
+  assert.equal(recommended.status, "recommended");
+
+  const acceptedBody = await h.json(await handleT2Request(
+    await h.call("POST", `/api/screenings/${started.id}/decision`, {
+      decision: "accepted",
+      expectedRevision: await h.revisionOf("enrolments"),
+    }),
+    h.environment,
+    h.options,
+  ));
+  const accepted = acceptedBody.payload.enrolments.find((item) => item.id === recommended.id);
+  assert.equal(accepted?.status, "parent_accepted");
+
+  const screeningReadBack = await h.setup.loadScreeningDetail(started.id);
+  const screening = screeningReadBack.assessmentSessions.find((item) => item.id === started.id);
+  const enrolmentReadBack = await h.setup.loadStudentDetail(studentId);
+  const persistedEnrolment = enrolmentReadBack.enrolments.find((item) => item.id === recommended.id);
+  assert.equal(screening?.status, "completed");
+  assert.equal(screening?.kind, "screening");
+  assert.equal(typeof screening?.recommendationCurriculumVersionId, "string");
+  assert.equal(persistedEnrolment?.status, "parent_accepted");
+  assert.equal(persistedEnrolment?.sourceScreeningId, started.id);
+  assert.equal(persistedEnrolment?.curriculumVersionId, screening?.recommendationCurriculumVersionId);
+  const normalized = h.application.database.prepare(
+    "SELECT recommendation_curriculum_version_id FROM tuition360_assessment_sessions WHERE id = ?",
+  ).get(started.id);
+  assert.ok(normalized.recommendation_curriculum_version_id === null
+    || normalized.recommendation_curriculum_version_id === screening.recommendationCurriculumVersionId);
+  assert.deepEqual(foreignKeyCheck(h.application.database), []);
+  assert.deepEqual(h.application.database.prepare("PRAGMA quick_check").all().map((row) => row.quick_check), ["ok"]);
 });
 
 test("E1 migration rejects malformed legacy enrolment JSON before schema or row mutation", async () => {
@@ -601,6 +899,8 @@ test("E1 DB MIGRATION: clean full sequence leaves a healthy 0016 schema", async 
     "tuition360_e1_delivery_started_marker_guard",
     "tuition360_e1_delivery_started_session_marker",
     "tuition360_e1_delivery_started_update_marker",
+    "tuition360_e1_linked_screening_replace_guard",
+    "tuition360_e1_linked_screening_update_guard",
     "tuition360_e1_predecessor_student_insert_guard",
     "tuition360_e1_predecessor_student_update_guard",
     "tuition360_e1_relationship_immutable_update_guard",

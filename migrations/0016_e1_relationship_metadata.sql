@@ -248,6 +248,26 @@ WHEN (NEW.relationship_type = 'independent' AND NEW.predecessor_enrolment_id IS 
   OR json_extract(NEW.payload, '$.sourceReviewId') IS NOT NEW.source_review_id
   OR json_extract(NEW.payload, '$.relationshipType') IS NOT NEW.relationship_type
   OR json_extract(NEW.payload, '$.predecessorEnrolmentId') IS NOT NEW.predecessor_enrolment_id
+  OR (NEW.source_screening_id IS NOT NULL AND NOT EXISTS (
+    SELECT 1
+    FROM tuition360_assessment_sessions screening
+    WHERE screening.id = NEW.source_screening_id
+      AND screening.student_id = NEW.student_id
+      AND screening.kind = 'screening'
+      AND screening.status = 'completed'
+      AND CASE WHEN json_valid(screening.payload) THEN
+        CASE WHEN json_type(screening.payload) = 'object'
+          THEN json_type(screening.payload, '$.recommendationCurriculumVersionId') = 'text'
+            AND json_extract(screening.payload, '$.recommendationCurriculumVersionId') = NEW.curriculum_version_id
+            AND json_type(NEW.payload, '$.curriculumVersionId') = 'text'
+            AND json_extract(NEW.payload, '$.curriculumVersionId') = NEW.curriculum_version_id
+            AND (screening.recommendation_curriculum_version_id IS NULL
+              OR screening.recommendation_curriculum_version_id =
+                json_extract(screening.payload, '$.recommendationCurriculumVersionId'))
+          ELSE 0
+        END
+      ELSE 0 END
+  ))
 BEGIN
   SELECT RAISE(ABORT, 'E1 enrolment relationship invariant violated');
 END;
@@ -420,12 +440,166 @@ BEGIN
 END;
 
 CREATE TRIGGER tuition360_e1_screening_provenance_update_guard
-BEFORE UPDATE OF source_screening_id, payload ON tuition360_enrolments
+BEFORE UPDATE OF source_screening_id, curriculum_version_id, student_id, payload ON tuition360_enrolments
 WHEN OLD.source_screening_id IS NOT NEW.source_screening_id
   OR json_extract(OLD.payload, '$.sourceScreeningId') IS NOT json_extract(NEW.payload, '$.sourceScreeningId')
   OR json_extract(NEW.payload, '$.sourceScreeningId') IS NOT NEW.source_screening_id
+  OR (NEW.source_screening_id IS NOT NULL AND NOT EXISTS (
+    SELECT 1
+    FROM tuition360_assessment_sessions screening
+    WHERE screening.id = NEW.source_screening_id
+      AND screening.student_id = NEW.student_id
+      AND screening.kind = 'screening'
+      AND screening.status = 'completed'
+      AND CASE WHEN json_valid(screening.payload) THEN
+        CASE WHEN json_type(screening.payload) = 'object'
+          THEN json_type(screening.payload, '$.recommendationCurriculumVersionId') = 'text'
+            AND json_extract(screening.payload, '$.recommendationCurriculumVersionId') = NEW.curriculum_version_id
+            AND (screening.recommendation_curriculum_version_id IS NULL
+              OR screening.recommendation_curriculum_version_id =
+                json_extract(screening.payload, '$.recommendationCurriculumVersionId'))
+          ELSE 0
+        END
+      ELSE 0 END
+      AND CASE WHEN json_valid(NEW.payload) THEN
+        CASE WHEN json_type(NEW.payload) = 'object'
+          THEN json_type(NEW.payload, '$.curriculumVersionId') = 'text'
+            AND json_extract(NEW.payload, '$.curriculumVersionId') = NEW.curriculum_version_id
+          ELSE 0
+        END
+      ELSE 0 END
+  ))
 BEGIN
   SELECT RAISE(ABORT, 'E1 screening provenance is immutable and must match its normalized column');
+END;
+
+CREATE TRIGGER tuition360_e1_linked_screening_update_guard
+BEFORE UPDATE ON tuition360_assessment_sessions
+BEGIN
+  SELECT CASE WHEN NEW.id IS NOT OLD.id
+    AND EXISTS (
+      SELECT 1 FROM tuition360_enrolments
+      WHERE source_screening_id = NEW.id
+    )
+  THEN RAISE(ABORT, 'E1 linked screening provenance is immutable') END;
+
+  SELECT CASE WHEN EXISTS (
+    SELECT 1
+    FROM tuition360_enrolments enrolment
+    JOIN tuition360_assessment_sessions existing
+      ON existing.id = enrolment.source_screening_id
+    WHERE enrolment.source_screening_id = OLD.id
+      AND (
+        NEW.id IS NOT OLD.id
+        OR NEW.school_id IS NOT OLD.school_id
+        OR NEW.student_id IS NOT OLD.student_id
+        OR NEW.guardian_id IS NOT OLD.guardian_id
+        OR NEW.enrolment_id IS NOT OLD.enrolment_id
+        OR NEW.definition_id IS NOT OLD.definition_id
+        OR NEW.curriculum_version_id IS NOT OLD.curriculum_version_id
+        OR NEW.assessment_version_id IS NOT OLD.assessment_version_id
+        OR NEW.rubric_version_id IS NOT OLD.rubric_version_id
+        OR NEW.lesson_template_id IS NOT OLD.lesson_template_id
+        OR NEW.session_id IS NOT OLD.session_id
+        OR NEW.report_version_id IS NOT OLD.report_version_id
+        OR NEW.entity_type IS NOT OLD.entity_type
+        OR NEW.entity_id IS NOT OLD.entity_id
+        OR NEW.teacher_id IS NOT OLD.teacher_id
+        OR NEW.status IS NOT OLD.status
+        OR NEW.kind IS NOT OLD.kind
+        OR NEW.version_number IS NOT OLD.version_number
+        OR NEW.token_hash IS NOT OLD.token_hash
+        OR NEW.expires_at IS NOT OLD.expires_at
+        OR (
+          NEW.recommendation_curriculum_version_id IS NOT OLD.recommendation_curriculum_version_id
+          AND NOT (
+            OLD.recommendation_curriculum_version_id IS NULL
+            AND NEW.recommendation_curriculum_version_id = json_extract(OLD.payload, '$.recommendationCurriculumVersionId')
+          )
+        )
+        OR CASE WHEN json_valid(NEW.payload) THEN
+          CASE WHEN json_type(NEW.payload) = 'object'
+            THEN json(NEW.payload) IS NOT json(existing.payload)
+            ELSE 1
+          END
+        ELSE 1 END
+        OR NEW.id IS NOT enrolment.source_screening_id
+        OR NEW.student_id IS NOT enrolment.student_id
+        OR NEW.kind IS NOT 'screening'
+        OR NEW.status IS NOT 'completed'
+        OR CASE WHEN json_valid(NEW.payload) THEN
+          CASE WHEN json_type(NEW.payload) = 'object'
+            THEN json_type(NEW.payload, '$.recommendationCurriculumVersionId') IS NOT 'text'
+              OR json_extract(NEW.payload, '$.recommendationCurriculumVersionId') IS NOT enrolment.curriculum_version_id
+              OR (NEW.recommendation_curriculum_version_id IS NOT NULL
+                AND NEW.recommendation_curriculum_version_id IS NOT
+                  json_extract(NEW.payload, '$.recommendationCurriculumVersionId'))
+            ELSE 1
+          END
+        ELSE 1 END
+      )
+  )
+  THEN RAISE(ABORT, 'E1 linked screening provenance is immutable') END;
+END;
+
+CREATE TRIGGER tuition360_e1_linked_screening_replace_guard
+BEFORE INSERT ON tuition360_assessment_sessions
+BEGIN
+  SELECT CASE WHEN EXISTS (
+    SELECT 1
+    FROM tuition360_enrolments enrolment
+    JOIN tuition360_assessment_sessions existing
+      ON existing.id = enrolment.source_screening_id
+    WHERE enrolment.source_screening_id = NEW.id
+      AND (
+        NEW.school_id IS NOT existing.school_id
+        OR NEW.student_id IS NOT existing.student_id
+        OR NEW.guardian_id IS NOT existing.guardian_id
+        OR NEW.enrolment_id IS NOT existing.enrolment_id
+        OR NEW.definition_id IS NOT existing.definition_id
+        OR NEW.curriculum_version_id IS NOT existing.curriculum_version_id
+        OR NEW.assessment_version_id IS NOT existing.assessment_version_id
+        OR NEW.rubric_version_id IS NOT existing.rubric_version_id
+        OR NEW.lesson_template_id IS NOT existing.lesson_template_id
+        OR NEW.session_id IS NOT existing.session_id
+        OR NEW.report_version_id IS NOT existing.report_version_id
+        OR NEW.entity_type IS NOT existing.entity_type
+        OR NEW.entity_id IS NOT existing.entity_id
+        OR NEW.teacher_id IS NOT existing.teacher_id
+        OR NEW.status IS NOT existing.status
+        OR NEW.kind IS NOT existing.kind
+        OR NEW.version_number IS NOT existing.version_number
+        OR NEW.token_hash IS NOT existing.token_hash
+        OR NEW.expires_at IS NOT existing.expires_at
+        OR (
+          NEW.recommendation_curriculum_version_id IS NOT existing.recommendation_curriculum_version_id
+          AND NOT (
+            existing.recommendation_curriculum_version_id IS NULL
+            AND NEW.recommendation_curriculum_version_id = json_extract(existing.payload, '$.recommendationCurriculumVersionId')
+          )
+        )
+        OR CASE WHEN json_valid(NEW.payload) THEN
+          CASE WHEN json_type(NEW.payload) = 'object'
+            THEN json(NEW.payload) IS NOT json(existing.payload)
+            ELSE 1
+          END
+        ELSE 1 END
+        OR NEW.student_id IS NOT enrolment.student_id
+        OR NEW.kind IS NOT 'screening'
+        OR NEW.status IS NOT 'completed'
+        OR CASE WHEN json_valid(NEW.payload) THEN
+          CASE WHEN json_type(NEW.payload) = 'object'
+            THEN json_type(NEW.payload, '$.recommendationCurriculumVersionId') IS NOT 'text'
+              OR json_extract(NEW.payload, '$.recommendationCurriculumVersionId') IS NOT enrolment.curriculum_version_id
+              OR (NEW.recommendation_curriculum_version_id IS NOT NULL
+                AND NEW.recommendation_curriculum_version_id IS NOT
+                  json_extract(NEW.payload, '$.recommendationCurriculumVersionId'))
+            ELSE 1
+          END
+        ELSE 1 END
+      )
+  )
+  THEN RAISE(ABORT, 'E1 linked screening provenance is immutable') END;
 END;
 
 -- A predecessor's student ownership cannot change while a progression

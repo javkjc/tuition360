@@ -19,11 +19,11 @@ risks/assumptions/open-decisions register) or `docs/M1_MIGRATION_0011_FORENSICS.
 
 **Empty.** The P7 local release gate re-verification (2026-09-24) found no
 open local blocker. N2.1's 756/756 result (focused E1 coverage 13/13) is
-retained as a point-in-time record. The 2026-09-27 fixture/migration
-correction pass is
-the current local E1 validation record: 769/769 tests (737 core plus 32
-rendered), focused E1 coverage 26/26, H2 migration matrix 22/22, zero skips,
-and 769/769 again from a disposable clean worktree. The clean and populated
+retained as a point-in-time record. The 2026-09-28 linked-screening lineage
+guard correction pass is the current local E1 validation record: 771/771 tests
+(739 core plus 32 rendered), focused E1 coverage 28/28, T2 API/domain/remote-
+storage/integrity coverage 48/48, H2 migration matrix 22/22, zero skips, and
+771/771 again from an exact-candidate disposable clean worktree. The clean and populated
 migration paths, including the corrected tracked H2-A historical
 screening-provenance fixture, passed with clean
 foreign-key and quick checks. TypeScript and production build passed; lint
